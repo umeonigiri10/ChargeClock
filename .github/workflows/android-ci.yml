@@ -1,0 +1,73 @@
+name: Android CI (development debug build only)
+
+# このワークフローは、開発・内部確認用の Debug APK をビルドして
+# GitHub Actions の Artifact（リポジトリのコラボレーターのみ閲覧可）に保存するだけです。
+# 一般公開用の Release 作成、タグ付け、ダウンロードページへのアップロード、
+# 署名済み Release APK の配布は行いません（公開は別途、明示的な判断と手順で行います）。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK platform 37 and build-tools 36
+        run: |
+          SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" 'platforms;android-37.0' 'build-tools;36.0.0'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      # 署名鍵はこのワークフローでは扱いません（Secrets も使いません）。
+      # 固定鍵が無い環境では app/build.gradle.kts がデバッグ鍵／署名なしに切り替えます。
+      # ここで作るのは開発用の Debug APK であり、配布用の署名済み APK ではありません。
+      - name: Build Debug APK (development)
+        run: gradle assembleDebug --no-daemon
+
+      - name: Verify Debug APK
+        id: verify_apk
+        run: |
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/debug"
+          APK=$(find "$APK_DIR" -maxdepth 1 -type f -name '*.apk' | sort | head -1)
+          if [ -z "$APK" ] || [ ! -s "$APK" ]; then
+            echo "::error title=Debug APK not found::No non-empty .apk was found in $APK_DIR"
+            exit 1
+          fi
+          echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$(basename "$APK")" >> "$GITHUB_OUTPUT"
+          echo "apk_size=$(stat -c '%s' "$APK")" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Development Debug APK (not a public release)"
+            echo "- Artifact: \`$(basename "$APK")\` ($(stat -c '%s' "$APK") bytes)"
+            echo "- This build is for internal development checks only."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Artifact はリポジトリ内のコラボレーターだけが取得できる開発用の一時保存先です
+      # （Release ではないため、公開ページや一般向けダウンロード経路は作られません）。
+      - name: Upload development Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chargeclock-dev-debug-apk
+          path: ${{ steps.verify_apk.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 7

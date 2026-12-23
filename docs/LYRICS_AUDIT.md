@@ -1,7 +1,7 @@
 # 歌詞提供元 全経路監査（LYRICS_AUDIT）
 
 - 監査日（確認日）：**2026-12-23**
-- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` main / v2.2.7 `404d8a7` のコードを元にした公開準備コピー）
+- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` main / v2.2.8 `cb724e4` のコードを元にした公開準備コピー。初回整理時点は v2.2.7 `404d8a7`、作業中に追加された v2.2.8 の差分も反映済み）
 - 関連コード：`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/*.kt`、`ui/LyricsAttribution.kt`、`ui/LyricProviderSheet.kt`、`ui/LyricsPanel.kt`、`ui/PlayerSongTab.kt`、`ui/PlayerLyricsTab.kt`、`ui/MediaSection.kt`
 
 > **重要：この監査は法的助言ではありません。**
@@ -15,7 +15,7 @@
 
 ### 0-1. 提供元の一覧と既定の優先順
 
-`lyrics/LyricsProvider.kt` の `LyricsProvider.DEFAULT_ORDER`（v2.2.7）：
+`lyrics/LyricsProvider.kt` の `LyricsProvider.DEFAULT_ORDER`（v2.2.8 時点、v2.2.7 から変更なし）：
 
 1. `LRC_RED`（LRC.RED）
 2. `AMLL`（AMLL TTML DB）

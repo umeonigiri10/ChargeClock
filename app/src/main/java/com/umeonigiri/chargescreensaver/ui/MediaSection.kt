@@ -532,6 +532,10 @@ internal fun MediaSection(
                 val visualizerWidth = MediaBandStyle.visualizerWidthDp(contentWidthDp).dp
                 val visualizerBars = MediaBandStyle.visualizerBarCount(contentWidthDp)
 
+                // v2.2.8: 1行目の操作バー（経過時間・シークバー・全体時間・ビジュアライザー・操作ボタン）と
+                //   2行目の提供元クレジットを縦に並べる。v2.2.5でクレジットをRowの内側に置いたせいで
+                //   fillMaxWidth() が1行目の横幅を奪い、シークバーと時間が潰れていた。
+                Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -544,6 +548,8 @@ internal fun MediaSection(
                             text = PlayerModeStyle.durationLabel(displayElapsedMs),
                             color = secondaryColor,
                             fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
                             style = TextStyle(fontFeatureSettings = "tnum")
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -680,6 +686,8 @@ internal fun MediaSection(
                             text = PlayerModeStyle.durationLabel(durationMs),
                             color = secondaryColor,
                             fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
                             style = TextStyle(fontFeatureSettings = "tnum")
                         )
                     }
@@ -776,6 +784,7 @@ internal fun MediaSection(
                             )
                         }
                     }
+                }
                 }
 
                 // v2.2.5: 提供元のクレジット（Lyrics by 〜）をビジュアライザーのすぐ下に右揃えで置く。
