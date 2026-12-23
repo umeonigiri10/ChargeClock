@@ -1,0 +1,651 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
+package com.umeonigiri.chargescreensaver.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.umeonigiri.chargescreensaver.audio.AudioVisualizerPermission
+import com.umeonigiri.chargescreensaver.audio.VisualizerDiagnostics
+import com.umeonigiri.chargescreensaver.data.BatteryMonitor
+import com.umeonigiri.chargescreensaver.lyrics.LyricsDiagnostics
+import com.umeonigiri.chargescreensaver.service.MediaControlDiagnostics
+import com.umeonigiri.chargescreensaver.service.MediaControlLog
+import com.umeonigiri.chargescreensaver.service.MediaSessionHolder
+import com.umeonigiri.chargescreensaver.service.describeMediaActions
+import java.util.Locale
+
+/**
+ * v2.1.2: 「振動」から分離した独立カテゴリー「診断」。
+ *
+ * アプリ内のすべての診断機能をここへ集約する:
+ *  - 通知へのアクセス（音楽連携）の状態と設定への導線
+ *  - スクリーンセーバー（DreamService）の登録状態
+ *  - メディア操作の診断（セッション・通知ボタン・操作ログ）
+ *  - 歌詞取得の診断（提供元ごとのどこまで進んだか）
+ *  - オーディオビジュアライザー診断（マイク権限・最後の失敗理由）
+ *  - 充電・バッテリー診断（残量・充電状態・温度・電圧・電流・電力・ペース）
+ */
+@Composable
+internal fun DiagnosticsCategory(
+    hasNotificationAccess: Boolean,
+    onOpenNotificationAccessSettings: () -> Unit,
+    onOpenDreamSettings: () -> Unit
+) {
+    NotificationAccessDiagnosticsCard(
+        hasNotificationAccess = hasNotificationAccess,
+        onOpenNotificationAccessSettings = onOpenNotificationAccessSettings
+    )
+
+    Spacer(modifier = Modifier.height(16.dp))
+    DreamServiceDiagnosticsCard(onOpenDreamSettings = onOpenDreamSettings)
+
+    Spacer(modifier = Modifier.height(16.dp))
+    MediaDiagnosticsCard()
+
+    Spacer(modifier = Modifier.height(16.dp))
+    LyricsDiagnosticsCard()
+
+    Spacer(modifier = Modifier.height(16.dp))
+    VisualizerDiagnosticsCard()
+
+    Spacer(modifier = Modifier.height(16.dp))
+    BatteryDiagnosticsCard()
+}
+
+@Composable
+private fun DiagnosticsDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        thickness = 1.dp,
+        modifier = Modifier.padding(vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun NotificationAccessDiagnosticsCard(
+    hasNotificationAccess: Boolean,
+    onOpenNotificationAccessSettings: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val haptics = currentSettingHaptics()
+    SettingsGroupCard(title = "通知アクセス・音楽連携診断") {
+        SettingInfoRow(
+            title = if (hasNotificationAccess) {
+                "通知へのアクセス: 許可済み"
+            } else {
+                "通知へのアクセス: 未許可"
+            },
+            subtitle = if (hasNotificationAccess) {
+                "通知カード・再生中のメディア情報・歌詞・再生統計を読み取れる状態です。"
+            } else {
+                "許可されていないと、メディア情報・歌詞・通知カード・再生統計が動きません。"
+            }
+        )
+        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            FilledTonalButton(
+                onClick = {
+                    haptics.click()
+                    onOpenNotificationAccessSettings()
+                },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Text(
+                    text = if (hasNotificationAccess) "通知へのアクセス設定を開く" else "通知へのアクセスを許可する",
+                    color = colorScheme.onSecondaryContainer,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DreamServiceDiagnosticsCard(onOpenDreamSettings: () -> Unit) {
+    val colorScheme = MaterialTheme.colorScheme
+    val haptics = currentSettingHaptics()
+    val context = LocalContext.current
+    var screensaverEnabled by remember { mutableStateOf<Boolean?>(null) }
+    var screensaverComponents by remember { mutableStateOf<String?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, context) {
+        fun readState() {
+            screensaverEnabled = runCatching {
+                android.provider.Settings.Secure.getInt(context.contentResolver, "screensaver_enabled")
+            }.getOrNull()?.let { it != 0 }
+            screensaverComponents = runCatching {
+                android.provider.Settings.Secure.getString(context.contentResolver, "screensaver_components")
+            }.getOrNull()
+        }
+        readState()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) readState()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val selected = screensaverComponents?.contains(context.packageName) == true
+    val enabledText = when (screensaverEnabled) {
+        true -> "有効"
+        false -> "無効"
+        null -> "取得できません"
+    }
+
+    SettingsGroupCard(title = "スクリーンセーバー（DreamService）診断") {
+        Text(
+            text = "端末のスクリーンセーバー: $enabledText",
+            color = colorScheme.onSurface,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
+        Text(
+            text = if (selected) {
+                "ChargeClock スクリーンセーバー: 選択されています"
+            } else {
+                "ChargeClock スクリーンセーバー: 選択されていません"
+            },
+            color = if (selected) colorScheme.primary else colorScheme.onSurface,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            lineHeight = 18.sp
+        )
+        val components = screensaverComponents
+        if (!components.isNullOrBlank()) {
+            Text(
+                text = "登録: $components",
+                color = colorScheme.onSurfaceVariant,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 14.sp,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+        DiagnosticsDivider()
+        Text(
+            text = "端末の「スクリーンセーバー」設定で ChargeClock を選び、起動タイミングを「充電中」にすると、充電中に自動で表示されます。" +
+                "「セーバー設定」ボタンから端末の設定画面を開けます。",
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            FilledTonalButton(
+                onClick = {
+                    haptics.click()
+                    onOpenDreamSettings()
+                },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Text("端末のセーバー設定を開く", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/**
+ * v1.3.3: メディア操作の診断。
+ * 「再生／一時停止・シークが反応しない」と言われたときに、logcat を見ずに
+ * どこまで届いているかを確かめるための表示。
+ */
+@Composable
+private fun MediaDiagnosticsCard() {
+    val colorScheme = MaterialTheme.colorScheme
+    val media by MediaSessionHolder.state.collectAsState()
+    val log by MediaControlLog.entries.collectAsState()
+    val sessions by MediaControlDiagnostics.sessions.collectAsState()
+    val buttons by MediaControlDiagnostics.notificationButtons.collectAsState()
+
+    // 画面を開いたときと、操作のあとにセッション一覧を取り直す。
+    LaunchedEffect(media.packageName, media.isPlaying, log.size) {
+        runCatching { MediaSessionHolder.captureDiagnostics() }
+    }
+
+    val sessionLine = when {
+        !media.hasPermission -> "通知アクセス: なし"
+        !media.isActive -> "再生中のメディア: なし"
+        else -> "${media.packageName.ifBlank { "不明" }} ・ ${if (media.isPlaying) "再生中" else "停止中"}"
+    }
+
+    SettingsGroupCard(title = "メディア操作の診断") {
+        Text(
+            text = sessionLine,
+            color = colorScheme.onSurface,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
+        if (media.isActive) {
+            Text(
+                text = "操作の宣言: ${describeMediaActions(media.actions)}",
+                color = colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
+            )
+        }
+        DiagnosticsDivider()
+        // v1.3.4: 見えているセッションと、通知から控えたボタンを出す。
+        // 「なぜ効かないか」をスクショ1枚で確かめられるようにするため。
+        Text(
+            text = "セッション: ${sessions.size}件",
+            color = colorScheme.onSurface,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+        Column(modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)) {
+            if (sessions.isEmpty()) {
+                Text(
+                    text = "・なし",
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+            } else {
+                sessions.forEach { row ->
+                    Text(
+                        text = "・${row.packageName} [${row.stateName}]${if (row.fromToken) "・通知由来" else ""}\n" +
+                            "   ${row.actions}",
+                        color = colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+        }
+        Text(
+            text = "通知のボタン:",
+            color = colorScheme.onSurface,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+        Column(modifier = Modifier.padding(top = 2.dp)) {
+            if (buttons.isEmpty()) {
+                Text(
+                    text = "・まだ控えていません",
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+            } else {
+                buttons.forEach { line ->
+                    Text(
+                        text = "・$line",
+                        color = colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+        }
+        DiagnosticsDivider()
+        if (log.isEmpty()) {
+            Text(
+                text = "まだ操作の記録はありません。スクリーンセーバーの再生／一時停止・シークを押すと、どこまで届いたかがここに出ます。",
+                color = colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(vertical = 6.dp)
+            )
+        } else {
+            Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                log.forEach { line ->
+                    Text(
+                        text = "・$line",
+                        color = colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+        DiagnosticsDivider()
+        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            FilledTonalButton(
+                onClick = { MediaControlLog.clear() },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Text("記録を消す", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/**
+ * v1.6.1: 「歌詞取得の診断」（v2.1.2 で「診断」カテゴリーへ移動）。
+ * どの提供元のどこ（検索・候補選び・歌詞本体・通信）で止まったかを確かめるための表示。
+ */
+@Composable
+private fun LyricsDiagnosticsCard() {
+    val colorScheme = MaterialTheme.colorScheme
+    val entries by LyricsDiagnostics.entries.collectAsState()
+
+    SettingsGroupCard(title = "歌詞取得の診断") {
+        Text(
+            text = "再生した曲について、LRC.RED / AMLL / Unison / NetEase Cloud Music / LRCLIB のどこまで進んだかを残します。",
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
+
+        if (entries.isEmpty()) {
+            Text(
+                text = "まだ歌詞の検索履歴がありません。再生しながらプレビューを開くと結果が表示されます。",
+                color = colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)
+            )
+            return@SettingsGroupCard
+        }
+
+        val latest = entries.first()
+        Column(modifier = Modifier.padding(top = 6.dp)) {
+            Text(
+                text = "最後に検索: ${latest.songLine}",
+                color = colorScheme.onSurface,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
+            )
+            Text(
+                text = "${latest.timeLine} ・ ${if (latest.fromCache) "キャッシュから表示" else "新規に通信"}",
+                color = colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+            Text(
+                text = "結果: ${latest.summary}",
+                color = colorScheme.onSurface,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 17.sp
+            )
+        }
+
+        DiagnosticsDivider()
+
+        Column(modifier = Modifier.padding(vertical = 2.dp)) {
+            latest.rows().forEach { (provider, detail) ->
+                Text(
+                    text = provider.displayName,
+                    color = colorScheme.onSurface,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Text(
+                    text = latest.elapsedLine(provider)?.let { "$detail（$it）" } ?: detail,
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 15.sp
+                )
+            }
+        }
+
+        if (entries.size > 1) {
+            DiagnosticsDivider()
+            Text(
+                text = "履歴（新しい順）",
+                color = colorScheme.onSurface,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 16.sp
+            )
+            Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                entries.drop(1).forEach { entry ->
+                    Text(
+                        text = "・${entry.oneLine}",
+                        color = colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+        }
+
+        DiagnosticsDivider()
+        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            FilledTonalButton(
+                onClick = { LyricsDiagnostics.clear() },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Text("記録を消す", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** v2.1.2: オーディオビジュアライザーの権限と、最後に記録された失敗理由。 */
+@Composable
+private fun VisualizerDiagnosticsCard() {
+    val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val haptics = currentSettingHaptics()
+    var hasAudioPermission by remember {
+        mutableStateOf(AudioVisualizerPermission.hasPermission(context))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasAudioPermission = AudioVisualizerPermission.hasPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> hasAudioPermission = granted }
+    val lastFailure by VisualizerDiagnostics.lastFailure.collectAsState()
+    val failureHint = VisualizerDiagnostics.hint(lastFailure)
+
+    SettingsGroupCard(title = "オーディオビジュアライザー診断") {
+        SettingInfoRow(
+            title = if (hasAudioPermission) {
+                "音声を解析する権限（マイク）: 許可済み"
+            } else {
+                "音声を解析する権限（マイク）: 未許可"
+            },
+            subtitle = if (hasAudioPermission) {
+                "再生中の曲に合わせてビジュアライザーと音連動アンビエントが動きます。"
+            } else {
+                "未許可のときはビジュアライザーが動きません。下のボタンから許可できます。"
+            }
+        )
+        if (!hasAudioPermission) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                FilledTonalButton(
+                    onClick = {
+                        haptics.click()
+                        hasAudioPermission = AudioVisualizerPermission.hasPermission(context)
+                        if (!hasAudioPermission) {
+                            audioPermissionLauncher.launch(AudioVisualizerPermission.PERMISSION)
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Text("マイクの権限を許可する", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        DiagnosticsDivider()
+        if (lastFailure.isNullOrBlank()) {
+            Text(
+                text = "最後の失敗記録: なし（まだ失敗は記録されていません）",
+                color = colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(vertical = 6.dp)
+            )
+        } else {
+            Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                Text(
+                    text = "最後の失敗記録: $lastFailure",
+                    color = colorScheme.onSurface,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 17.sp
+                )
+                if (failureHint != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "ヒント: $failureHint",
+                        color = colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+        Text(
+            text = "画面の上に波形を出すアプリなど、ほかのアプリが音声解析を使っているとバーが動かないことがあります。その場合も画面はそのまま使えます。",
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
+    }
+}
+
+/** v2.1.2: 充電・バッテリーの取得状態（実際に画面へ渡している BatteryMonitor の値）。 */
+@Composable
+private fun BatteryDiagnosticsCard() {
+    val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val monitor = remember { BatteryMonitor(context) }
+    val state by monitor.state.collectAsState()
+    DisposableEffect(monitor) {
+        monitor.start()
+        monitor.refresh()
+        onDispose { monitor.stop() }
+    }
+
+    val statusLine = when {
+        state.isCharging -> "充電中（${state.plugType.label}）"
+        state.isFull -> "満充電"
+        state.isBypassPower -> "給電のみ（${state.plugType.label}）"
+        state.isOnBattery -> "バッテリー駆動"
+        else -> state.plugType.label
+    }
+
+    SettingsGroupCard(title = "充電・バッテリー診断") {
+        Text(
+            text = "バッテリー残量: ${state.levelPercent}% ・ $statusLine",
+            color = colorScheme.onSurface,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 18.sp
+        )
+        Column(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
+            if (state.temperatureC != 0f) {
+                Text(
+                    text = "温度: ${String.format(Locale.US, "%.1f", state.temperatureC)}°C",
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            }
+            if (state.voltageMv > 0) {
+                Text(
+                    text = "電圧: ${String.format(Locale.US, "%.2f", state.voltageMv / 1000f)} V（${state.voltageMv} mV）",
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            }
+            val currentMa = state.currentMa
+            if (currentMa != null) {
+                Text(
+                    text = "電流: ${currentMa}mA",
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            }
+            state.powerWatts?.let { watts ->
+                Text(
+                    text = "充電電力: ${String.format(Locale.US, "%.1f", watts)} W",
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            }
+            if (state.isCharging) {
+                state.chargeRatePercentPerHour?.let { rate ->
+                    Text(
+                        text = "充電ペース: ${String.format(Locale.US, "%.1f", rate)} %/h",
+                        color = colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+            if (state.isOnBattery) {
+                state.drainRatePercentPerHour?.let { rate ->
+                    Text(
+                        text = "放電ペース: ${String.format(Locale.US, "%.1f", rate)} %/h",
+                        color = colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+        DiagnosticsDivider()
+        Text(
+            text = "スクリーンセーバーに渡している充電情報の取得状況です。ケーブルを挿す・抜くなど状態が変わると自動で更新されます。",
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+    }
+}

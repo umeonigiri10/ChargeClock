@@ -1,0 +1,198 @@
+# 歌詞メタデータ設計案（提供元情報を失わないために）
+
+- 作成日：2026-12-23
+- 位置づけ：**設計案（ドラフト）**。既存の歌詞表示・同期・スクロール・背景ボーカル・キャッシュ互換を壊さずに、提供元情報を保持・表示できるようにするための提案。この文書の段階では実装していない。
+- 関連：`docs/LYRICS_AUDIT.md`、`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/`
+
+## 1. 目的
+
+現在の `LyricsSong` は「どの提供元か（`provider`）」しか保持しておらず、次の情報を取得しても途中で捨てている：
+
+- Unison の `videoId`・`submitter.displayName`・`submitter.keyId`（帰属表示が 2027-02-07 の必須対応）
+- LRC.RED の ISRC（曲ページ／クレジットリンクに使える可能性）
+- AMLL の `authorUsernames` / `authorIds`（TTML 投稿者）
+- lrcmux の `meta.source{id,name,url}`（実際のソース提供元）
+- LRCLIB の `id`
+
+これらを「取得できたときだけ」保持し、歌詞表示画面のクレジットまで届けることで、提供元の利用条件を満たし、後から監査・表示改善ができるようにする。
+
+**原則**
+
+1. **取得できない提供元のメタデータは捏造しない**（不明は `null` のまま。もっともらしい URL や投稿者名を作らない）。
+2. 既存の歌詞表示・単語同期・スクロール・背景ボーカル・歌詞提供元の優先順位・手動切替を壊さない（`LyricsSong.provider` と既存の呼び出しは維持）。
+3. 歌詞本文のキャッシュ形式変更は **後方互換**（v5 を読める）を維持し、既存ユーザーのキャッシュを無駄に捨てない。
+4. メタデータはコード側（アプリ）の著作権情報ではなく、**提供元・投稿者・利用条件の記録**である。歌詞本文の著作権は権利者に帰属することをドキュメントに明記する。
+
+## 2. 保持するフィールド
+
+| フィールド | 型 | 内容 | 例（架空のサンプル） |
+| --- | --- | --- | --- |
+| `provider` | `LyricsProvider` | 提供元 ID（既存の enum をそのまま使う） | `UNISON` |
+| `songId` | `String?` | 提供元側の楽曲 ID。Unison は `videoId` を優先（無ければ数値 `id`）。NetEase は曲 ID、LRCLIB はレコード ID、LRC.RED は ISRC、AMLL は数値 ID、lrcmux は ISRC（あれば） | `"VIDEO_ID_EXAMPLE"` |
+| `providerUrl` | `String?` | 提供元の楽曲ページ URL。取得できた場合のみ | `"https://unison.betterlyrics.org/song/VIDEO_ID_EXAMPLE"` |
+| `submitter` | `String?` | 投稿者名（Unison は `submitter.displayName`。LRCLIB・LRC.RED・Better Lyrics・NetEase・QQ・KuGou・lrcmux は投稿者情報なし → `null`） | `"sample_curator"` |
+| `submitterUrl` | `String?` | 投稿者プロフィール URL（Unison は `https://unison.betterlyrics.org/curator/<submitter.keyId>`） | `"https://unison.betterlyrics.org/curator/KEY_EXAMPLE"` |
+| `fetchedAt` | `Long?`（エポック ms） | 取得日時（キャッシュの `at` と同じでもよい。再取得で更新） | `1700000000000` |
+| `licenseStatus` | `LyricsLicenseStatus` | 利用条件の確認状態（下記） | `ATTRIBUTION_REQUIRED` |
+
+### 2-1. `licenseStatus` の値（案）
+
+| 値 | 意味 | 現在の割り当て案 |
+| --- | --- | --- |
+| `USER_IMPORTED` | 利用者が取り込んだ自分のファイル（LOCAL） | `LOCAL` |
+| `ATTRIBUTION_REQUIRED` | 提供元の条件でクレジット／リンク表示が必須（実装で表示していることを前提に記録） | `LRC_RED`, `UNISON` |
+| `ATTRIBUTION_RECOMMENDED` | クレジット表示が推奨（必須とまでは確認されていない） | `AMLL`, `BETTER_LYRICS`, `LRCMUX` |
+| `NO_ATTRIBUTION_REQUIREMENT_CONFIRMED` | 表示義務の記載は確認範囲で見つからず、API 利用条件（UA 等）は満たしている | `LRCLIB` |
+| `UNVERIFIED` | 利用条件・歌詞の権利が未確認 | `QQ_MUSIC`, `NETEASE`, `KUGOU`（権利面で利用保留） |
+| `UNKNOWN` | 未設定・不明 | 既定値 |
+
+> `licenseStatus` は「利用条件の確認状態」であり、法的な許可証明ではない。監査結果（`docs/LYRICS_AUDIT.md`）の状態と対応させ、条件が変わったらコード（`LyricsProvider` の定義）と監査書を一緒に更新する。
+
+## 3. 提供元ごとの取得可否（2026-12-23 時点のコードと公式ドキュメントに基づく）
+
+| 提供元 | songId | providerUrl | submitter / submitterUrl | 備考 |
+| --- | --- | --- | --- | --- |
+| LRC.RED | ISRC（検索ヒットの `isrc`） | 曲固有 URL の公式仕様は未確認。`https://lrc.red` トップは既知 | なし（API に投稿者情報なし） | クレジットは `Lyrics by lrc.red` 必須＋トップへのリンク義務。推測で曲 URL を作らず、確認できるまで `providerUrl = null`（UI は `https://lrc.red` の固定リンクで代替可） |
+| Unison | `videoId`（優先）/ 数値 `id` | `https://unison.betterlyrics.org/song/<videoId>` | `submitter.displayName` / `https://unison.betterlyrics.org/curator/<submitter.keyId>` | **公式に必須**・期限 2027-02-07。`videoId` が無い場合は URL を作らない |
+| Better Lyrics | なし | `https://betterlyrics.org`（トップのみ） | なし | レスポンスに曲 ID・投稿者なし |
+| AMLL | 数値 `id` | 楽曲ページの概念なし（`https://amll.dev` 等の固定リンク） | API は `authorUsernames` / `authorIds`（GitHub）を持つが現状未取得。取得できたら「TTML 作者」として `submitter` に使えるか検討（公式は表示を「強制ではない」としている） | `authorUsernames` を GitHub プロフィール URL にするかは将来検討。捏造しない |
+| QQ Music（Better Lyrics 経由） | なし | `https://y.qq.com`（トップのみ） | なし | 権利面は利用保留 |
+| NetEase | 曲 ID（検索ヒットの `id`） | 曲 URL の公式仕様は未確認（`https://music.163.com` トップのみ） | なし | 権利面は利用保留 |
+| LRCLIB | レコード `id` | 曲ページ URL の公式仕様は未確認（`https://lrclib.net` トップのみ） | なし（API に投稿者情報なし） | クレジット義務の記載なし |
+| KuGou（Better Lyrics 経由） | なし | `https://www.kugou.com`（トップのみ） | なし | 権利面は利用保留 |
+| lrcmux | `track.isrc`（あれば） | `meta.source.url`（元提供元の URL）を `providerUrl` に使えるか検討 | なし | `meta.source.name` をクレジットに反映する案（例：「Lyrics by lrcmux（source: KuGou）」）。`meta.source` は現状パーサーが破棄 |
+| LOCAL | なし | なし | なし | ユーザーのファイル |
+
+※ 上記の「なし」「未確認」は推測で埋めない。新たに公式仕様が確認できた場合のみ追加する。
+
+## 4. データモデル案（Kotlin）
+
+既存の `LyricsSong` にメタデータを追加し、既存のコンストラクタ呼び出し（デフォルト引数）を壊さない。
+
+```kotlin
+enum class LyricsLicenseStatus {
+    USER_IMPORTED,
+    ATTRIBUTION_REQUIRED,
+    ATTRIBUTION_RECOMMENDED,
+    NO_ATTRIBUTION_REQUIREMENT_CONFIRMED,
+    UNVERIFIED,
+    UNKNOWN
+}
+
+data class LyricsMetadata(
+    val provider: LyricsProvider,
+    val songId: String? = null,
+    val providerUrl: String? = null,
+    val submitter: String? = null,
+    val submitterUrl: String? = null,
+    val fetchedAtMs: Long? = null,
+    val licenseStatus: LyricsLicenseStatus = LyricsLicenseStatus.UNKNOWN
+) {
+    /** 表示義務のある帰属情報が揃っているか（Unison など）。 */
+    val hasRequiredAttribution: Boolean
+        get() = when (provider) {
+            LyricsProvider.UNISON -> submitter != null && providerUrl != null
+            else -> true
+        }
+}
+
+data class LyricsSong(
+    val synced: List<LyricLine>,
+    val plain: String?,
+    val instrumental: Boolean,
+    val trackName: String = "",
+    val artistName: String = "",
+    val durationSec: Int = 0,
+    val provider: LyricsProvider = LyricsProvider.LRCLIB,
+    val metadata: LyricsMetadata = LyricsMetadata(provider = provider)
+) {
+    // 既存の hasSynced / isEmpty / attributionLabel / attributionRequired は維持
+}
+```
+
+ポイント：
+
+- `metadata.provider` と `song.provider` が二重になるが、既存コード（`provider` を参照するテスト・キャッシュ・UI）を壊さないため `provider` を残し、`metadata` は追加情報として扱う。将来的に `provider` を `metadata.provider` へ委譲してもよい。
+- `fetchedAtMs` はキャッシュ作成時刻（`LyricsCacheEntry.fetchedAtMs`）と別に持てる。再取得時はパーサーが `System.currentTimeMillis()` を入れる（テストでは固定値を注入できるよう引数化）。
+- `licenseStatus` は `LyricsProvider` ごとの既定値（上表）から `LyricsMetadata.forProvider(provider)` のようなファクトリで決め、提供元の利用条件が変わったら 1 か所を直す。
+
+## 5. パーサーへの反映案
+
+- `UnisonResponseParser`：
+  - `UnisonEntry` に `videoId: String?`, `submitterName: String?`, `submitterKeyId: String?` を追加（`parseSearch` で `item.optString("videoId")`、`item.optJSONObject("submitter")?.optString("displayName")` / `optString("keyId")` を読む）。
+  - `parseLyrics`（`/lyrics/{id}`）も同様に `data.submitter` と `data.videoId` を返せるようにオーバーロード／戻り値型の変更を行う。
+  - `LyricsProviderClient.unisonSongOf` で `LyricsMetadata(provider = UNISON, songId = videoId ?: id, providerUrl = videoId?.let { "https://unison.betterlyrics.org/song/$it" }, submitter = displayName, submitterUrl = keyId?.let { "https://unison.betterlyrics.org/curator/$it" }, fetchedAtMs = nowMs, licenseStatus = ATTRIBUTION_REQUIRED)` を詰める。`videoId` が null なら `providerUrl` も null（捏造しない）。`id` は数値 ID として保持するが、`/song/<id>` には使わない。
+- `LyricsProviderClient.fetchLrcRed`：候補の `isrc` を `songId` に。曲 URL は未確認のため `providerUrl = null`（クレジットの固定リンクは UI 側の `LyricsProvider.LRC_RED.siteUrl` を使う）。
+- `LyricsProviderClient.fetchAmll`：`candidate.id` を `songId` に。`AmllResponseParser.parseSearch` が `authorUsernames` を読むようにした場合のみ `submitter` に（未対応なら null）。
+- `LyricsProviderClient.fetchLrclib`：`LrclibResponseParser` が `id` を返すようにした場合のみ `songId` に（現状のレスポンスパーサーは `id` を読んでいない）。
+- `LyricsProviderClient.fetchNetease`：`candidate.id` を `songId` に。
+- `LyricsProviderClient.fetchLrcMux`：`track.isrc` を `songId`、`meta.source.url` を `providerUrl` 候補に（`meta.source.name` は将来のクレジット併記用。ただしリンクを「lrcmux の提供元」と表示するかは要検討）。
+- `LyricsRepository.importedLookup`：`LOCAL` の `LyricsMetadata`（`licenseStatus = USER_IMPORTED`、他は null）。
+- `LyricsProviderResponseParsers.kt` の各 `LyricsSong(...)` 生成箇所で `metadata = ...` を渡す。渡し忘れは既定値（`UNKNOWN`）になるため、提供元ごとのコンパニオンファクトリ（例：`LyricsProvider.defaultLicenseStatus`）を使う。
+
+## 6. キャッシュ形式の互換案
+
+現行：`LyricsCacheCodec.VERSION = 5`、読める版 `{5}`。JSON 例：
+
+```json
+{"v":5,"at":1700000000000,"status":"found","song":{"instrumental":false,"synced":[...],"plain":"","track":"...","artist":"...","duration":180,"provider":"UNISON"}}
+```
+
+提案：**v6** で `song.meta`（オブジェクト）を追加する。
+
+```json
+{"v":5...,"song":{...,"provider":"UNISON","meta":{"songId":"VIDEO_ID_EXAMPLE","providerUrl":"https://unison.betterlyrics.org/song/VIDEO_ID_EXAMPLE","submitter":"sample_curator","submitterUrl":"https://unison.betterlyrics.org/curator/KEY_EXAMPLE","fetchedAt":1700000000000,"licenseStatus":"ATTRIBUTION_REQUIRED"}}}
+```
+
+- 書き込みは v6。読み込みは **v5 と v6 の両方**を受け付ける（`READABLE_VERSIONS = setOf(5, 6)`）。
+  - v5 のレコードは `meta` なし → `LyricsMetadata(provider = 保存された provider, licenseStatus = 既定値, 他は null, fetchedAtMs = at)` として読む（**既存キャッシュを捨てない**）。
+  - v6 の `meta` に無いフィールドは null のまま。
+- 既存の `LyricsCacheEntry.fetchedAtMs` と `isFresh`（Found 30 日／NotFound 3 日）は変えない。
+- ただし v5 の Unison キャッシュには `submitter` がないため、**帰属必須の Unison は v5 キャッシュをヒットに使わず再取得する**（または v5 の Unison だけ TTL を短くする）案を検討。`LyricsCacheCodec.isFresh` に「`provider == UNISON && metadata.submitter == null` なら false」を入れると安全（既存キャッシュの大半は影響を受けない）。
+- `LyricProviderAvailabilityStore` の `provider_availability.json` は形式変更不要（メタデータは持たない）。
+
+## 7. 画面まで渡す経路
+
+```
+LyricsProviderClient.attempt
+  → LyricsSong(metadata)
+  → LyricsProviderChain.resolveConsensus（採用した song をそのまま返す。metadata 保持）
+  → LyricsRepository（メモリ・ディスクキャッシュに保存）
+  → LyricsUiState.Ready(song)
+  → ScreensaverScreen（readyLyrics）
+      ├─ 通常画面: LyricsPanel / MediaSection（attributionLabel 周辺）
+      ├─ プレーヤー: PlayerSongTab / PlayerLyricsTab
+      ├─ 横向き: ScreensaverLandscape
+      └─ ウィジェット: ScreensaverWidgetCard
+```
+
+- `LyricsController` は既に `LyricsUiState.Ready(song)` として `LyricsSong` 全体を UI に渡しているため、**データ構造に metadata を追加するだけで UI まで届く**（新規の StateFlow は不要）。
+- UI のクレジット表示は現在 `attributionLabel: String` だけを受け取る箇所が多い。共通の `LyricsCredit` composable（例：`provider`, `metadata`, `showAttribution`, `onProviderClick`）を追加し、各画面で使う：
+  - 表示テキスト：基本は `provider.attributionLabel`。Unison で `submitter` があれば `Lyrics from Unison · submitted by <submitter>`。
+  - リンク：Unison は `providerUrl`（曲ページ）と `submitterUrl`（投稿者プロフィール）。LRC.RED は固定の `https://lrc.red` など、提供元のサイト URL。
+  - `attributionRequired` の提供元は設定 OFF でも表示（既存 `LyricsAttribution.isVisibleFor` を継承）。
+  - 現在の「クレジットタップで提供元切替シート」を壊さない：リンクは別の小さなリンク要素（またはシート内のリンク行）にする。タッチ領域は 24dp 以上、読み上げラベルを付ける。
+  - リンクが `null`（古いキャッシュ・videoId なし）の場合はプレーンテキストだけ表示し、壊れた URL を作らない。
+
+## 8. 移行手順（実装するとき）
+
+1. `LyricsMetadata`・`LyricsLicenseStatus` を `LyricsProvider.kt`（または新規 `LyricsMetadata.kt`）に追加し、`LyricsSong` にデフォルト付きフィールドを追加（既存呼び出しはコンパイル維持）。
+2. 提供元ごとの `licenseStatus` 既定値を定義（`docs/LYRICS_AUDIT.md` の要約表と一致させる）。
+3. `UnisonResponseParser` の拡張と `LyricsProviderClient.unisonSongOf` のメタデータ設定（最優先）。
+4. 他提供元は取れる ID だけ追加（LRC.RED の isrc → songId、NetEase の id → songId など）。取れないものは null。
+5. `LyricsCacheCodec` を v6 に拡張（v5 読み込み維持）。v5 の Unison を再取得する条件を追加。
+6. 共通 `LyricsCredit` composable を作り、各画面のクレジット表示へ適用（Unison の必須クレジット＋リンクを最優先、LRC.RED のリンク義務）。
+7. テスト追加（すべて自作の短いサンプル文字列・架空の videoId/keyId を使う。実在曲の歌詞・投稿者名は使わない）：
+   - Unison パーサーが `videoId`・`submitter.displayName`・`submitter.keyId` を読むこと
+   - metadata がキャッシュ v6 を往復すること、v5 を読むと null メタデータになること
+   - `metadataIsStrong` などの既存の合議・選曲テストが壊れないこと
+   - クレジット表示（Unison で submitter 名と両リンクが出る／`providerUrl` が null ならリンクを出さない）
+8. 既存の歌詞表示・同期・スクロール・背景ボーカルのテストが通ること（開発本家から引き継いだ失敗テストは別途整理）。
+
+## 9. 未解決・確認待ち
+
+- Unison の全レスポンス種別（`/lyrics/search?song=&artist=`、`/lyrics/:id`、`/lyrics?v=`）で `submitter` と `videoId` が必ず返るか、実 API で確認する（公式ドキュメントは「Every lyric response carries both.」）。
+- LRC.RED の ISRC から曲ページ URL として公式に使える形式があるか（`https://lrc.red/s/<isrc>` は TTML の直 URL であり、人間向けページかは未確認）。
+- AMLL の `authorUsernames` を表示するか（義務ではなく推奨）。
+- lrcmux の `meta.source` を「実際の提供元」として表示するか、lrcmux 名義のままでよいか。
+- 上記の実装時期：Unison の期限 2027-02-07 から逆算し、2027 年 1 月中の実装・検証を目標にする案。間に合わない場合は公開版で Unison を既定 OFF にする。

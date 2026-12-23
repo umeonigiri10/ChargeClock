@@ -1,0 +1,367 @@
+package com.umeonigiri.chargescreensaver.data
+
+import java.util.Locale
+
+/**
+ * v1.8.2: 「at Music」の再生時間を数える状態機械（Android 非依存・テスト可能）。
+ *
+ * 参考元 `Uraaaaan/music-widget` の `MusicNowRepository` の数え方を、そのまま
+ * ChargeClock へ持ち込める形に切り出したもの。要点:
+ *
+ *  - 再生中の曲を1秒ごとに観測し、**再生位置の差**だけを加算する。
+ *  - `PlaybackState.position` は「その位置を書いた時刻（`lastPositionUpdateTime`）」と
+ *    再生速度から今の位置へ進めてから比べる。Doze でティックが数十秒遅れても、
+ *    その間に実際に進んだ分を数えられる（水増ししない）。
+ *  - 巻き戻し（後ろへ戻した）・観測間隔から説明できない前進（シーク）は加算しない。
+ *  - 同じ曲を続けて聴いている間は1回だけ数える。一時停止→再開・シーク・連打で
+ *    二重に数えない。1回のしきい値は 15 秒（短い曲は曲の長さの 40%）。
+ *  - 1秒未満の端数は持ち越す（250ms 間隔で観測しても、たまった 1 秒を落とさない）。
+ */
+internal class AtMusicTracker {
+
+    /** 再生状態を1回ぶん観測したもの。 */
+    data class Observation(
+        val title: String,
+        val artist: String,
+        val durationMs: Long,
+        val playing: Boolean,
+        /** セッションが返した生の再生位置（ms）。不明は -1。 */
+        val positionMs: Long,
+        /** `PlaybackState.lastPositionUpdateTime`（elapsedRealtime）。不明は -1。 */
+        val positionUpdatedAtElapsedMs: Long,
+        val playbackSpeed: Float,
+        /** 月・日の切り替えに使う端末時刻。 */
+        val nowMs: Long,
+        /** 経過時間の計算に使う `SystemClock.elapsedRealtime()`。 */
+        val elapsedMs: Long
+    )
+
+    /** いま数えている曲のキー（曲名｜アーティスト）。 */
+    private var sessionKey: String? = null
+    private var sessionTitle: String = ""
+    private var sessionArtist: String = ""
+    private var sessionDurationMs: Long = 0L
+    private var sessionSeconds: Long = 0L
+    private var sessionCounted: Boolean = false
+    private var sessionPlaying: Boolean = false
+
+    /** 前回観測した「再生位置の推定値」（ms）。-1 は未観測。 */
+    private var lastPositionMs: Long = -1L
+    private var lastTickAtElapsedMs: Long = 0L
+    private var lastSpeed: Float = 1f
+
+    /** 1秒未満の端数（ms）。 */
+    private var pendingMs: Long = 0L
+
+    /** 曲ごとの端数の持ち越し（曲を切り替えて戻ってきても数え直せる）。 */
+    private val carryMsBySong = HashMap<String, Long>()
+
+    /**
+     * 1回ぶん観測する。[stats] を直接書き換え、何か書き換えたら true を返す
+     * （呼び出し側は保存のタイミングを決める）。
+     */
+    fun observe(stats: AtMusicStats, observation: Observation): Boolean {
+        val title = observation.title.trim()
+        val artist = observation.artist.trim()
+        if (title.isBlank() || artist.isBlank()) return false
+        val key = songKey(title, artist)
+        var changed = false
+
+        if (sessionKey != key) {
+            // 曲が変わった（または初回）。前の曲を締めてから新しいセッションを始める。
+            changed = closeSession(stats, observation.nowMs, observation.elapsedMs) || changed
+            startSession(stats, key, title, artist, observation.durationMs, observation.elapsedMs)
+        }
+        sessionTitle = title
+        sessionArtist = artist
+        sessionDurationMs = observation.durationMs
+
+        // 再生位置が取れないときは、時計の差で水増ししない。
+        if (observation.positionMs < 0L) {
+            if (!observation.playing) {
+                sessionPlaying = false
+                lastPositionMs = -1L
+                lastTickAtElapsedMs = observation.elapsedMs
+            }
+            return changed
+        }
+
+        val positionNow = estimatedPositionMs(
+            positionMs = observation.positionMs,
+            positionUpdatedAtMs = observation.positionUpdatedAtElapsedMs,
+            playbackSpeed = observation.playbackSpeed,
+            playing = observation.playing,
+            atElapsedMs = observation.elapsedMs,
+            durationMs = observation.durationMs
+        )
+        val deltaMs = progressDeltaMs(positionNow, observation.elapsedMs, observation.playbackSpeed)
+        if (deltaMs > 0L) {
+            pendingMs += deltaMs
+            val deltaSeconds = pendingMs / 1000L
+            if (deltaSeconds > 0L) {
+                pendingMs %= 1000L
+                addSeconds(
+                    stats = stats,
+                    title = title,
+                    artist = artist,
+                    durationMs = observation.durationMs,
+                    deltaSeconds = deltaSeconds,
+                    nowMs = observation.nowMs
+                )
+                changed = true
+            }
+        }
+        lastPositionMs = positionNow
+        lastTickAtElapsedMs = observation.elapsedMs
+        lastSpeed = observation.playbackSpeed
+        sessionPlaying = observation.playing
+        if (!observation.playing) {
+            // 一時停止・停止・バッファリング中は基準を捨てる（再開後は位置の差で数える）。
+            lastPositionMs = -1L
+        }
+        return changed
+    }
+
+    /**
+     * 曲が変わった・止まったことを、セッションの消滅で知ったとき。
+     * 最後に観測できた位置までを締める（それ以上は足さない）。
+     */
+    fun onSessionLost(stats: AtMusicStats, nowMs: Long, elapsedMs: Long): Boolean =
+        closeSession(stats, nowMs, elapsedMs)
+
+    /** いまのセッション（テスト用）。 */
+    fun sessionSnapshot(): Triple<String?, Long, Boolean> =
+        Triple(sessionKey, sessionSeconds, sessionCounted)
+
+    /** テスト用: セッション状態を初期化する。 */
+    fun resetSession() {
+        sessionKey = null
+        sessionTitle = ""
+        sessionArtist = ""
+        sessionDurationMs = 0L
+        sessionSeconds = 0L
+        sessionCounted = false
+        sessionPlaying = false
+        lastPositionMs = -1L
+        lastSpeed = 1f
+        lastTickAtElapsedMs = 0L
+        pendingMs = 0L
+        carryMsBySong.clear()
+    }
+
+    // ------------------------------------------------------------------ 内部 --
+
+    private fun startSession(
+        stats: AtMusicStats,
+        key: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        elapsedMs: Long
+    ) {
+        sessionKey = key
+        sessionTitle = title
+        sessionArtist = artist
+        sessionDurationMs = durationMs
+        sessionSeconds = 0L
+        sessionCounted = false
+        sessionPlaying = false
+        lastPositionMs = -1L
+        lastSpeed = 1f
+        lastTickAtElapsedMs = elapsedMs
+        pendingMs = (
+            carryMsBySong[key] ?: carriedMsOf(stats, key) ?: 0L
+            ).coerceIn(0L, 999L)
+    }
+
+    /**
+     * セッションを締める。最後の観測から曲が変わるまでが [TRACK_TAIL_MAX_GAP_MS]
+     * 以内なら、その分を前の曲にだけ足す（1秒ティックの最後の1秒を落とさない）。
+     * それ以上空いているとき（Doze）は、いつ切り替わったか分からないので足さない。
+     */
+    private fun closeSession(stats: AtMusicStats, nowMs: Long, elapsedMs: Long): Boolean {
+        val key = sessionKey
+        if (!sessionPlaying || key == null || sessionTitle.isBlank()) {
+            resetSessionFields(elapsedMs)
+            return false
+        }
+        var tailMs = 0L
+        if (lastPositionMs >= 0L) {
+            val gap = elapsedMs - lastTickAtElapsedMs
+            if (gap in 0L..TRACK_TAIL_MAX_GAP_MS) {
+                val speed = lastSpeed.coerceAtLeast(1f)
+                var position = lastPositionMs + (gap * speed).toLong()
+                if (sessionDurationMs > 0L) position = position.coerceAtMost(sessionDurationMs)
+                tailMs = (position - lastPositionMs).coerceAtLeast(0L)
+            }
+        }
+        pendingMs += tailMs
+        val deltaSeconds = pendingMs / 1000L
+        pendingMs %= 1000L
+        var changed = false
+        if (deltaSeconds > 0L) {
+            addSeconds(
+                stats = stats,
+                title = sessionTitle,
+                artist = sessionArtist,
+                durationMs = sessionDurationMs,
+                deltaSeconds = deltaSeconds,
+                nowMs = nowMs
+            )
+            changed = true
+        }
+        storeCarry(stats, key, pendingMs)
+        resetSessionFields(elapsedMs)
+        return changed
+    }
+
+    private fun resetSessionFields(elapsedMs: Long) {
+        sessionKey = null
+        sessionTitle = ""
+        sessionArtist = ""
+        sessionDurationMs = 0L
+        sessionSeconds = 0L
+        sessionCounted = false
+        sessionPlaying = false
+        lastPositionMs = -1L
+        lastSpeed = 1f
+        lastTickAtElapsedMs = elapsedMs
+        pendingMs = 0L
+    }
+
+    /** 秒数を今月の集計へ足し、しきい値を超えたら1回として数える。 */
+    private fun addSeconds(
+        stats: AtMusicStats,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        deltaSeconds: Long,
+        nowMs: Long
+    ) {
+        val monthKey = AtMusicTime.monthKey(nowMs)
+        val month = stats.months.getOrPut(monthKey) { AtMusicMonth() }
+        val song = month.songs.getOrPut(songKey(title, artist)) {
+            AtMusicSongData(title = title, artist = artist)
+        }
+        song.title = title
+        song.artist = artist
+        song.seconds += deltaSeconds
+        val artistData = month.artists.getOrPut(artist) { AtMusicArtistData() }
+        artistData.seconds += deltaSeconds
+        month.seconds += deltaSeconds
+        sessionSeconds += deltaSeconds
+
+        val threshold = playThresholdSeconds(durationMs)
+        // 曲の途中でアプリが落ちたり、別の曲をはさんで戻ってきたりしても、
+        // 聴いた秒数を消さないよう「あと何秒で1回か」を曲ごとに持ち越す。
+        song.pending += deltaSeconds
+        if (!sessionCounted && (sessionSeconds >= threshold || song.pending >= threshold)) {
+            sessionCounted = true
+            song.pending = 0L
+            song.plays += 1
+            artistData.plays += 1
+            month.plays += 1
+        }
+        month.lastActiveAt = nowMs
+        song.carryMs = pendingMs % 1000L
+        carryMsBySong[songKey(title, artist)] = song.carryMs
+
+        // 直近7日のグラフ用に、日ごとの秒数も残す（古い日は落とす）。
+        val dayKey = AtMusicTime.dayKey(nowMs)
+        month.days[dayKey] = (month.days[dayKey] ?: 0L) + deltaSeconds
+        while (month.days.size > DAY_HISTORY_LIMIT) {
+            val oldest = month.days.keys.minOrNull() ?: break
+            month.days.remove(oldest)
+        }
+    }
+
+    /** その曲の1秒未満の端数（ms）。保存が無ければ null。 */
+    private fun carriedMsOf(stats: AtMusicStats, key: String): Long? =
+        stats.months.values.firstNotNullOfOrNull { it.songs[key]?.carryMs }
+
+    private fun storeCarry(stats: AtMusicStats, key: String, carryMs: Long) {
+        val safe = carryMs.coerceIn(0L, 999L)
+        carryMsBySong[key] = safe
+        for (month in stats.months.values) {
+            month.songs[key]?.carryMs = safe
+        }
+    }
+
+    /**
+     * 観測した再生位置を、いまの位置まで進める。再生中はセッションが位置を書いた
+     * 時刻からの経過×速度だけ進める（位置を数秒更新しなくても取りこぼさない）。
+     * 一時停止・バッファリング中は報告された位置をそのまま使う（勝手に進めない）。
+     */
+    fun estimatedPositionMs(
+        positionMs: Long,
+        positionUpdatedAtMs: Long,
+        playbackSpeed: Float,
+        playing: Boolean,
+        atElapsedMs: Long,
+        durationMs: Long = 0L
+    ): Long {
+        if (!playing) return positionMs
+        if (positionMs < 0L) return -1L
+        val base = positionMs.coerceAtLeast(0L)
+        val speed = playbackSpeed.coerceAtLeast(0f)
+        val progressed = if (positionUpdatedAtMs > 0L && positionUpdatedAtMs <= atElapsedMs) {
+            base + ((atElapsedMs - positionUpdatedAtMs) * speed).toLong()
+        } else {
+            base
+        }
+        return if (durationMs > 0L) progressed.coerceAtMost(durationMs) else progressed
+    }
+
+    /**
+     * 前回の観測から今回までに「実際に再生で進んだ」ミリ秒。
+     * 観測間隔から進みうる最大量（間隔×速度＋[SEEK_TOLERANCE_MS]）を超える前進は
+     * シークとして足さない。巻き戻しも足さない（基準だけ合わせ直す）。
+     */
+    fun progressDeltaMs(positionMs: Long, atElapsedMs: Long, speed: Float): Long {
+        val previous = lastPositionMs
+        if (previous < 0L) return 0L
+        val gap = (atElapsedMs - lastTickAtElapsedMs).coerceAtLeast(0L)
+        val delta = positionMs - previous
+        if (delta < -REWIND_TOLERANCE_MS) return 0L
+        if (delta <= 0L) return 0L
+        val fastest = maxOf(speed, lastSpeed, 1f)
+        val maxAllowed = (gap * fastest).toLong() + SEEK_TOLERANCE_MS
+        if (delta > maxAllowed) return 0L
+        return delta
+    }
+
+    companion object {
+
+        /** 1再生として数えるまでの再生時間（秒）。 */
+        const val PLAY_THRESHOLD_SECONDS = 15L
+
+        /** 短い曲で使う「曲の長さの何%」か。 */
+        const val SHORT_TRACK_PERCENT = 40L
+
+        /** 日ごとの秒数をどれだけ残すか（直近7日を見るので余裕を持たせる）。 */
+        const val DAY_HISTORY_LIMIT = 40
+
+        /** シーク（前へ飛ばした）とみなす余裕（ミリ秒）。 */
+        const val SEEK_TOLERANCE_MS = 1_500L
+
+        /** 巻き戻し（後ろへ戻した）とみなす余裕（ミリ秒）。 */
+        const val REWIND_TOLERANCE_MS = 1_000L
+
+        /** 曲の切り替えで、前の曲に端数を足してよい観測間隔の上限（ミリ秒）。 */
+        const val TRACK_TAIL_MAX_GAP_MS = 2_500L
+
+        /** 曲を区別するキー（曲名とアーティスト名。大文字小文字・前後の空白は無視）。 */
+        fun songKey(title: String, artist: String): String =
+            title.trim().lowercase(Locale.ROOT) + "\u0001" + artist.trim().lowercase(Locale.ROOT)
+
+        /**
+         * 1再生と数えるまでの秒数。5分の曲なら15秒、30秒の短い曲なら12秒
+         * （15秒と「曲の長さの40%」の小さいほう・最低1秒）。
+         */
+        fun playThresholdSeconds(durationMs: Long): Long {
+            if (durationMs <= 0L) return PLAY_THRESHOLD_SECONDS
+            val part = durationMs * SHORT_TRACK_PERCENT / 100L / 1000L
+            return minOf(PLAY_THRESHOLD_SECONDS, maxOf(1L, part))
+        }
+    }
+}

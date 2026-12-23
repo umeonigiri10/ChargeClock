@@ -1,0 +1,62 @@
+# ChargeClock 公開準備用リポジトリ .gitignore
+# 署名鍵・秘密情報・ローカル設定・キャッシュ・歌詞キャッシュなどを確実に除外する。
+# （.gitignore だけに頼らず、コミット前に必ず git status と差分を確認すること）
+
+## ビルド成果物・Gradle / Kotlin のローカル状態
+*.iml
+.idea/
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.log
+hs_err_pid*.log
+replay_pid*.log
+.m2/
+.tmp/
+tmp/
+.kotlin-profile/
+
+## ローカル SDK 設定（環境ごとの絶対パスを入れない）
+/local.properties
+
+## 署名鍵・パスワード・秘密情報（リポジトリに入れない）
+*.p12
+*.pfx
+*.jks
+*.keystore
+keystore.properties
+keystore.properties.*
+*.properties
+!gradle.properties
+!gradle/wrapper/gradle-wrapper.properties
+.env
+.env.*
+secrets/
+*.secret
+*credentials*
+
+## 歌詞キャッシュ・取り込んだ歌詞ファイル・実楽曲の歌詞を含むファイル
+lyrics-cache/
+imported_lyrics/
+*.lrc
+*.ttml
+*.yrc
+*.qrc
+!docs/**/*.md
+!docs/examples/*.md
+
+## 端末・OS が作るもの、開発マシンの一時ファイル
+.android/
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.bak

@@ -1,0 +1,95 @@
+name: 不具合報告（Bug report）
+description: ChargeClock の不具合を報告するためのテンプレートです。
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        不具合の報告ありがとうございます。以下の内容を確認してから投稿してください。
+        - **歌詞の本文、歌詞ファイル（.lrc / .ttml など）、署名鍵、パスワード、APIキー、トークン、個人情報（メールアドレス・住所・電話番号など）は絶対に書かないでください。**
+        - スクリーンショットに通知内容や個人情報が写っていないか確認してください。
+        - まずは同じ問題が再現するか、アプリを再起動・端末を再起動して確認してください。
+  - type: textarea
+    id: summary
+    attributes:
+      label: 不具合の概要
+      description: 何が起きたかを1〜2文で書いてください。
+      placeholder: 例：プレーヤーモードで歌詞が表示されない
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順
+      description: どんな操作をすると問題が起きるか、順番に書いてください。
+      placeholder: |
+        1. 設定で「歌詞を表示」をONにする
+        2. 音楽を再生して充電する
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待した動作
+      description: 本来どうなると思ったかを書いてください。
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 実際の動作
+      description: 実際に何が起きたかを書いてください。エラーメッセージがあればそのまま書いてください。
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: ChargeClock のバージョン
+      description: 設定画面の「このアプリについて」やアプリ情報に表示されるバージョンを書いてください。
+      placeholder: 例：2.2.7
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 端末名・Android バージョン
+      description: 例：AQUOS R10 / Android 17
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 関係する機能
+      description: 当てはまるものを選んでください（複数ある場合は「その他」に詳細を書いてください）。
+      options:
+        - 時計・バッテリー・充電情報
+        - レイアウト・ウィジェット編集
+        - 音楽プレーヤーモード
+        - 歌詞表示・歌詞提供元
+        - オーディオビジュアライザー
+        - 通知カード
+        - RSS ニュース
+        - 明るさ・焼き付き防止・動作設定
+        - 再生統計
+        - その他
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 補足情報（任意）
+      description: 歌詞提供元（自動／個別）、使った曲の「曲名・アーティスト名」だけ（歌詞本文は書かない）、通知やビジュアライザーの設定など、関係しそうな設定を書いてください。
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: 投稿前の確認
+      options:
+        - label: 歌詞本文・歌詞ファイル・署名鍵・パスワード・トークン・個人情報が含まれていないことを確認しました。
+          required: true
+        - label: 既存の Issue に同じ内容がないか確認しました。
+          required: true

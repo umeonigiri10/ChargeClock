@@ -1,0 +1,306 @@
+package com.umeonigiri.chargescreensaver.ui
+
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.umeonigiri.chargescreensaver.notifications.NotificationCard
+import kotlin.math.min
+
+/**
+ * 通知カードの寸法（v1.2.0）。
+ *
+ * 1枚のときは従来どおりの見やすいサイズ。2枚以上になると、画面下部の
+ * メディア＋通知エリアに収まるよう、カードが自動で少しずつ小さくなる。
+ * 3枚以上はさらに一段階詰める（本文は1行、余白と文字を最小限に）。
+ *
+ * Android の型を持たないので、ユニットテストで「枚数が増えるほど小さい」ことを確かめられる。
+ */
+internal data class CardMetrics(
+    val avatarSize: Dp,
+    val cornerRadius: Dp,
+    val paddingHorizontal: Dp,
+    val paddingVertical: Dp,
+    val headerGap: Dp,
+    val badgeFontSize: Float,
+    val badgePaddingHorizontal: Dp,
+    val badgePaddingVertical: Dp,
+    val titleFontSize: Float,
+    val bodyFontSize: Float,
+    val bodyLineHeight: Float,
+    val bodyMaxLines: Int,
+    val elevation: Dp,
+    val showDismissHint: Boolean,
+    val timerFontSize: Float
+)
+
+/** 画面下部に並ぶ枚数 [count] に応じた寸法。 */
+internal fun cardMetrics(count: Int): CardMetrics = when {
+    count <= 1 -> CardMetrics(
+        avatarSize = 46.dp,
+        cornerRadius = 22.dp,
+        paddingHorizontal = 16.dp,
+        paddingVertical = 13.dp,
+        headerGap = 7.dp,
+        badgeFontSize = 11f,
+        badgePaddingHorizontal = 8.dp,
+        badgePaddingVertical = 3.dp,
+        titleFontSize = 17f,
+        bodyFontSize = 14f,
+        bodyLineHeight = 19f,
+        bodyMaxLines = 2,
+        elevation = 8.dp,
+        showDismissHint = true,
+        timerFontSize = 20f
+    )
+    count == 2 -> CardMetrics(
+        avatarSize = 34.dp,
+        cornerRadius = 18.dp,
+        paddingHorizontal = 13.dp,
+        paddingVertical = 9.dp,
+        headerGap = 4.dp,
+        badgeFontSize = 10f,
+        badgePaddingHorizontal = 7.dp,
+        badgePaddingVertical = 2.dp,
+        titleFontSize = 14.5f,
+        bodyFontSize = 12.5f,
+        bodyLineHeight = 16f,
+        bodyMaxLines = 1,
+        elevation = 3.dp,
+        showDismissHint = false,
+        timerFontSize = 16f
+    )
+    else -> CardMetrics(
+        avatarSize = 30.dp,
+        cornerRadius = 16.dp,
+        paddingHorizontal = 12.dp,
+        paddingVertical = 8.dp,
+        headerGap = 3.dp,
+        badgeFontSize = 9.5f,
+        badgePaddingHorizontal = 6.dp,
+        badgePaddingVertical = 1.dp,
+        titleFontSize = 13.5f,
+        bodyFontSize = 11.5f,
+        bodyLineHeight = 14.5f,
+        bodyMaxLines = 1,
+        elevation = 2.dp,
+        showDismissHint = false,
+        timerFontSize = 15f
+    )
+}
+
+/**
+ * v2.1.15: 音楽プレーヤー最下部の通知スロット用、1件カードの寸法。
+ *
+ * プレーヤーでは通知エリアを少しコンパクトにしたいので、1件カードから上下の余白と
+ * 行間だけを少し詰める。文字の大きさ・2行表示・アバターはそのままなので、通知1件が
+ * 窮屈にならず切れない。通常画面の1件カード（[cardMetrics](1)）は変えない。
+ */
+internal fun playerCardMetrics(): CardMetrics = cardMetrics(1).copy(
+    paddingVertical = 10.dp,
+    headerGap = 5.dp,
+    bodyLineHeight = 18f
+)
+
+/** カード同士の間隔。1枚のときは不要なので 0。 */
+internal fun cardGap(count: Int): Dp = when {
+    count <= 1 -> 0.dp
+    count == 2 -> 7.dp
+    else -> 6.dp
+}
+
+/**
+ * v2.2.5 / v2.2.6: スタックの枠（FILL）の中で、通知カードの中身を枠の大きさに合わせて
+ * 拡大縮小するための倍率。
+ *
+ * カードは枠いっぱいの1枚の Surface として描き、その中の文字（アプリ名チップ・タイトル・
+ * 本文・操作ヒント）・アイコン・余白を [scale] 倍する（[WidgetRenderScale] 経由で dp/sp を一括拡大）。
+ *
+ *  - 高さ：枠の高さ ÷ カードの自然な高さ（枚数に応じた [metrics] と実際のカード内容から算出）
+ *  - 幅：枠の幅 ÷ [WIDTH_REFERENCE_DP]（狭い枠では縮める、広い枠ではある程度まで拡大）
+ * この2つの小さい方を採用し、[MIN_SCALE]〜[MAX_SCALE] にクランプする。
+ *
+ * v2.2.6: 狭い枠でも文字・アイコン・余白がはみ出さないよう、最低倍率を 0.55 から
+ * [MIN_SCALE]（0.15。WidgetRenderScale の下限と同じ）へ下げた。また高さの見積もりに
+ * まとめカードの複数行・「ほか N件」・進捗バーの有無を含め、内容が枠に収まる倍率を選ぶ。
+ */
+internal object NotificationFillFit {
+
+    /** v2.2.6: 0.55 では狭い枠に収まらなかったため、WidgetRenderScale の下限まで縮められるようにした。 */
+    const val MIN_SCALE = 0.15f
+    const val MAX_SCALE = 2.2f
+
+    /** この幅（dp）を基準に、幅方向の拡大率を決める。 */
+    const val WIDTH_REFERENCE_DP = 260f
+
+    /** 1枚（[metrics]）と [count] 枚のときの、カードの自然な高さ（dp）の目安。 */
+    fun naturalHeightDp(metrics: CardMetrics, count: Int): Float {
+        val one = naturalCardHeightDp(metrics, null)
+        val n = count.coerceAtLeast(1)
+        return one * n + cardGap(n).value * (n - 1)
+    }
+
+    /**
+     * v2.2.6: 1枚の通知カードの自然な高さ（dp）。
+     * [card] が分かるときは、まとめカードの複数行・「ほか N件」・進捗バーも
+     * [NotificationCardView] と同じ条件で見積もり、実際の内容が枠に収まるようにする。
+     */
+    fun naturalCardHeightDp(metrics: CardMetrics, card: NotificationCard?): Float {
+        val badgeRow = metrics.badgeFontSize * 1.2f + metrics.badgePaddingVertical.value * 2f
+        val title = metrics.titleFontSize * 1.2f
+        val messageLines = if (card == null) {
+            0
+        } else {
+            card.visibleMessages.size.takeIf { it > 0 }
+                ?: if (card.body.isNotBlank()) 1 else 0
+        }
+        val body = if (card == null) {
+            // カード内容が分からないときは、従来どおり既定の本文行数を目安にする。
+            (if (metrics.bodyMaxLines > 1) 2f else 1f) + metrics.bodyLineHeight * metrics.bodyMaxLines
+        } else if (messageLines <= 0) {
+            0f
+        } else {
+            val lineGap = if (metrics.bodyMaxLines > 1) 2f else 1f
+            val latest = metrics.bodyLineHeight * metrics.bodyMaxLines
+            val others = (messageLines - 1) * (metrics.bodyLineHeight * 0.92f + 1f)
+            val hidden = if (card.hiddenMessageCount > 0) 12f else 0f
+            lineGap + latest + others + hidden
+        }
+        val progress = if (card != null && card.showBody && card.progress != null && card.progressMax > 0) 4f else 0f
+        val inner = maxOf(
+            metrics.avatarSize.value,
+            badgeRow + metrics.headerGap.value + title + body + progress
+        )
+        return inner + metrics.paddingVertical.value * 2f
+    }
+
+    /** v2.2.6: 実際のカードの並びから、枠の高さに必要な自然な高さ（dp）を求める。 */
+    fun naturalHeightDp(metrics: CardMetrics, cards: List<NotificationCard>): Float {
+        val n = cards.size.coerceAtLeast(1)
+        if (cards.isEmpty()) return naturalHeightDp(metrics, n)
+        val sum = cards.sumOf { naturalCardHeightDp(metrics, it).toDouble() }.toFloat()
+        return sum + cardGap(n).value * (n - 1)
+    }
+
+    /**
+     * 枠の幅・高さ（dp）と枚数から、中身の拡大率を求める。
+     * [contentHeightDp] を渡すと、その高さに収まる倍率を使う（未指定なら枚数からの目安）。
+     */
+    fun scale(
+        frameWidthDp: Float,
+        frameHeightDp: Float,
+        count: Int,
+        contentHeightDp: Float = Float.NaN
+    ): Float {
+        if (!(frameWidthDp > 0f) || !(frameHeightDp > 0f) || count <= 0) return 1f
+        val naturalHeight = if (contentHeightDp.isFinite() && contentHeightDp > 0f) {
+            contentHeightDp
+        } else {
+            naturalHeightDp(cardMetrics(count), count)
+        }.coerceAtLeast(1f)
+        val byHeight = frameHeightDp / naturalHeight
+        val byWidth = frameWidthDp / WIDTH_REFERENCE_DP
+        return minOf(byHeight, byWidth).coerceIn(MIN_SCALE, MAX_SCALE)
+    }
+}
+
+/**
+ * v2.2.6: スタックの基準サイズ計測（[StackBaseKey]）に含める通知の内容キー。
+ *
+ * 通知カードの自然な高さは件数（1件・2件・3件以上で寸法が変わる）やまとめカードの行数で
+ * 変わるため、件数や表示内容が変わったらスタックの枠を再計測して枠と中身を同期させる。
+ *
+ * v2.2.7: 件数が同じまま本文の内容だけが更新されて折り返しの行数が変わる場合にも
+ * 再計測できるよう、[notificationCardTextLayoutKey]（表示している本文の文字数と改行数）を
+ * 追加した。
+ */
+internal fun notificationStackRevisionKey(
+    cards: List<NotificationCard>,
+    heldCount: Int,
+    dummyShown: Boolean
+): String = buildString {
+    append(cards.size).append('|').append(heldCount).append('|').append(if (dummyShown) 1 else 0)
+    cards.forEach { card ->
+        append('#').append(card.id)
+        append(':').append(if (card.showBody) 1 else 0)
+        append(':').append(card.visibleMessages.size)
+        append(':').append(if (card.body.isNotBlank()) 1 else 0)
+        append(':').append(if (card.showBody && card.chronometerBaseElapsedMs != null) 1 else 0)
+        append(':').append(if (card.showBody && card.progress != null && card.progressMax > 0) 1 else 0)
+        append(':').append(card.hiddenMessageCount)
+        append(':').append(notificationCardTextLayoutKey(card))
+    }
+}
+
+/**
+ * v2.2.7: 通知カード1枚の、高さ（本文の行数）に効く文字の要素だけを並べたキー。
+ *
+ * 件数やまとめ行数（[NotificationCard.visibleMessages] の数）が同じまま、同じ通知の
+ * 本文だけが更新されて1行⇔2行に折り返しが変わることがあるため、表示している本文
+ * （まとめの各行・通常の本文）の文字数と改行の数を含める。
+ *
+ * 文字そのものや、クロノメーター・進捗バーのように値が毎秒変わりうる表示は含めないので、
+ * タイマー更新のたびに再計測が走ることはない（高さが変わる要素だけを見る）。
+ */
+private fun notificationCardTextLayoutKey(card: NotificationCard): String {
+    val visible = card.visibleMessages
+    if (visible.isEmpty()) {
+        val body = card.body
+        return "b${body.length}/${body.count { it == '\n' }}"
+    }
+    return buildString {
+        append('m')
+        visible.forEach { message ->
+            val line = messageLine(card, message)
+            append(line.length).append('/').append(line.count { it == '\n' }).append(',')
+        }
+    }
+}
+
+/**
+ * v2.0.10: 通知リストのスクロール領域が伸びてもよい「実際に見えている下端」（画面ルート座標の px）。
+ *
+ * v2.0.7 までは画面の高さの割合（32%）や固定値（104dp / 96dp など）だけでスクロール領域の高さを
+ * 決めていたため、通知カードが画面の下寄りに置かれていると、スクロール領域の下側が
+ * 画面の外・ニューステロップの裏・編集パネルの裏にはみ出していた。
+ * その状態だと `Column.verticalScroll` の `maxValue` は「内容 − 領域の高さ」で計算されるので、
+ * 見えない部分のぶんだけ最大スクロール量が足りなくなり、最後のカードの下や本文の続きに
+ * 届かない（1枚だけのときは `maxValue` が 0 になって 1px も動かない）ことがあった。
+ *
+ * 画面・キャンバスの側で「ここより下には出さない」という下端をこの CompositionLocal で渡し、
+ * [notificationViewportHeightPx] で実際に残っている高さに収める。
+ * 既定値（[Float.MAX_VALUE]）は従来どおり上限だけで決める。
+ */
+internal val LocalNotificationBottomLimitPx = compositionLocalOf { Float.MAX_VALUE }
+
+/**
+ * v2.0.10: 通知リストのスクロール領域の高さの上限（px）。自由配置キャンバス（[FreeWidgetCanvas]）で、
+ * ウィジェットの設定位置（画面高に対する %）から決まる「その位置に置いたときに残っている高さ」
+ * を渡す。
+ *
+ * キャンバスではウィジェットの高さ自体で位置のクランプ（画面内に収める）が変わるため、
+ * 「上端の実測位置 → 高さ → クランプで上端が動く → 実測位置が変わる」の循環で値が
+ * 行ったり来たりすることがある。設定位置（高さに依存しない値）から上限を決めることで、
+ * この循環を防ぐ。
+ */
+internal val LocalNotificationViewportCapPx = compositionLocalOf { Float.MAX_VALUE }
+
+/**
+ * v2.0.10: 通知リストのスクロール領域の高さ（px）。
+ *
+ * 「要求された上限 [requestedMaxPx]」と「スクロール領域の上端 [slotTopPx] から実際に
+ * 見えている下端 [bottomLimitPx] までの残り」の小さいほうを返す。
+ * 残りが 0 以下（スロットが画面外）のときや、下端が未設定（[Float.MAX_VALUE]）のときは
+ * 従来どおり [requestedMaxPx] をそのまま返す。
+ */
+internal fun notificationViewportHeightPx(
+    requestedMaxPx: Float,
+    slotTopPx: Float,
+    bottomLimitPx: Float
+): Float {
+    if (requestedMaxPx <= 0f) return 0f
+    if (bottomLimitPx == Float.MAX_VALUE || !slotTopPx.isFinite() || bottomLimitPx <= 0f) {
+        return requestedMaxPx
+    }
+    val available = bottomLimitPx - slotTopPx
+    return if (available > 0f) min(requestedMaxPx, available) else requestedMaxPx
+}

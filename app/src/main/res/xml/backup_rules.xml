@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v1.9.12: Android 11 以前（allowBackup）のバックアップ対象。
+
+  ChargeClock が端末に残すのは、設定（charge_clock_prefs / charge_clock_pseudo_prefs）、
+  歌詞のキャッシュ（cacheDir/lyrics）、取り込んだ歌詞（filesDir）、再生統計
+  （charge_clock_at_music_prefs）と、その曲の小さなジャケットだけ。どれも端末の中で
+  作り直せるもので、秘密情報（パスワード・鍵・連絡先）は持っていない。
+
+  それでも「古い形式のキャッシュが別端末へ復元される」と、歌詞の保存形式を変えたときに
+  読めないファイルが残るため、すべて除外する（＝実質バックアップ無し）。
+-->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+    <exclude domain="device_root" path="." />
+    <exclude domain="device_file" path="." />
+    <exclude domain="device_database" path="." />
+    <exclude domain="device_sharedpref" path="." />
+</full-backup-content>

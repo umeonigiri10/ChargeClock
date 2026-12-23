@@ -1,0 +1,679 @@
+package com.umeonigiri.chargescreensaver.ui
+
+import com.umeonigiri.chargescreensaver.data.LyricsSizeScale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * 音楽プレーヤーモード（v1.7.0）の寸法と計算。
+ *
+ * 依頼：「アルバムジャケットをタップしたら YouTube Music 風の音楽プレーヤーに展開して」
+ * ＋「できたら Apple Music のような美しいデザインにしてほしいな」。
+ *
+ * 画面は上から、①1行ヘッダー（閉じる＋時計／充電）②[曲|歌詞]ピル
+ * ③タブの中身 ④1件だけ収まる通知スロット、の順に積む。
+ *
+ * Android の型を持たない純粋な計算だけをここに置き、端末なしでもユニットテストで
+ * 「ジャケットが画面に収まる」「通知カードがちょうど1枚入る」「充電の1行が正しい」を
+ * 確かめられるようにしている。
+ */
+internal object PlayerModeStyle {
+
+    /** 画面の左右の余白（dp）。 */
+    const val SIDE_PADDING_DP = 20f
+
+    // ---------------------------------------------------------------- 画面の余白（v1.7.3）
+
+    /**
+     * 画面の上端から中身までの最低の余白（dp）。
+     *
+     * v1.7.2 までは上 8dp で、実機（AQUOS R10）では一番上のヘッダーがステータスバー／
+     * インカメラのすぐ際まで詰まっていた（本人の「全体のUIをもう少し下に下げて欲しい」）。
+     * インセットが 0 のとき（スクリーンセーバーでバーを隠しているときや、テスト）でも
+     * この値は必ず確保する。
+     */
+    const val CONTENT_TOP_PADDING_MIN_DP = 40f
+
+    /** システムのインセット（ステータスバー・インカメラ）に足す余白（dp）。 */
+    const val CONTENT_TOP_INSET_GAP_DP = 14f
+
+    /** 画面の下端の余白（dp）。上を下げたぶん、下も少しだけ広げて全体のバランスを取る。 */
+    const val CONTENT_BOTTOM_PADDING_DP = 12f
+
+    /**
+     * 中身の上の余白（dp）。[insetTopDp] はステータスバー・インカメラの上インセット。
+     * インセット＋[CONTENT_TOP_INSET_GAP_DP] と [CONTENT_TOP_PADDING_MIN_DP] の大きい方。
+     */
+    fun contentTopPaddingDp(insetTopDp: Float): Float {
+        val inset = if (insetTopDp.isFinite()) insetTopDp.coerceAtLeast(0f) else 0f
+        return max(CONTENT_TOP_PADDING_MIN_DP, inset + CONTENT_TOP_INSET_GAP_DP)
+    }
+
+    // ---------------------------------------------------------------- 横画面の余白（v2.1.20）
+
+    /**
+     * 横画面プレーヤーの上端の最低の余白（dp・v2.1.20）。
+     *
+     * 依頼：「あとUIをもう少し上にずらしてもいいんじゃないかな」。
+     * v1.7.3 の 40dp は上端の余白が広く見えていたので、横画面では 20dp まで詰めて
+     * ヘッダーと中身を上へ寄せる（パンチホールは左右の displayCutout インセットで避ける）。
+     */
+    const val LANDSCAPE_CONTENT_TOP_PADDING_MIN_DP = 20f
+
+    /** 横画面でシステムの上インセットに足す余白（dp・v2.1.20）。 */
+    const val LANDSCAPE_CONTENT_TOP_INSET_GAP_DP = 8f
+
+    /**
+     * 横画面プレーヤーの下端の余白（dp・v2.1.20）。
+     *
+     * 依頼：「下端の操作ボタンが画面下端ギリギリまで下がっている」。
+     * 上を詰めたぶん、下は 12dp から 20dp へ少し広げて操作ボタンを画面の縁から離す。
+     */
+    const val LANDSCAPE_CONTENT_BOTTOM_PADDING_DP = 20f
+
+    /** 横画面でシステムの下端インセットに足す余白（dp・v2.1.20）。 */
+    const val LANDSCAPE_CONTENT_BOTTOM_INSET_GAP_DP = 8f
+
+    /** 横画面プレーヤーの中身の上の余白（dp）。インセット＋余白と最低余白の大きい方。 */
+    fun landscapeContentTopPaddingDp(insetTopDp: Float): Float {
+        val inset = if (insetTopDp.isFinite()) insetTopDp.coerceAtLeast(0f) else 0f
+        return max(LANDSCAPE_CONTENT_TOP_PADDING_MIN_DP, inset + LANDSCAPE_CONTENT_TOP_INSET_GAP_DP)
+    }
+
+    /** 横画面プレーヤーの中身の下の余白（dp）。インセット＋余白と最低余白の大きい方。 */
+    fun landscapeContentBottomPaddingDp(insetBottomDp: Float): Float {
+        val inset = if (insetBottomDp.isFinite()) insetBottomDp.coerceAtLeast(0f) else 0f
+        return max(
+            LANDSCAPE_CONTENT_BOTTOM_PADDING_DP,
+            inset + LANDSCAPE_CONTENT_BOTTOM_INSET_GAP_DP
+        )
+    }
+
+    /** 縦画面プレーヤーの中身の下の余白（dp）。下端インセットがあればその外まで確保する。 */
+    fun portraitContentBottomPaddingDp(insetBottomDp: Float): Float {
+        val inset = if (insetBottomDp.isFinite()) insetBottomDp.coerceAtLeast(0f) else 0f
+        return if (inset > 0f) max(CONTENT_BOTTOM_PADDING_DP, inset + 8f) else CONTENT_BOTTOM_PADDING_DP
+    }
+
+    /** ヘッダー行の高さ（dp）。閉じるボタンの直径で決まる。 */
+    const val HEADER_HEIGHT_DP = 40f
+
+    /** 閉じるボタン（⌄）の直径（dp）。 */
+    const val CLOSE_BUTTON_SIZE_DP = 38f
+
+    /** 閉じるボタンの中の記号の大きさ（dp）。 */
+    const val CLOSE_ICON_SIZE_DP = 22f
+
+    /**
+     * [曲|歌詞] ピルの幅・高さ（dp）。
+     * v2.1.19 でピルは削除したが、[PlayerM3.tabCornerDp] の既定高さ（TAB_CHIP_HEIGHT_DP）が
+     * 参照するため残している。
+     */
+    const val TAB_PILL_WIDTH_DP = 176f
+    const val TAB_PILL_HEIGHT_DP = 38f
+
+    /** ピルの中の余白（dp）。選択中のお薬の形がこの内側に収まる。 */
+    const val TAB_PILL_INSET_DP = 3f
+
+    /** ピルの中のチップの高さ（dp）。M3E の ButtonGroup のチップはこの中で伸び縮みする。 */
+    const val TAB_CHIP_HEIGHT_DP = TAB_PILL_HEIGHT_DP - TAB_PILL_INSET_DP * 2f
+
+    /** 曲名の文字サイズ（sp）。 */
+    const val TITLE_FONT_SIZE_SP = 26f
+
+    /** 歌手名の文字サイズ（sp）。 */
+    const val ARTIST_FONT_SIZE_SP = 14.5f
+
+    /** ジャケットと曲名のあいだ（dp）。 */
+    const val ART_TO_TITLE_GAP_DP = 20f
+
+    /** 曲名と歌手名のあいだ（dp）。 */
+    const val TITLE_ARTIST_GAP_DP = 4f
+
+    /** 曲情報と1行歌詞プレビューのあいだ（dp）。 */
+    const val INFO_TO_PREVIEW_GAP_DP = 14f
+
+    /**
+     * 1行歌詞プレビューの高さ（dp・v1.7.1）。
+     * 歌詞の行でも間奏の「・・・」でも同じ高さにして、切り替わっても下の要素が動かないようにする。
+     */
+    const val PREVIEW_HEIGHT_DP = 42f
+
+    /** 1行プレビューの中の「・・・」を、通常画面より少しだけ縮める倍率（v1.7.1）。 */
+    const val PREVIEW_DOT_SCALE = 0.9f
+
+    /** 歌詞プレビューとビジュアライザーのあいだ（dp）。 */
+    const val PREVIEW_TO_VISUALIZER_GAP_DP = 12f
+
+    /** ビジュアライザーの幅・高さ（dp）。6本の丸いバーが並ぶ。 */
+    const val VISUALIZER_WIDTH_DP = 96f
+    const val VISUALIZER_HEIGHT_DP = 22f
+
+    /** ビジュアライザーとシークバーのあいだ（dp）。 */
+    const val VISUALIZER_TO_SEEK_GAP_DP = 10f
+
+    /** 時刻表示の文字サイズ（sp）。 */
+    const val TIME_FONT_SIZE_SP = 11f
+
+    /** シークバー行の高さ（触りやすい当たり判定を含む、dp）。 */
+    const val SEEK_ROW_HEIGHT_DP = 26f
+
+    /** シークバー行と再生コントロールのあいだ（dp）。 */
+    const val SEEK_TO_CONTROLS_GAP_DP = 10f
+
+    /** 再生／一時停止ボタンの直径（dp）。 */
+    const val PLAY_BUTTON_DP = 66f
+
+    /** 再生ボタンの中の記号の大きさ（dp）。 */
+    const val PLAY_ICON_DP = 30f
+
+    /** 前へ／次へのタップ領域（dp）。M3E のトーナルなアイコンボタン。 */
+    const val SKIP_BUTTON_DP = 52f
+
+    /** 前へ／次への記号の大きさ（dp）。 */
+    const val SKIP_ICON_DP = 26f
+
+    /**
+     * 前へ／次への記号が、タップ領域の一辺に占める割合（v1.9.7）。
+     * 通常画面（[MediaBandStyle.PREV_ICON_FRACTION]）から開閉の移動で補間する。
+     */
+    const val SKIP_ICON_FRACTION = SKIP_ICON_DP / SKIP_BUTTON_DP
+
+    /** 再生／一時停止の記号が、ボタンの直径に占める割合（v1.9.7）。 */
+    const val PLAY_ICON_FRACTION = PLAY_ICON_DP / PLAY_BUTTON_DP
+
+    /** 外側の機能ボタン（-10秒・タイミング調整）のタップ領域（dp）。 */
+    const val OUTER_BUTTON_DP = 46f
+
+    /** ジャケットの角丸（dp）。上品な丸み。 */
+    const val ART_CORNER_DP = 18f
+
+    /** ジャケットの影の高さ（dp）。 */
+    const val ART_SHADOW_DP = 26f
+
+    /** ジャケットの一辺の上限（dp）。タブレット・横向きで大きくなりすぎない。 */
+    const val ART_MAX_DP = 326f
+
+    /** ジャケットの一辺が、中身の幅に占める割合。 */
+    const val ART_WIDTH_RATIO = 0.84f
+
+    /**
+     * 通知が無いときに、縦画面のジャケットを広げる割合（v1.9.8）。
+     *
+     * 依頼：「縦画面のプレーヤーモードでも、通知が来ていないときはジャケットを最大化」。
+     * 横画面の「通知なし時拡大」（[OrientationLayout.PLAYER_ART_FILL_RATIO]）と同じ考えで、
+     * 幅の余白も詰めて可能な限り大きくする。
+     */
+    const val ART_WIDTH_RATIO_FILLED = 0.94f
+
+    /** 通知が無いときのジャケットの一辺の上限（dp・v1.9.8）。 */
+    const val ART_MAX_FILLED_DP = 364f
+
+    /** 通知の上に空ける余白（dp・v1.9.8。通知が無いときは詰める）。 */
+    const val NOTIFICATION_TOP_GAP_DP = 6f
+
+    // ---------------------------------------------------------------- 縦画面の曲タブ（v1.9.13）
+
+    /**
+     * ヘッダーとタブの中身のあいだ（dp・v1.9.13）。
+     *
+     * 依頼：「音楽プレーヤー中、全体のUIをもう少し上に上げ」。
+     * v1.9.12 までの 10dp から詰めて、全体を少し上へ寄せる。
+     */
+    const val PORTRAIT_HEADER_GAP_DP = 8f
+
+    /**
+     * ヘッダーとタブの中身のあいだの余白（dp・v2.1.19）。
+     *
+     * v2.1.18 までは [曲|歌詞] ピルとタブの中身のあいだ（10dp）だった値を、
+     * v2.1.19 でピルを削除したことに伴い、ヘッダーからタブの中身までの余白として引き継ぐ。
+     */
+    const val PORTRAIT_CONTENT_GAP_DP = 10f
+
+    /**
+     * ヘッダーからタブの中身までの高さ（dp・v2.1.19）。
+     * ジャケットの一辺を、画面の高さからこの高さを引いて決める。
+     * v2.1.19 で [曲|歌詞] ピル（38dp）を削除したので、そのぶんタブの中身が広がる。
+     */
+    const val PORTRAIT_HEADER_BLOCK_DP =
+        HEADER_HEIGHT_DP + PORTRAIT_HEADER_GAP_DP + PORTRAIT_CONTENT_GAP_DP
+
+    /**
+     * 曲名・歌手名の塊の高さ（dp）。曲名の行（[SONG_INFO_TITLE_LINE_DP]）＋すき間＋歌手名の行。
+     */
+    const val SONG_INFO_HEIGHT_DP = 34f + TITLE_ARTIST_GAP_DP + 20f
+
+    /** 曲名の行の高さ（dp）。ビジュアライザーをこの行の真横に揃える。 */
+    const val SONG_INFO_TITLE_LINE_DP = 34f
+
+    /** 曲名・歌手名と、その右横のビジュアライザーのあいだ（dp・v1.9.13）。 */
+    const val TITLE_TO_VISUALIZER_GAP_DP = 10f
+
+    /** 1行歌詞プレビューと操作バーのあいだ（dp・v1.9.13）。ビジュアライザーを曲名の行へ移したぶん。 */
+    const val PREVIEW_TO_TRANSPORT_GAP_DP = 10f
+
+    /** シークバーの下の時刻表示の行の高さ（dp）。 */
+    const val TIME_ROW_HEIGHT_DP = 16f
+
+    /**
+     * ジャケットの下に積むものの高さの見積もりに足す余白（dp・v1.9.13）。
+     *
+     * 文字の大きさは端末・テーマで数dp変わるので、その分をここで先に空けておく。
+     * 足りないと、下の操作バーが通知に重なってしまう。
+     */
+    const val ART_HEIGHT_SAFETY_DP = 10f
+
+    /**
+     * 操作バー（シークバー行＋時刻＋再生コントロール）の高さの見積もり（dp・v2.1.15）。
+     * 横向き歌詞タブの大ジャケットを、通知の有無で再測定しない固定サイズにするために使う。
+     */
+    const val PLAYER_TRANSPORT_HEIGHT_DP =
+        SEEK_ROW_HEIGHT_DP + TIME_ROW_HEIGHT_DP + SEEK_TO_CONTROLS_GAP_DP + PLAY_BUTTON_DP
+
+    /**
+     * 縦画面の曲タブで、ジャケットの下に積むものの高さ（dp・v1.9.13）。
+     *
+     * 曲名と歌手名、1行歌詞、シークバーと時刻、再生コントロール。
+     * ビジュアライザーは曲名の行の右横へ移したので、ここには入らない。
+     */
+    const val PORTRAIT_CHROME_BELOW_ART_DP =
+        ART_TO_TITLE_GAP_DP + SONG_INFO_HEIGHT_DP + INFO_TO_PREVIEW_GAP_DP +
+            PREVIEW_HEIGHT_DP + PREVIEW_TO_TRANSPORT_GAP_DP +
+            SEEK_ROW_HEIGHT_DP + TIME_ROW_HEIGHT_DP +
+            SEEK_TO_CONTROLS_GAP_DP + PLAY_BUTTON_DP + ART_HEIGHT_SAFETY_DP
+
+    /** 極端に小さい画面でも確保するジャケットの一辺（dp）。 */
+    const val ART_MIN_DP = 96f
+
+    /**
+     * ジャケットの下に必要な高さ（dp）。曲名・歌手名・歌詞プレビュー・ビジュアライザー・
+     * シークバー・時刻・再生コントロールと、そのあいだの余白の合計。
+     * ジャケットの一辺は「中身の高さ − この高さ」から決める。
+     */
+    const val CHROME_BELOW_ART_DP =
+        ART_TO_TITLE_GAP_DP + 34f + TITLE_ARTIST_GAP_DP + 20f + INFO_TO_PREVIEW_GAP_DP +
+            38f + PREVIEW_TO_VISUALIZER_GAP_DP + VISUALIZER_HEIGHT_DP +
+            VISUALIZER_TO_SEEK_GAP_DP + SEEK_ROW_HEIGHT_DP + 16f +
+            SEEK_TO_CONTROLS_GAP_DP + PLAY_BUTTON_DP + 18f
+
+    /**
+     * ジャケットの一辺（dp）。中身の幅の [ART_WIDTH_RATIO] と、残りの高さの両方に収める。
+     *
+     * 縦長のスマホ（411×891dp）では幅で決まる約 300dp。
+     * 小さい画面では高さで縮み、[ART_MIN_DP] は下回らない（そのぶん下が少し詰まる）。
+     *
+     * v1.9.8: [hasNotifications] が false（通知が来ていない）ときは、下に空けていた
+     * 通知エリアの高さと余白をジャケットに回し、幅の割合も広げて最大化する。
+     *
+     * v1.9.13: 縦画面の曲タブは [portraitArtSizeDp] に移した（通知の有無で大きさが
+     * 変わらないようにするため）。ここは横向きなど、通知の場所を別に持つ画面と、
+     * 寸法の検算（テスト）のために残している。
+     */
+    fun artSizeDp(
+        contentWidthDp: Float,
+        contentHeightDp: Float,
+        hasNotifications: Boolean = true
+    ): Float {
+        val width = if (contentWidthDp.isFinite() && contentWidthDp > 0f) contentWidthDp else 0f
+        val height = if (contentHeightDp.isFinite() && contentHeightDp > 0f) contentHeightDp else 0f
+        if (width <= 0f) return ART_MIN_DP
+        val ratio = if (hasNotifications) ART_WIDTH_RATIO else ART_WIDTH_RATIO_FILLED
+        val maxSize = if (hasNotifications) ART_MAX_DP else ART_MAX_FILLED_DP
+        val byWidth = width * ratio
+        // 高さに余裕が無いときは最小の一辺まで縮める（負の値で大きくならないように）。
+        val byHeight = if (height > 0f) {
+            val chrome = if (hasNotifications) {
+                CHROME_BELOW_ART_DP
+            } else {
+                CHROME_BELOW_ART_DP - NOTIFICATION_AREA_HEIGHT_DP - NOTIFICATION_TOP_GAP_DP
+            }
+            (height - chrome).coerceAtLeast(ART_MIN_DP)
+        } else {
+            byWidth
+        }
+        val wanted = min(byWidth, byHeight)
+        return wanted.coerceIn(min(ART_MIN_DP, width), maxSize).coerceAtMost(width)
+    }
+
+    /** 再生中は少し大きく、一時停止中はわずかに縮む（Apple Music 風）。 */
+    const val SCALE_PLAYING = 1.0f
+    const val SCALE_PAUSED = 0.94f
+
+    /** 再生状態に応じたジャケットの倍率。 */
+    fun artScale(isPlaying: Boolean): Float = if (isPlaying) SCALE_PLAYING else SCALE_PAUSED
+
+    /**
+     * 縦画面の曲タブのジャケットの一辺（dp・v1.9.13）。
+     *
+     * 依頼：「常にジャケットは最大化するようにしてほしい」。
+     * v1.9.12 までは通知があるとジャケットを小さくしていた（通知が来るたびに縮んで見えた）が、
+     * v1.9.13 からは**通知1件ぶんの場所も見込んだ上で、いちばん大きい一辺**にする。
+     * 通知が来ても行かないので、画面が勝手に動かない。
+     *
+     * [tabHeightDp] は「通知の場所も含めた、タブの中身に使える高さ」（画面の高さから
+     * ヘッダー・上下の余白を引いたもの）。
+     */
+    fun portraitArtSizeDp(contentWidthDp: Float, tabHeightDp: Float): Float {
+        val width = if (contentWidthDp.isFinite() && contentWidthDp > 0f) contentWidthDp else 0f
+        if (width <= 0f) return ART_MIN_DP
+        val byWidth = width * ART_WIDTH_RATIO_FILLED
+        val height = if (tabHeightDp.isFinite() && tabHeightDp > 0f) tabHeightDp else 0f
+        val byHeight = if (height > 0f) {
+            height - (PORTRAIT_CHROME_BELOW_ART_DP +
+                NOTIFICATION_AREA_HEIGHT_DP + NOTIFICATION_TOP_GAP_DP)
+        } else {
+            byWidth
+        }
+        val wanted = min(byWidth, byHeight.coerceAtLeast(ART_MIN_DP))
+        return wanted.coerceIn(min(ART_MIN_DP, width), ART_MAX_FILLED_DP).coerceAtMost(width)
+    }
+
+    /**
+     * 実際のタブの高さいっぱいに収まるよう、[wantedDp] を絞る（v1.9.13）。
+     *
+     * [portraitArtSizeDp] は文字の高さを見積もって決めているので、少しだけ大きめに出ることがある。
+     * 使う直前に本当の高さで確かめて、操作バーが通知に重ならないようにする。
+     */
+    fun fittedPortraitArtSizeDp(wantedDp: Float, availableHeightDp: Float): Float {
+        if (!wantedDp.isFinite() || wantedDp <= 0f) return ART_MIN_DP
+        val available = if (availableHeightDp.isFinite() && availableHeightDp > 0f) {
+            availableHeightDp
+        } else {
+            return wantedDp
+        }
+        val fits = (available - PORTRAIT_CHROME_BELOW_ART_DP).coerceAtLeast(ART_MIN_DP)
+        return min(wantedDp, fits)
+    }
+
+    // ---------------------------------------------------------------- 歌詞タブ
+
+    /** 歌詞タブの曲ヘッダー（ミニジャケット）の一辺（dp）。 */
+    const val MINI_ART_DP = 46f
+
+    /** 歌詞タブの曲ヘッダーの角丸（dp）。 */
+    const val MINI_HEADER_CORNER_DP = 14f
+
+    /** 現在行の文字サイズ（sp）。曲タブより大きく、歌詞に集中できる大きさ。 */
+    const val LYRIC_CURRENT_FONT_SIZE_SP = 21f
+    const val LYRIC_CURRENT_LINE_HEIGHT_SP = 29f
+
+    /**
+     * 横向きの歌詞タブで、右ペインの歌詞エリアを左から詰める余白（dp・v2.1.19）。
+     *
+     * v2.1.19 で横シフトを廃止した代わりに、歌詞コンテナだけ左にこの余白を取って
+     * 左ペイン（ジャケット・曲情報・操作ボタン）との間隔を広げ、歌詞ブロックが画面の
+     * 中央付近に窮屈に固まらないようにする（左揃えはそのまま）。
+     */
+    const val PLAYER_LYRICS_WIDE_START_INSET_DP = 28f
+
+    /**
+     * 横向きの歌詞タブで、右ペインの中に置く歌詞ブロックの幅の割合（v2.1.20）。
+     *
+     * 依頼：「まだ歌詞拡大モードの右の空きが気になる」「左揃えはキープしたい」。
+     * 歌詞の行頭・文字自体は左揃え（TextAlign.Start）のまま、ブロック全体を
+     * 右ペインの中央に置いて左右の余白を均等にする。右ペインの 86% を使うので
+     * 折り返しも自然に収まり、右側だけが大きく空くのを防ぐ。
+     */
+    const val PLAYER_LYRICS_WIDE_BLOCK_WIDTH_FRACTION = 0.86f
+
+    /**
+     * 横向きの歌詞タブで、内容幅に合わせた歌詞ブロックに足す左右の余白（dp・v2.1.20）。
+     * いちばん長い行の幅にこれを足し、文字が枠で切れないようにする。
+     */
+    const val PLAYER_LYRICS_WIDE_BLOCK_SIDE_SAFETY_DP = 8f
+
+    /**
+     * 横向きの歌詞タブで、横画面の歌詞文字を少し大きくする追加の倍率（%・v2.1.20）。
+     *
+     * 右ペインの歌詞エリアに余裕がある横画面では、ユーザー設定の歌詞大きさ
+     * （[LyricsSizeScale]）に +20% して、右側の空きが目立たないようにする。
+     * 上限（[LyricsSizeScale.MAX_PERCENT]）で頭打ち。
+     */
+    const val WIDE_LYRICS_SCALE_BONUS_PERCENT = 20
+
+    /** 横向きの歌詞タブで使う歌詞大きさ（%）。ユーザー設定に [WIDE_LYRICS_SCALE_BONUS_PERCENT] を足す。 */
+    fun wideLyricsScalePercent(percent: Int): Int =
+        LyricsSizeScale.snap(LyricsSizeScale.snap(percent) + WIDE_LYRICS_SCALE_BONUS_PERCENT)
+
+    // ---------------------------------------------------------------- 横画面のタブ切替（v2.1.20）
+
+    /**
+     * 横画面で曲⇄歌詞タブを切り替えるとき、出ていく側を消す時間（ms・0.75倍速前の値）。
+     * v2.1.20: 縦画面の上下スライドをやめ、出ていく側を先に消してから入ってくる側を出す。
+     * 文字・シークバー・操作ボタンが上下に動かないようにするため。
+     */
+    const val WIDE_TAB_EXIT_MS = 140
+
+    /** 横画面のタブ切替で、入ってくる側を出し始めるまでの待ち（ms・0.75倍速前の値）。 */
+    const val WIDE_TAB_ENTER_DELAY_MS = 180
+
+    /** 横画面のタブ切替で、入ってくる側をフェードインさせる時間（ms・0.75倍速前の値）。 */
+    const val WIDE_TAB_ENTER_MS = 200
+
+    /**
+     * 横画面のタブ切替で、共有ジャケットが新しい枠へ縮小・移動する時間（ms・0.75倍速前の値）。
+     * 歌詞タブ左ペインの文字・操作バーは [WIDE_TAB_ENTER_DELAY_MS] だけ遅れて出るので、
+     * ジャケットが着地してから重ならずに現れる。
+     */
+    const val WIDE_TAB_ART_MOVE_MS = 180
+
+    /** 前後の行の文字サイズ（sp）。 */
+    const val LYRIC_NEIGHBOR_FONT_SIZE_SP = 15f
+    const val LYRIC_NEIGHBOR_LINE_HEIGHT_SP = 22f
+
+    /**
+     * 行と行のあいだ（dp）。
+     *
+     * v1.7.2: 現在行を一番上に置いて下へたっぷり並べるので、22dp から詰めた。
+     */
+    const val LYRIC_LINE_GAP_DP = 10f
+
+    /**
+     * 文字の無い（間奏の）行の高さ（dp）。v1.7.2
+     * 歌詞1行（29dp）より低くして、歌詞を詰めて並べても間奏の空きが広がりすぎないようにする。
+     * 「・・・」の高さ（16dp）はこの中に収まる。
+     */
+    const val LYRIC_INTERLUDE_ROW_DP = 22f
+
+    /**
+     * 歌詞エリアの**上端**を滑らかに消すフェードの高さ（dp）。
+     * v1.7.2: 54dp は行を消しすぎて「5行くらいしか見えない」原因にもなっていたため狭めた。
+     * 現在行の位置（[LYRIC_TOP_PADDING_DP]）もこの値を基準に決めている。
+     */
+    const val LYRIC_FADE_DP = 28f
+
+    /**
+     * 歌詞エリアの**下端**を消すフェードの高さ（dp・v1.7.7）。
+     *
+     * v1.7.5 は 8dp に詰めて「歌詞とシークバーの不自然な隙間」を無くしたが、
+     * 歌詞エリアの高さで行が打ち切られていたため、下端が文字の途中で**硬く切れて**いた
+     * （本人の「なんか歌詞の下の方が切れてる」「下の方はフェードアウト？って言ったらいいのかな
+     * 薄くなって消えていくようにして」）。
+     * v1.7.7 は行が歌詞エリアの下端まで並ぶようになったので、下端は [LYRIC_FADE_DP]（上端と同じ
+     * 28dp）より少し広い 34dp で、薄くなりながら自然に消えるようにする。
+     */
+    const val LYRIC_BOTTOM_FADE_DP = 34f
+
+    /**
+     * 歌詞エリアと操作バー（シークバー）のあいだ（dp・v1.7.5）。
+     * v1.7.4 は 6dp あった。下端のフェードを詰めたのに合わせて、指で押せる当たり判定
+     * （シークバー行 26dp）だけを残すよう 2dp まで縮める。
+     */
+    const val LYRIC_TO_TRANSPORT_GAP_DP = 2f
+
+    /**
+     * 歌詞エリアの上端から現在行の上端までの余白（dp）。
+     *
+     * v1.7.1 までは現在行を画面の38%の高さに置いていたため、曲の頭では歌詞エリアの
+     * 上半分が大きく空いていた（本人の「真ん中じゃなくて一番上にして」「途中から5行くらいしか
+     * 表示されない」）。v1.7.2 は現在行をエリアの一番上（ミニ曲ヘッダーのすぐ下）に置いた。
+     *
+     * v1.7.4: 6dp だと現在行が曲ヘッダーのすぐ下に張り付き、さらに歌詞エリア上端の
+     * フェード（[LYRIC_FADE_DP]）にもかかって薄く見えていた（本人の「もう少し歌詞は
+     * 下にずらしてほしい（上過ぎて見づらいから）」）。フェードを抜けた所まで下げる。
+     */
+    const val LYRIC_TOP_PADDING_DP = LYRIC_FADE_DP + 6f
+
+    /** 過去の行の不透明度（控えめな半透明白）。 */
+    const val LYRIC_PAST_ALPHA = 0.46f
+
+    /** 未来の行の不透明度（過去よりさらに控えめ）。 */
+    const val LYRIC_FUTURE_ALPHA = 0.34f
+
+    // ---------------------------------------------------------------- 通知スロット
+
+    /**
+     * 通知カード1枚ぶんの高さ（dp）。カードの実測がまだ無いときの値でもある。
+     *
+     * v2.1.15: プレーヤーの通知カード用寸法（[playerCardMetrics]）を少し詰めたのに合わせ、
+     * 126dp → 112dp へコンパクト化。標準の文字サイズで1件（約100〜106dp）が窮屈にならず
+     * 下端まできれいに収まり、2件目は見えない高さ。文字を大きくしている端末では、
+     * 実測に合わせて少しずつ広がる（切れない）。
+     */
+    const val NOTIFICATION_SLOT_FALLBACK_DP = 112f
+
+    /** 1枚だけ見せるとき、次のカードの気配を残すわずかな余白（dp）。 */
+    const val NOTIFICATION_SLOT_PEEK_DP = 2f
+
+    /** 通知の見出し行（「通知 · 1 / 3件」）の高さ（dp・v2.1.15で 20→16）。 */
+    const val NOTIFICATION_HEADER_HEIGHT_DP = 16f
+
+    /** 見出しとカードのあいだ（dp・v2.1.15で 8→4）。 */
+    const val NOTIFICATION_HEADER_GAP_DP = 4f
+
+    /**
+     * 通知スロットの高さアニメーションの長さ（ms・v2.1.15）。
+     * ジャケットの縮小サイズ補間と曲線を揃えて、チラつかず滑らかにする。
+     */
+    const val NOTIFICATION_SLOT_ANIM_MS = 300
+
+    /**
+     * 通知スロットの高さ（dp）。カード1枚の実測値に少しだけ足して、
+     * 初期状態で1件だけが綺麗に収まり、下へスライドすると次が見える高さにする。
+     */
+    fun notificationSlotDp(measuredCardDp: Float): Float {
+        if (!measuredCardDp.isFinite() || measuredCardDp <= 0f) return NOTIFICATION_SLOT_FALLBACK_DP
+        // 実測が小さくても1枚ぶんは確保する（初回の測定で縮んで見えないように）。
+        return maxOf(NOTIFICATION_SLOT_FALLBACK_DP, measuredCardDp + NOTIFICATION_SLOT_PEEK_DP)
+    }
+
+    /**
+     * プレーヤー最下部の通知エリア全体の高さ（dp）。v1.7.2
+     *
+     * 見出し（「通知 · 1 / 3件」）＋すき間＋カード1枚ぶんのスロット。
+     * 通知が0件のときも **同じ高さを空けておく** ので、通知の有無でシークバーと
+     * 再生コントロールの位置が上下にガクッと変わらない。
+     */
+    fun notificationAreaHeightDp(measuredCardDp: Float, count: Int): Float =
+        NOTIFICATION_HEADER_HEIGHT_DP + NOTIFICATION_HEADER_GAP_DP +
+            if (count <= 0) NOTIFICATION_SLOT_FALLBACK_DP else notificationSlotDp(measuredCardDp)
+
+    /**
+     * 通知エリア全体が占める高さ（dp）の目安（v1.9.8）。
+     *
+     * 通知が無いときにこの高さを空けず、ジャケットに回す。
+     */
+    const val NOTIFICATION_AREA_HEIGHT_DP =
+        NOTIFICATION_HEADER_HEIGHT_DP + NOTIFICATION_HEADER_GAP_DP + NOTIFICATION_SLOT_FALLBACK_DP
+
+    /**
+     * いま何件目まで見えているか（1始まり）。スクロール位置から求める。
+     * 見出しの「通知 · 1 / 3件」をスクロールに合わせて進めるために使う。
+     */
+    fun visibleNotificationIndex(
+        scrollPx: Float,
+        cardHeightPx: Float,
+        gapPx: Float,
+        count: Int
+    ): Int {
+        if (count <= 1) return if (count == 1) 1 else 0
+        val step = cardHeightPx + gapPx
+        if (step <= 0f) return 1
+        val scrolled = if (scrollPx.isFinite() && scrollPx > 0f) scrollPx else 0f
+        val index = (scrolled / step).roundToInt() + 1
+        return index.coerceIn(1, count)
+    }
+
+    /** 見出しの文（例：`通知 · 1 / 3件`）。 */
+    fun notificationHeaderLabel(index: Int, count: Int): String =
+        "通知 · ${index.coerceAtLeast(1)} / ${count}件"
+
+    /** 見出しの右側の案内。スクロールできる方向を短く示す。 */
+    fun notificationHintLabel(index: Int, count: Int): String = when {
+        count <= 1 -> ""
+        index >= count -> "↑ スライドで戻る"
+        else -> "↓ スライドで他の通知"
+    }
+
+    // ---------------------------------------------------------------- 背景
+
+    /** アンビエントグラデーションの主色の濃さ（黒地に対する不透明度）。 */
+    const val AMBIENT_PRIMARY_ALPHA = 0.58f
+
+    /** アクセント色の濃さ。 */
+    const val AMBIENT_ACCENT_ALPHA = 0.40f
+
+    /** グラデーションを敷く高さ（画面の高さに対する割合）。v1.9.2: 0.64 → 0.72。 */
+    const val AMBIENT_HEIGHT_FRACTION = 0.72f
+
+    /** ジャケットの後ろに置く光の濃さ。v1.9.2: 0.28 → 0.32。 */
+    const val AMBIENT_GLOW_ALPHA = 0.32f
+
+    /**
+     * 複数色のブロブ（上・左下・右下）の濃さ（v1.9.8）。
+     *
+     * 依頼：「アンビエントを複数色の組み合わせに」。縦グラデーションを主役にしたまま、
+     * 別の位置の色（3色目・4色目など）がうっすら溶け合う濃さにする。
+     */
+    const val AMBIENT_BLOB_ALPHA = 0.26f
+
+    // v1.8.1: 音に合わせた動き（低音で脈打ち・中高音で揺れる）
+
+    /** 低音が最大のときに、グラデーションを下へ伸ばす割合（画面の高さに対して）。 */
+    const val AMBIENT_HEIGHT_PULSE = 0.09f
+
+    /** 低音が最大のときに、光の半径を広げる割合（画面の幅に対して）。 */
+    const val AMBIENT_GLOW_RADIUS_PULSE = 0.30f
+
+    /** 光の中心を左右へ振る割合（画面の幅に対して・揺れの値 -1f..1f に掛ける）。 */
+    const val AMBIENT_SWAY_FRACTION = 0.06f
+
+    /** 低音が最大のときに、光の中心を少し下げる割合（画面の高さに対して）。 */
+    const val AMBIENT_PULSE_CENTER_SHIFT = 0.02f
+
+    /** 低音に合わせて、主色と光の濃さを持ち上げる量（1f = 2倍まで）。 */
+    const val AMBIENT_BASS_BOOST = 0.55f
+
+    /** 全体のエネルギーに合わせて、アクセント色を持ち上げる量。 */
+    const val AMBIENT_ENERGY_BOOST = 0.40f
+
+    // ---------------------------------------------------------------- タブ
+
+    /** 曲タブでジャケットを横に振って前後の曲へ送るときの距離（dp）。 */
+    const val ART_SWIPE_THRESHOLD_DP = 56f
+
+    /** 歌詞タブから曲タブへ戻る横スワイプの距離（dp）。 */
+    const val TAB_SWIPE_THRESHOLD_DP = 64f
+
+    /** ミリ秒を `3:28` の形にする（0以下は `0:00`）。 */
+    fun durationLabel(ms: Long): String {
+        if (ms <= 0L) return "0:00"
+        val totalSec = ms / 1000L
+        val min = totalSec / 60L
+        val sec = totalSec % 60L
+        return "$min:${sec.toString().padStart(2, '0')}"
+    }
+
+    /** 秒の値を、シークの移動量として使える範囲に収める。 */
+    fun shiftedPositionMs(currentMs: Long, deltaMs: Long, durationMs: Long): Long {
+        val wanted = currentMs + deltaMs
+        val floor = wanted.coerceAtLeast(0L)
+        return if (durationMs > 0L) floor.coerceAtMost(durationMs) else floor
+    }
+
+    /** 2つの値の差の絶対値（テスト用）。 */
+    fun distance(a: Float, b: Float): Float = abs(a - b)
+
+}

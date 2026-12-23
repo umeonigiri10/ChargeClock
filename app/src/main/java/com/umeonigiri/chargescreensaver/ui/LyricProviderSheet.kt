@@ -1,0 +1,359 @@
+package com.umeonigiri.chargescreensaver.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import com.umeonigiri.chargescreensaver.lyrics.LyricProviderAvailability
+import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
+import com.umeonigiri.chargescreensaver.lyrics.LyricsUiState
+
+/**
+ * 歌詞提供元の切り替えシート（v2.2.5）。
+ *
+ * `Lyrics by 〜` のクレジットをタップすると開く、画面内のボトムシート。
+ * DreamService（端末のスクリーンセーバー）のウィンドウ内でもそのまま動くよう、
+ * 別ウィンドウの Dialog は使わず同じ画面の最前面に重ねて描く。
+ *
+ *  - 先頭の「自動（既定の優先順位）」は、設定の順（[autoProviders]）で最良の歌詞を探す。
+ *  - その下に通信する提供元をすべて並べ、選ぶとその曲だけその提供元で取り直す。
+ *  - v2.2.6: 現在の曲で歌詞があると確認できた提供元（[LyricProviderAvailability.AVAILABLE]）
+ *    だけを通常の明るさで表示し、それ以外（確認中・見つからず・未確認）は暗く表示する。
+ *    暗い提供元もタップして手動選択できる。
+ *  - 「自分のファイル」も選択肢に並べ、取り込み済みの歌詞がある曲では明るく表示する。
+ *  - いま表示中の提供元と、選択中の行に印を付ける。
+ *  - 取得中・見つからない等の状態は上部の1行に出す（見つからなくてもシートは開いたままで、
+ *    別の提供元をすぐ選び直せる）。
+ */
+@Composable
+internal fun LyricProviderSheet(
+    visible: Boolean,
+    songTitle: String,
+    songArtist: String,
+    /** 設定でONになっている提供元（自動の優先順位）。 */
+    autoProviders: List<LyricsProvider>,
+    /** いまの曲で選んでいる提供元（null = 自動）。 */
+    selectedProvider: LyricsProvider?,
+    lyricsState: LyricsUiState,
+    onSelect: (LyricsProvider?) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** v2.2.6: いまの曲の提供元ごとの確認状態（未取得の提供元は CHECKING 扱い）。 */
+    availability: Map<LyricsProvider, LyricProviderAvailability> = emptyMap()
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(160)) + slideInVertically(tween(260)) { it / 3 },
+        exit = fadeOut(tween(140)) + slideOutVertically(tween(200)) { it / 3 },
+        modifier = modifier
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // 幕：タップで閉じる。背後の画面（終了タップや再生操作）へは通さない。
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.52f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = "歌詞の提供元を閉じる",
+                        onClick = onDismiss
+                    )
+            )
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+            ) {
+                val listMaxHeight = (maxHeight * 0.56f).coerceAtLeast(180.dp)
+                val colors = MaterialTheme.colorScheme
+                Surface(
+                    color = colors.surfaceContainerHigh,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    tonalElevation = 3.dp,
+                    shadowElevation = 12.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lyricProviderSheet")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 10.dp, bottom = 18.dp)
+                    ) {
+                        // つまみ
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .width(36.dp)
+                                .height(4.dp)
+                                .background(
+                                    colors.onSurfaceVariant.copy(alpha = 0.45f),
+                                    RoundedCornerShape(50)
+                                )
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "歌詞の提供元",
+                            color = colors.onSurface,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (songTitle.isNotBlank()) {
+                            val songLine = if (songArtist.isNotBlank()) {
+                                "$songTitle — $songArtist"
+                            } else {
+                                songTitle
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = songLine,
+                                color = colors.onSurfaceVariant,
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = providerSheetStatus(lyricsState, selectedProvider, availability),
+                            color = colors.primary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.testTag("lyricProviderStatus")
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = listMaxHeight)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            // 自動（既定の優先順位）
+                            ProviderOptionRow(
+                                title = "自動（既定の優先順位）",
+                                subtitle = if (autoProviders.isEmpty()) {
+                                    "設定で有効な提供元がありません"
+                                } else {
+                                    autoProviders.joinToString(" → ") { it.displayName }
+                                },
+                                selected = selectedProvider == null,
+                                showing = selectedProvider == null && lyricsState is LyricsUiState.Ready,
+                                badgeText = null,
+                                onClick = { onSelect(null) }
+                            )
+                            // 各提供元（通信するものすべて。設定OFFのものも個別指定なら選べる）
+                            val activeNow = (lyricsState as? LyricsUiState.Ready)?.song?.provider
+                            LyricsProvider.SELECTABLE_ORDER.forEach { provider ->
+                                val isActive = provider in autoProviders
+                                val state = availability[provider] ?: LyricProviderAvailability.CHECKING
+                                ProviderOptionRow(
+                                    title = provider.displayName,
+                                    subtitle = provider.description,
+                                    selected = selectedProvider == provider,
+                                    showing = activeNow == provider,
+                                    badgeText = availabilityBadge(state, if (isActive) null else "設定OFF"),
+                                    dimmed = !state.isAvailable,
+                                    onClick = { onSelect(provider) }
+                                )
+                            }
+                            // 自分のファイル（v2.2.6）。取り込み済みの歌詞がある曲なら明るく表示する。
+                            val localState = availability[LyricsProvider.LOCAL]
+                                ?: LyricProviderAvailability.CHECKING
+                            ProviderOptionRow(
+                                title = LyricsProvider.LOCAL.displayName,
+                                subtitle = LyricsProvider.LOCAL.description,
+                                selected = selectedProvider == LyricsProvider.LOCAL,
+                                showing = activeNow == LyricsProvider.LOCAL,
+                                badgeText = availabilityBadge(localState, null),
+                                dimmed = !localState.isAvailable,
+                                onClick = { onSelect(LyricsProvider.LOCAL) }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "選んだ提供元で、この曲の歌詞をすぐ取り直します。別の曲に替わると自動に戻ります。",
+                            color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** シート上部に出す、いまの状態の1行。 */
+internal fun providerSheetStatus(
+    state: LyricsUiState,
+    selected: LyricsProvider?,
+    availability: Map<LyricsProvider, LyricProviderAvailability> = emptyMap()
+): String = when (state) {
+    LyricsUiState.Loading -> "歌詞を取得中…"
+    is LyricsUiState.Ready -> "表示中: ${state.song.provider.attributionLabel}（同期 ${state.song.synced.size}行）"
+    LyricsUiState.Hidden -> if (selected != null) {
+        when (availability[selected]) {
+            LyricProviderAvailability.UNKNOWN ->
+                "選択した提供元では歌詞を確認できませんでした（通信エラー・未確認）"
+
+            LyricProviderAvailability.CHECKING -> "選択した提供元で歌詞を確認中…"
+            else -> "選択した提供元では歌詞が見つかりませんでした（別の提供元を選べます）"
+        }
+    } else {
+        "いま歌詞を表示できていません"
+    }
+}
+
+/** 確認状態の短いバッジ文字（AVAILABLE のときは何も出さない）。 */
+private fun availabilityBadge(state: LyricProviderAvailability, settingsLabel: String?): String? {
+    val stateLabel = availabilityStateLabel(state)
+    return listOfNotNull(stateLabel, settingsLabel).joinToString("・").ifBlank { null }
+}
+
+/** 確認状態の短い説明（AVAILABLE は通常の明るさなのでバッジなし）。 */
+private fun availabilityStateLabel(state: LyricProviderAvailability): String? = when (state) {
+    LyricProviderAvailability.AVAILABLE -> null
+    LyricProviderAvailability.CHECKING -> "確認中…"
+    LyricProviderAvailability.NOT_FOUND -> "歌詞なし"
+    LyricProviderAvailability.UNKNOWN -> "未確認"
+}
+
+@Composable
+private fun ProviderOptionRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    showing: Boolean,
+    badgeText: String?,
+    onClick: () -> Unit,
+    /** v2.2.6: 歌詞があると確認できていない提供元は暗く表示する（選択自体は可能）。 */
+    dimmed: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainer,
+        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("lyricProviderOption_$title")
+            .alpha(if (dimmed) 0.45f else 1f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 選択印（丸＋チェック）
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .then(
+                        if (selected) {
+                            Modifier.background(colors.primary, CircleShape)
+                        } else {
+                            Modifier.border(1.5.dp, colors.outline, CircleShape)
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "選択中",
+                        tint = colors.onPrimary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (showing) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "表示中",
+                            color = colors.primary,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (badgeText != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = badgeText,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                            fontSize = 10.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    color = if (selected) {
+                        colors.onPrimaryContainer.copy(alpha = 0.78f)
+                    } else {
+                        colors.onSurfaceVariant
+                    },
+                    fontSize = 11.sp,
+                    lineHeight = 14.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,1083 @@
+package com.umeonigiri.chargescreensaver.ui
+
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.umeonigiri.chargescreensaver.audio.AudioVisualizerMonitor
+import com.umeonigiri.chargescreensaver.data.AppSettings
+import com.umeonigiri.chargescreensaver.data.BatteryState
+import com.umeonigiri.chargescreensaver.data.LyricsAlignment
+import com.umeonigiri.chargescreensaver.data.LyricsFontSize
+import com.umeonigiri.chargescreensaver.data.LyricsSizeScale
+import com.umeonigiri.chargescreensaver.data.TrackTiming
+import com.umeonigiri.chargescreensaver.lyrics.LyricLine
+import com.umeonigiri.chargescreensaver.lyrics.LyricWindow
+import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
+import com.umeonigiri.chargescreensaver.service.MediaInfoState
+import com.umeonigiri.chargescreensaver.service.PlaybackSeek
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** 「曲」タブ。 */
+@Composable
+internal fun PlayerSongTab(
+    media: MediaInfoState,
+    lyrics: PlayerLyricsInfo,
+    lyricsPositionMs: Long,
+    timingOffsetMs: Int,
+    artFilter: ColorFilter?,
+    visualizer: AudioVisualizerMonitor,
+    showVisualizer: Boolean,
+    showInterludeDots: Boolean,
+    artSizeDp: Float,
+    colors: PlayerM3Colors,
+    baseAlpha: Float,
+    adjustActive: Boolean,
+    hapticsEnabled: Boolean,
+    hapticStrength: Float,
+    onOpenLyrics: () -> Unit,
+    onPreviousTrack: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNextTrack: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onToggleAdjust: () -> Unit,
+    /** v1.9.1: ジャケットのスライド量（アンビエントを薄くするために親が読む）。 */
+    dragRatio: MutableFloatState? = null,
+    /** v1.9.1: 歌詞タブへ切り替えるときに、パーツをそのまま動かすためのスコープ。 */
+    shared: PlayerSharedTransition? = null,
+    /** v1.9.6: 通常画面⇄プレーヤーの1枚移動のためにジャケットの位置を記録する。 */
+    jacketFlight: JacketFlightState? = null,
+    /** v1.9.6: 移動のあいだ大ジャケットを隠す（0f）。 */
+    artAlpha: Float = 1f,
+    /** v2.2.5: 提供元クレジット（Lyrics by 〜）をタップしたとき（提供元の切り替えシートを開く）。 */
+    onAttributionClick: (() -> Unit)? = null
+) {
+    val artBitmap = media.albumArt
+    val artImage: ImageBitmap? = remember(artBitmap) { artBitmap?.asImageBitmap() }
+    // v1.8.4: 曲送りの向き。スワイプでも操作バーの前へ／次へでも同じ向きを持たせ、
+    //   ジャケットと曲情報が「どちらから入ってどちらへ抜けるか」を揃える。
+    val trackKey = media.title + "\u0000" + media.artist + "\u0000" + media.durationMs
+    var direction by remember { mutableStateOf(TrackDirection.NEXT) }
+    val goNext: () -> Unit = {
+        direction = TrackDirection.NEXT
+        onNextTrack()
+    }
+    val goPrevious: () -> Unit = {
+        direction = TrackDirection.PREVIOUS
+        onPreviousTrack()
+    }
+    // v1.7.1: 通常画面と同じ間奏の判定（間奏・前奏・歌詞と歌詞の長い空き）を使う。
+    // v1.9.16: 1行プレビューの行切り替えも 50ms ごとに判定する（位置表示用の 1 秒更新とは別）。
+    var lyricTickMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(media.isPlaying, media.title, media.durationMs) {
+        lyricTickMs = SystemClock.elapsedRealtime()
+        if (!media.isPlaying) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(PlayerLyricShelf.LINE_TICK_INTERVAL_MS)
+            lyricTickMs = SystemClock.elapsedRealtime()
+        }
+    }
+    val lyricSyncMs = media.currentPositionMs(lyricTickMs)
+    val lyricPosition = remember(lyrics.lines, lyricSyncMs, timingOffsetMs, media.durationMs) {
+        com.umeonigiri.chargescreensaver.lyrics.LyricsTiming.apply(
+            positionMs = lyricSyncMs,
+            offsetMs = timingOffsetMs,
+            durationMs = media.durationMs
+        )
+    }
+    val lyricWindow = remember(lyrics.lines, lyricPosition, media.durationMs) {
+        LyricWindow.at(lyrics.lines, lyricPosition, media.durationMs)
+    }
+    val currentLine = lyricWindow.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("playerSongTab")
+            // v2.1.19: [曲|歌詞] ピル削除に伴い、曲タブの余白を左へスワイプしても歌詞タブへ。
+            //   ジャケットの左右スワイプ（曲送り）やシークバーは子が先にドラッグを消費するので干渉しない。
+            .playerTabSwipe(onSwipeLeft = onOpenLyrics),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // v1.9.13: 上に余白を取って中央に置くのをやめ、全体を上へ寄せた（依頼：「全体のUIをもう少し上に上げ」）。
+        //   余った高さは、下の「操作バーの下・通知の上」に落とす。
+        PlayerArtwork(
+            image = artImage,
+            colorFilter = artFilter,
+            isPlaying = media.isPlaying,
+            colors = colors,
+            size = artSizeDp.dp,
+            trackKey = trackKey,
+            direction = direction,
+            dragRatio = dragRatio,
+            onPreviousTrack = goPrevious,
+            onNextTrack = goNext,
+            jacketFlight = jacketFlight,
+            artAlpha = artAlpha,
+            // v1.9.1: 歌詞タブのミニジャケットへ、そのまま縮んで動く
+            modifier = Modifier.playerSharedBounds(
+                key = PlayerSharedKeys.ART,
+                shared = shared,
+                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds()
+            )
+        )
+
+        Spacer(modifier = Modifier.height(PlayerModeStyle.ART_TO_TITLE_GAP_DP.dp))
+
+        // v1.9.13: 曲名・歌手名の**右横（同じ行）**にビジュアライザーを並べる。
+        //   依頼：「ビジュアライザーは曲名・歌手名の右横（同じ行）に並べるイメージ」
+        //   「ジャケット拡大中はビジュアライザーを曲名の部分に表示し、その分操作部分を上に上げ」。
+        //   曲名側を weight(1f) にして、長い曲名でもビジュアライザーと重ならないようにする。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            // 曲名・歌手名（v2.2.5: 提供元クレジットは右のビジュアライザーの真下へ移した）
+            PlayerSongInfo(
+                media = media,
+                trackKey = trackKey,
+                direction = direction,
+                lyrics = lyrics,
+                colors = colors,
+                jacketFlight = jacketFlight,
+                showAttribution = false,
+                modifier = Modifier
+                    .weight(1f)
+                    .playerSharedBounds(
+                        key = PlayerSharedKeys.INFO,
+                        shared = shared,
+                        // v1.9.4: 文字は Fit の縮尺で動かす。以前の幅いっぱいの縮尺（FillWidth）は、
+                        //   移動の途中で文字が枠からはみ出し、プレーヤー側の文字と2重に重なって
+                        //   見えた。Fit なら字の形も縦横比も崩れず、枠からはみ出さない。
+                        //   ※ 組み直し（RemeasureToBounds）は枠と文字の大きさが互いに影響して
+                        //     組み立てが止まらなくなる（実測）ので使わない。
+                        resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center
+                        )
+                    )
+            )
+
+            // v2.2.5: 6本のビジュアライザー（曲名の行の右横）と、そのすぐ下に右揃えの提供元クレジット。
+            //   依頼：「Lyrics by〜の文字はビジュアライザーのすぐ下に配置」。
+            if (showVisualizer || lyrics.attributionVisible) {
+                Column(
+                    modifier = Modifier.padding(start = PlayerModeStyle.TITLE_TO_VISUALIZER_GAP_DP.dp),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    if (showVisualizer) {
+                        Box(
+                            modifier = Modifier
+                                .width(PlayerModeStyle.VISUALIZER_WIDTH_DP.dp)
+                                // 曲名の行に高さを揃える（歌手名の行には広がらない）。
+                                .height(PlayerModeStyle.SONG_INFO_TITLE_LINE_DP.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            AudioVisualizerBars(
+                                monitor = visualizer,
+                                barCount = 6,
+                                active = media.isPlaying,
+                                color = colors.onSurface.copy(alpha = colors.onSurface.alpha * 0.88f),
+                                modifier = Modifier
+                                    .width(PlayerModeStyle.VISUALIZER_WIDTH_DP.dp)
+                                    .height(PlayerModeStyle.VISUALIZER_HEIGHT_DP.dp)
+                            )
+                        }
+                    }
+                    if (lyrics.attributionVisible) {
+                        // ビジュアライザーのすぐ下（右揃え・タップで提供元切り替え）。
+                        LyricsAttributionText(
+                            text = lyrics.attributionLabel,
+                            color = colors.onSurfaceFaint,
+                            fontSize = 10.sp,
+                            onClick = onAttributionClick
+                        )
+                    }
+                }
+            }
+        }
+
+        // 1行ライブ歌詞プレビュー（v1.9.0: 横向きと共通の [PlayerLyricPreviewSlot] へ切り出し）
+        PlayerLyricPreviewSlot(
+            lyrics = lyrics,
+            lyricWindow = lyricWindow,
+            currentLine = currentLine,
+            lyricPosition = lyricPosition,
+            timingOffsetMs = timingOffsetMs,
+            media = media,
+            showInterludeDots = showInterludeDots,
+            colors = colors,
+            baseAlpha = baseAlpha,
+            onOpenLyrics = onOpenLyrics,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // v1.9.13: ビジュアライザーの縦の場所が空いたので、その分だけ操作バーを上へ。
+        Spacer(modifier = Modifier.height(PlayerModeStyle.PREVIEW_TO_TRANSPORT_GAP_DP.dp))
+
+        PlayerTransport(
+            media = media,
+            currentMs = lyricsPositionMs,
+            colors = colors,
+            baseAlpha = baseAlpha,
+            adjustActive = adjustActive,
+            hapticsEnabled = hapticsEnabled,
+            hapticStrength = hapticStrength,
+            onSeekTo = onSeekTo,
+            onPreviousTrack = goPrevious,
+            onTogglePlayPause = onTogglePlayPause,
+            onNextTrack = goNext,
+            onToggleAdjust = onToggleAdjust,
+            // v1.9.7: 通常画面の3ボタンとつながる（移動中は実物を隠す）
+            jacketFlight = jacketFlight,
+            // v1.9.1: 歌詞タブの操作バーへ、同じ場所・同じ大きさのまま入れ替わる
+            modifier = Modifier.playerSharedBounds(
+                key = PlayerSharedKeys.TRANSPORT,
+                shared = shared
+            )
+        )
+
+        // 余った高さはここに落とす（操作バーのすぐ下に通知が来る）。
+        Spacer(modifier = Modifier.weight(1f))
+    }
+}
+
+/**
+ * 「曲」タブの1行歌詞プレビューの中身（v1.8.5 に [PlayerSongTab] から切り出し）。
+ *
+ *  - 歌詞の行 ⇄ 間奏の「・・・」は [InterludeCrossfade] で濃さを入れ替える（v1.7.4）
+ *  - 行から行へは、進む向きを持った縦スライド＋フェードで入れ替える（v1.8.1）
+ *  - 単語／文字のタイミングがある行は、歌詞タブ・通常画面と同じ [SweptLyricRow] で塗る（v1.8.2）
+ *
+ * 高さは呼び出し側の [PlayerLyricPreview] が決めている（歌詞でも「・・・」でも同じ高さ）。
+ */
+@Composable
+internal fun PreviewLyricContent(
+    previewDots: Boolean,
+    previewText: Boolean,
+    previewLine: PlayerLyricPreviewLine,
+    lyrics: PlayerLyricsInfo,
+    media: MediaInfoState,
+    lyricPosition: Long,
+    timingOffsetMs: Int,
+    colors: PlayerM3Colors,
+    lyricWindow: LyricWindow
+) {
+    InterludeCrossfade(
+        showText = previewText,
+        showDots = previewDots,
+        modifier = Modifier.fillMaxSize(),
+        text = {
+            AnimatedContent(
+                targetState = previewLine,
+                transitionSpec = {
+                    // 次の行へ進むときは下から入って上へ抜ける。
+                    // 前に戻した（シーク）ときは上から入って下へ抜ける。
+                    val forward = PlayerLyricPreviewMotion.isForward(
+                        previousIndex = initialState.index,
+                        currentIndex = targetState.index
+                    )
+                    val slide = tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = PlayerLyricPreviewMotion.SLIDE_MS.motionMillis(),
+                        easing = FastOutSlowInEasing
+                    )
+                    val fade = tween<Float>(
+                        durationMillis = PlayerLyricPreviewMotion.FADE_MS.motionMillis()
+                    )
+                    val enter = fadeIn(fade) + slideInVertically(slide) { height ->
+                        PlayerLyricPreviewMotion.enterOffsetPx(forward, height.toFloat())
+                            .roundToInt()
+                    }
+                    val exit = fadeOut(fade) + slideOutVertically(slide) { height ->
+                        PlayerLyricPreviewMotion.exitOffsetPx(forward, height.toFloat())
+                            .roundToInt()
+                    }
+                    enter togetherWith exit
+                },
+                label = "playerPreviewLine"
+            ) { line ->
+                // v1.8.2: 単語／文字のタイミングがある行（TTML・YRC などの対応曲）は、
+                //   歌詞タブ・通常画面とまったく同じ `SweptLyricRow` で1文字ずつ塗る。
+                //   依頼：「ジャケット拡大画面の歌詞は対応してるやつだったら他の歌詞表示と
+                //   同じように1文字ずつ変化するようにして」。
+                //   行番号から元の行を引く（退場中の行も、行番号は歌詞の並びのまま）。
+                val sourceLine = lyrics.lines.getOrNull(line.index)
+                if (PlayerLyricPreviewSweep.usesSweep(sourceLine) && sourceLine != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // 歌詞・「・・・」・「歌詞取得中…」は同じ左右の余白から始める。
+                            .padding(horizontal = PREVIEW_TEXT_SIDE_PADDING_DP.dp)
+                            // Canvas に描くので、読み上げ（とテスト）用に文字を添えておく。
+                            .clearAndSetSemantics { text = AnnotatedString(sourceLine.text) },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        SweptLyricRow(
+                            text = sourceLine.text,
+                            words = sourceLine.words,
+                            media = media,
+                            fallbackPositionMs = lyricPosition,
+                            color = colors.onSurface.copy(
+                                alpha = colors.onSurface.alpha * 0.92f
+                            ),
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                            // プレビューの枠（PREVIEW_HEIGHT_DP）の中に1行だけ収める。
+                            minRowHeight = 18.dp,
+                            bold = false,
+                            textAlign = TextAlign.Start,
+                            lineStartMs = sourceLine.timeMs,
+                            lineEndMs = sourceLine.endMs,
+                            maxLines = 1,
+                            timingOffsetMs = timingOffsetMs
+                        )
+                    }
+                } else {
+                    Text(
+                        text = line.text,
+                        color = colors.onSurface.copy(alpha = colors.onSurface.alpha * 0.92f),
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(
+                            horizontal = PREVIEW_TEXT_SIDE_PADDING_DP.dp,
+                            vertical = 11.dp
+                        )
+                    )
+                }
+            }
+        },
+        dots = {
+            InterludeRow(
+                color = colors.onSurface.copy(alpha = colors.onSurface.alpha * 0.92f),
+                minRowHeight = PlayerModeStyle.PREVIEW_HEIGHT_DP.dp,
+                positionMs = lyricPosition,
+                startMs = lyricWindow.interludeStartMs,
+                endMs = lyricWindow.interludeEndMs,
+                dotScale = PlayerModeStyle.PREVIEW_DOT_SCALE,
+                // プレビューの歌詞は左揃えなので、ドットも左から（v1.7.2）
+                startAligned = true,
+                // v1.9.1: 歌詞の文字が始まる左位置（左右16dpの内側）にドットの左端を揃える。
+                //   依頼：「ジャケット拡大時の歌詞の部分、・・・だけ左に寄ってて枠から外れてる」。
+                //   以前は枠の角丸の内側から出ていて、歌詞の行と左端が合っていなかった。
+                modifier = Modifier
+                    .testTag("playerPreviewDots")
+                    .padding(horizontal = PREVIEW_TEXT_SIDE_PADDING_DP.dp)
+            )
+        }
+    )
+}
+
+/** 大きな角丸ジャケット（再生中は少し大きい）。左右のスワイプで前後の曲へ。 */
+@Composable
+internal fun PlayerArtwork(
+    image: ImageBitmap?,
+    colorFilter: ColorFilter?,
+    isPlaying: Boolean,
+    colors: PlayerM3Colors,
+    size: Dp,
+    /** 曲が変わったかを見分けるキー（曲名・歌手名・曲の長さ）。 */
+    trackKey: String,
+    /** いまの曲送りの向き（ジャケットがどちらへ抜けるか）。 */
+    direction: TrackDirection,
+    /** v1.9.1: スライド量（親がアンビエントを薄くするために読む）。 */
+    dragRatio: MutableFloatState? = null,
+    onPreviousTrack: () -> Unit,
+    onNextTrack: () -> Unit,
+    /** v1.9.6: ジャケットの位置を記録する（通常画面⇄プレーヤーの1枚移動）。 */
+    jacketFlight: JacketFlightState? = null,
+    /** v1.9.6: 移動のあいだ実物のジャケットを隠す（0f）。 */
+    artAlpha: Float = 1f,
+    /** v2.1.19: 横向き歌詞タブの大きなジャケットをタップしたときに曲タブへ戻す。 */
+    onArtClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    // 通常画面⇄プレーヤーの1枚移動のために、このジャケットの位置を記録する。
+    //   一時停止中は 0.94 倍で描いているので、その拡大率も掛けて記録する。
+    JacketSiteLifecycle(flight = jacketFlight, role = JacketSiteRole.PLAYER)
+    // v1.8.4: 曲が変わったとき、ジャケットがぬるっと入れ替わる。
+    //   依頼：「アルバム左右スワイプのアニメーションを滑らかに」。
+    //   向き（次へ＝左へ抜けて右から入る／前へ＝右へ抜けて左から入る）を持たせ、
+    //   スライド＋フェード＋少しの縮小で入れ替える。
+    AnimatedContent(
+        targetState = trackKey,
+        transitionSpec = {
+            val slide = tween<androidx.compose.ui.unit.IntOffset>(
+                durationMillis = ART_TRACK_SLIDE_MS.motionMillis(),
+                easing = FastOutSlowInEasing
+            )
+            val fade = tween<Float>(durationMillis = ART_TRACK_FADE_MS.motionMillis())
+            val enter = fadeIn(fade) +
+                slideInHorizontally(slide) { width ->
+                    PlayerSwipe.enterOffsetPx(direction, width.toFloat())
+                } +
+                scaleIn(
+                    initialScale = PlayerSwipe.TRACK_SCALE,
+                    animationSpec = tween(ART_TRACK_SLIDE_MS.motionMillis(), easing = FastOutSlowInEasing)
+                )
+            val exit = fadeOut(fade) +
+                slideOutHorizontally(slide) { width ->
+                    PlayerSwipe.exitOffsetPx(direction, width.toFloat())
+                } +
+                scaleOut(
+                    targetScale = PlayerSwipe.TRACK_SCALE,
+                    animationSpec = tween(ART_TRACK_SLIDE_MS.motionMillis())
+                )
+            enter togetherWith exit
+        },
+        modifier = modifier
+            // v1.9.6: 開閉の移動中は、実物のジャケットを隠す（位置は確保したまま）。
+            .alpha(artAlpha)
+            .jacketFlightSite(
+                flight = jacketFlight,
+                role = JacketSiteRole.PLAYER,
+                cornerRatio = PlayerModeStyle.ART_CORNER_DP / size.value.coerceAtLeast(1f),
+                scale = PlayerModeStyle.artScale(isPlaying)
+            ),
+        label = "playerArtTrack"
+    ) { key ->
+        // 入れ替えの途中、抜けていく側は「その曲のジャケット」を出し続ける
+        //   （曲が変わった瞬間に新しいジャケットへ差し替わって抜けていかないように）。
+        var held by remember(key) { mutableStateOf(image) }
+        LaunchedEffect(key, image) {
+            if (key == trackKey) held = image
+        }
+        PlayerArtCard(
+            image = if (key == trackKey) image else held,
+            colorFilter = colorFilter,
+            isPlaying = isPlaying,
+            colors = colors,
+            size = size,
+            // スライド量をアンビエントに伝えるのは、いまの曲のジャケットだけ。
+            dragRatio = if (key == trackKey) dragRatio else null,
+            onPreviousTrack = onPreviousTrack,
+            onNextTrack = onNextTrack,
+            onArtClick = if (key == trackKey) onArtClick else null
+        )
+    }
+}
+
+/**
+ * v2.1.15: ジャケットを必ず正方形に収める（指定サイズと親の制約の小さい方の一辺）。
+ *
+ * 通知やレイアウトの切り替わりで縦の余白が一時的に詰まっても、`Modifier.size` のように
+ * 幅だけ残して高さが押し潰される（縦横比が壊れる）のを防ぐ。
+ * 毎フレームの再測定はこの1回のレイアウト計測だけで済み、親の BoxWithConstraints のように
+ * サブコンポーズを伴わない。
+ */
+internal fun Modifier.squareArtwork(size: Dp): Modifier = layout { measurable, constraints ->
+    val wanted = size.roundToPx()
+    val side = minOf(wanted, constraints.maxWidth, constraints.maxHeight).coerceAtLeast(0)
+    val placeable = measurable.measure(Constraints.fixed(side, side))
+    layout(side, side) { placeable.place(0, 0) }
+}
+
+/**
+ * 1枚ぶんのジャケット。指の横移動にそのまま付いてきて（軽く傾き・少し縮む）、
+ * しきい値未満で離すとバネで中央へ、超えたらそのままスワイプ方向へ送り出して次の曲へ。
+ *
+ * v1.8.4: v1.8.3 までは生の `mutableFloatStateOf` を `onDragEnd` で即 `0f` に戻していたため、
+ * 手を離した瞬間にガクッと戻っていた。`animate()` でバネ・トゥイーンを再生しながら値を進める。
+ */
+@Composable
+internal fun PlayerArtCard(
+    image: ImageBitmap?,
+    colorFilter: ColorFilter?,
+    isPlaying: Boolean,
+    colors: PlayerM3Colors,
+    size: Dp,
+    /** v1.9.1: このジャケットのスライド量を書き込む先（親がアンビエントの濃さに使う）。 */
+    dragRatio: MutableFloatState? = null,
+    onPreviousTrack: () -> Unit,
+    onNextTrack: () -> Unit,
+    /** v2.1.19: タップしたときの動作（横向き歌詞タブの大ジャケット→曲タブ）。null ならタップ無効。 */
+    onArtClick: (() -> Unit)? = null
+) {
+    val density = LocalDensity.current
+    val artClickInteraction = remember { MutableInteractionSource() }
+    val scope = rememberCoroutineScope()
+    var dragX by remember { mutableFloatStateOf(0f) }
+    val sizePx = with(density) { size.toPx() }
+    // v1.9.8: ジャケットの大きさは、通知の有無で滑らかに変わる（アニメーションする）。
+    //   ジェスチャの途中で大きさが変わってもスワイプが中断されないよう、しきい値の計算に使う
+    //   大きさだけを最新値として読む（`pointerInput` のキーに大きさを入れない）。
+    val latestSizePx = rememberUpdatedState(sizePx)
+    val thresholdPx = with(density) { PlayerModeStyle.ART_SWIPE_THRESHOLD_DP.dp.toPx() }
+    // v1.9.1: 指の移動量を、曲送りのしきい値を1とした比にして親へ伝える。
+    //   背景のアンビエントはこれを描画のときに読んで薄くなる（再コンポーズはしない）。
+    val reportDrag: () -> Unit = {
+        dragRatio?.let { it.floatValue = PlayerAmbient.dragRatio(dragX, thresholdPx) }
+    }
+    // このジャケットが出てきたときは、触っていない状態から始める。
+    LaunchedEffect(Unit) {
+        dragRatio?.floatValue = 0f
+    }
+    DisposableEffect(Unit) {
+        onDispose { dragRatio?.floatValue = 0f }
+    }
+    val scale by animateFloatAsState(
+        targetValue = PlayerModeStyle.artScale(isPlaying),
+        animationSpec = spring(
+            dampingRatio = 0.68f,
+            stiffness = 150f.motionStiffness()
+        ),
+        label = "playerArtScale"
+    )
+    val returnToCenter: suspend () -> Unit = {
+        animate(
+            initialValue = dragX,
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = PlayerSwipe.RETURN_DAMPING,
+                stiffness = PlayerSwipe.RETURN_STIFFNESS.motionStiffness()
+            )
+        ) { value, _ ->
+            dragX = value
+            reportDrag()
+        }
+    }
+    val shape = RoundedCornerShape(PlayerModeStyle.ART_CORNER_DP.dp)
+    // v1.9.3: 横にスライドしているあいだ、ジャケットをすりガラスのように曇らせる。
+    //   依頼：「ジャケット横スライド時の『すりガラス風』曇り表現」。
+    //   指の移動量（しきい値を1とした比）にぼかしと白い霞みを連動させ、
+    //   離して中央へ戻ればスッと晴れ、そのまま送り出せば曇ったまま飛んでいく。
+    //   dragX は毎フレーム書き換わるので、この1枚の描き直しだけで済む。
+    val glass = PlayerGlass.progress(dragX, thresholdPx)
+    val glassBlurDp = PlayerGlass.blurDp(glass)
+    val glassVeil = PlayerGlass.veilAlpha(glass)
+    Box(
+        modifier = Modifier
+            // v2.1.15: 縦が詰まっても縦横比が潰れないよう、必ず正方形に収める。
+            .squareArtwork(size)
+            .graphicsLayer {
+                // 指の移動にそのまま追従し、向きに合わせて軽く傾き、少し縮む。
+                val dragScale = PlayerSwipe.dragScale(dragX, thresholdPx)
+                scaleX = scale * dragScale
+                scaleY = scale * dragScale
+                translationX = dragX * PlayerSwipe.FOLLOW
+                rotationZ = PlayerSwipe.dragRotationDeg(dragX, sizePx)
+            }
+            .shadow(
+                elevation = PlayerModeStyle.ART_SHADOW_DP.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black,
+                spotColor = Color.Black
+            )
+            .clip(shape)
+            .background(colors.surfaceContainerHigh)
+            .testTag("playerArt")
+            // v2.1.19: タップで曲タブへ戻る（歌詞タブの大ジャケットのみ）。
+            //   横ドラッグは下の pointerInput が先に消費するので、スワイプ曲送りとは競合しない。
+            .then(
+                if (onArtClick != null) {
+                    Modifier.clickable(
+                        interactionSource = artClickInteraction,
+                        indication = null,
+                        onClick = onArtClick
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .pointerInput(thresholdPx) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        when (val decision = PlayerSwipe.release(dragX, thresholdPx)) {
+                            SwipeRelease.Return -> scope.launch { returnToCenter() }
+                            is SwipeRelease.Commit -> scope.launch {
+                                // しきい値を超えたら、急に戻さずそのままスワイプ方向へ送り出す。
+                                //   送り出した所で曲を切り替え、新しいジャケットが反対側から入る。
+                                animate(
+                                    initialValue = dragX,
+                                    targetValue = PlayerSwipe.flyOutPx(latestSizePx.value, decision.direction),
+                                    animationSpec = tween(
+                                        durationMillis = PlayerSwipe.FLY_OUT_MS.motionMillis(),
+                                        easing = FastOutSlowInEasing
+                                    )
+                                ) { value, _ ->
+                                    dragX = value
+                                    reportDrag()
+                                }
+                                when (decision.direction) {
+                                    TrackDirection.NEXT -> onNextTrack()
+                                    TrackDirection.PREVIOUS -> onPreviousTrack()
+                                }
+                                // 曲が変わらなかったとき（キューが終わりなど）は中央へ戻す。
+                                //   曲が変わったときは、この画面自体が入れ替わってこのコルーチンも消えるので、
+                                //   戻す動きは走らない（＝新しいジャケットがそのまま入ってくる）。
+                                //   通知から次の曲が届くまで少し間があるので、待ちすぎず短く待つ。
+                                delay(400)
+                                returnToCenter()
+                            }
+                        }
+                    },
+                    onDragCancel = { scope.launch { returnToCenter() } },
+                    onHorizontalDrag = { change, amount ->
+                        change.consume()
+                        // 指にぴったり付いてくる（画面の外までは行きすぎない）。
+                        val sizeNow = latestSizePx.value
+                        dragX = (dragX + amount * PlayerSwipe.FOLLOW).coerceIn(-sizeNow, sizeNow)
+                        reportDrag()
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        // 中身（ジャケット）だけをぼかす。枠の角丸は保ったままにして、
+        //   曇りで四隅がにじまないようにする。
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(
+                    radius = glassBlurDp.dp,
+                    edgeTreatment = BlurredEdgeTreatment(shape)
+                )
+        ) {
+            if (image != null) {
+                Image(
+                    bitmap = image,
+                    contentDescription = "Album Art",
+                    contentScale = ContentScale.Crop,
+                    colorFilter = colorFilter,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = AppIcons.MusicNote,
+                    contentDescription = null,
+                    tint = colors.onSurfaceFaint,
+                    modifier = Modifier.size(64.dp)
+                )
+            }
+        }
+
+        // ほんのり霞む層。v1.9.7 で白から **黒** へ（依頼：「黒色に」）。
+        //   ジャケットの周りのアンビエントも黒にきらめきいくので、霞みも黒のほうが
+        //   ジャケットが暗がりに光のしずく見えて、到着側（プレーヤーの黒地）となじむ。
+        //   ぼかしの外側に置く。
+        if (glassVeil > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = glassVeil))
+                    .testTag("playerArtGlass")
+            )
+        }
+    }
+}
+
+/**
+ * 1行歌詞プレビューの文字と「・・・」の左右の余白（dp・v1.9.1）。
+ *
+ * 歌詞の文字はこの内側から始まるので、間奏の「・・・」も同じ左位置から出す。
+ */
+internal const val PREVIEW_TEXT_SIDE_PADDING_DP = 16f
+
+/**
+ * 1行のライブ歌詞プレビュー（タップで歌詞タブへ）。
+ *
+ * v1.7.1: 間奏の「・・・」も同じ枠に収めるため、中身を [content] で受け取る。
+ * 高さは歌詞のときも「・・・」のときも同じにして、切り替わりで下の要素が動かないようにする。
+ * v1.7.2: M3E のトーナルサーフェスに揃える。
+ */
+@Composable
+internal fun PlayerLyricPreview(
+    colors: PlayerM3Colors,
+    baseAlpha: Float,
+    onClick: () -> Unit,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Surface(
+        color = colors.surfaceContainer,
+        shape = RoundedCornerShape(PlayerM3.CHIP_CORNER_DP.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("playerLyricPreview")
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(PlayerModeStyle.PREVIEW_HEIGHT_DP.dp)
+                // v1.8.1: 行が入れ替わるときに、スライドする文字が枠の外へ出ないように切る。
+                .clipToBounds(),
+            contentAlignment = Alignment.CenterStart,
+            content = content
+        )
+    }
+}
+
+/**
+ * 曲⇄歌詞のタブを切り替えるときの動き（v1.9.0 に縦向きから切り出し）。
+ *
+ *  - 歌詞へ：下から少しだけ上がってくる
+ *  - 曲へ戻る：ミニジャケットが一回り小さい所からふわっと拡大して戻る（上から少し降りる）
+ *  - 去る側は逆向きに抜け、歌詞は少し拡大しながら消える
+ *
+ * 縦向き・横向きの両方の `AnimatedContent` から使う。
+ */
+internal fun AnimatedContentTransitionScope<PlayerTab>.playerTabTransitionSpec(
+    target: PlayerTab
+): ContentTransform {
+    val forward = target == PlayerTab.LYRICS
+    val enter = if (forward) {
+        // 歌詞へ：下から少しだけ上がってくる
+        fadeIn(tween(240.motionMillis())) +
+            slideInVertically(tween(320.motionMillis())) { it / 6 }
+    } else {
+        // v1.7.7: 歌詞タブから曲タブへ戻るとき（ミニジャケットをタップしたとき）は、
+        //   ジャケットが一回り小さい所からふわっと拡大して戻る（下からではなく上から
+        //   少しだけ降りてくる＝ミニジャケットが大ジャケットへ開く向き）。
+        fadeIn(tween(260.motionMillis())) +
+            scaleIn(
+                initialScale = 0.92f,
+                animationSpec = tween(360.motionMillis(), easing = FastOutSlowInEasing)
+            ) +
+            slideInVertically(tween(340.motionMillis())) { -it / 10 }
+    }
+    val exit = if (forward) {
+        fadeOut(tween(180.motionMillis())) +
+            slideOutVertically(tween(260.motionMillis())) { -it / 8 }
+    } else {
+        // 歌詞は下へ少し抜けながら消える（戻る側の曲タブと入れ違いになる）
+        fadeOut(tween(200.motionMillis())) +
+            slideOutVertically(tween(280.motionMillis())) { it / 8 } +
+            scaleOut(targetScale = 1.03f, animationSpec = tween(280.motionMillis()))
+    }
+    return enter togetherWith exit
+}
+
+/**
+ * 横向きの「曲」タブの右ペイン（v1.9.0）。
+ *
+ * 曲名・歌手名・1行歌詞プレビュー・ビジュアライザー・シークバー・再生／前後ボタンを
+ * 縦に並べる。ジャケットは左ペインに出るので、ここには置かない。
+ */
+@Composable
+internal fun PlayerSongTabWide(
+    media: MediaInfoState,
+    lyrics: PlayerLyricsInfo,
+    lyricsPositionMs: Long,
+    timingOffsetMs: Int,
+    trackKey: String,
+    direction: TrackDirection,
+    colors: PlayerM3Colors,
+    baseAlpha: Float,
+    showVisualizer: Boolean,
+    showInterludeDots: Boolean,
+    visualizer: AudioVisualizerMonitor,
+    adjustActive: Boolean,
+    hapticsEnabled: Boolean,
+    hapticStrength: Float,
+    onOpenLyrics: () -> Unit,
+    onGoPrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onGoNext: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onToggleAdjust: () -> Unit,
+    /** v1.9.2: 歌詞タブへ切り替えるときに、パーツをそのまま動かすためのスコープ。 */
+    shared: PlayerSharedTransition? = null,
+    /**
+     * v2.1.23: 横画面の曲⇄歌詞タブ切替で、曲名・歌手名と操作バーを
+     * ジャケットと同じ boundsTransform（同じ時間・曲線・遅延）で動かす。
+     * null のとき（縦画面など）は既定のバネのまま。
+     */
+    sharedBoundsTransform: BoundsTransform? = null,
+    /** v1.9.7: 通常画面⇄プレーヤーの移動のために、曲情報・3ボタンの位置を記録する。 */
+    jacketFlight: JacketFlightState? = null,
+    /** v2.2.5: 提供元クレジットをタップしたとき（提供元の切り替えシートを開く）。 */
+    onAttributionClick: (() -> Unit)? = null
+) {
+    // v1.9.16: 横向きの1行プレビューも行切り替えを 50ms ごとに判定する。
+    var lyricTickMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(media.isPlaying, media.title, media.durationMs) {
+        lyricTickMs = SystemClock.elapsedRealtime()
+        if (!media.isPlaying) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(PlayerLyricShelf.LINE_TICK_INTERVAL_MS)
+            lyricTickMs = SystemClock.elapsedRealtime()
+        }
+    }
+    val lyricSyncMs = media.currentPositionMs(lyricTickMs)
+    val lyricPosition = remember(lyrics.lines, lyricSyncMs, timingOffsetMs, media.durationMs) {
+        com.umeonigiri.chargescreensaver.lyrics.LyricsTiming.apply(
+            positionMs = lyricSyncMs,
+            offsetMs = timingOffsetMs,
+            durationMs = media.durationMs
+        )
+    }
+    val lyricWindow = remember(lyrics.lines, lyricPosition, media.durationMs) {
+        LyricWindow.at(lyrics.lines, lyricPosition, media.durationMs)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("playerSongTabWide")
+            // v2.1.19: [曲|歌詞] ピル削除に伴い、右ペインを左へスワイプしても歌詞タブへ。
+            .playerTabSwipe(onSwipeLeft = onOpenLyrics)
+    ) {
+        // v2.1.6: 縦向きと同じく、曲名・歌手名の行の右横（同じ行）にビジュアライザーを並べる。
+        //   依頼：「横向きでもビジュアライザーは右上の曲名と同じ行に移動してほしい」。
+        //   曲名側を weight(1f) にして、長い曲名でもビジュアライザーと重ならないようにする。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            // 曲名・歌手名・提供元クレジット（v1.9.0: 横向きと共通の [PlayerSongInfo] へ切り出し）
+            // v2.1.7: 横向きの曲タブでは、右端の縦カラム（上＝ビジュアライザー、下＝クレジット）に
+            //   まとめて右揃えで描くため、ここではクレジットを描かない。
+            PlayerSongInfo(
+                media = media,
+                trackKey = trackKey,
+                direction = direction,
+                lyrics = lyrics,
+                colors = colors,
+                jacketFlight = jacketFlight,
+                showAttribution = false,
+                modifier = Modifier
+                    .weight(1f)
+                    // v1.9.2: 歌詞タブのミニヘッダーの曲名へ、そのまま縮んで動く
+                    // v2.1.23: 横画面ではジャケットと同じ boundsTransform で移動させる。
+                    .playerSharedBounds(
+                        key = PlayerSharedKeys.INFO,
+                        shared = shared,
+                        // v1.9.4: 文字は Fit の縮尺で動かす。以前の幅いっぱいの縮尺（FillWidth）は、
+                        //   移動の途中で文字が枠からはみ出し、プレーヤー側の文字と2重に重なって
+                        //   見えた。Fit なら字の形も縦横比も崩れず、枠からはみ出さない。
+                        //   ※ 組み直し（RemeasureToBounds）は枠と文字の大きさが互いに影響して
+                        //     組み立てが止まらなくなる（実測）ので使わない。
+                        resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center
+                        ),
+                        boundsTransform = sharedBoundsTransform
+                    )
+            )
+
+            // v2.1.7: ビジュアライザーと歌詞提供元クレジットを右端の同じ縦カラムにまとめる。
+            //   依頼：「ビジュアライザーと歌詞提供元は同じ行に入れて / 上にビジュアライザー、下に歌詞提供元を」。
+            //   右揃えで上段＝ビジュアライザー（曲名の行）、下段＝クレジット（歌手名の行）。
+            if (showVisualizer || lyrics.attributionVisible) {
+                Column(
+                    modifier = Modifier
+                        .padding(start = PlayerModeStyle.TITLE_TO_VISUALIZER_GAP_DP.dp),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    // 6本のオーディオビジュアライザー（曲名の行に高さを揃える）
+                    if (showVisualizer) {
+                        Box(
+                            modifier = Modifier
+                                .width(PlayerModeStyle.VISUALIZER_WIDTH_DP.dp)
+                                .height(PlayerModeStyle.SONG_INFO_TITLE_LINE_DP.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            AudioVisualizerBars(
+                                monitor = visualizer,
+                                barCount = 6,
+                                active = media.isPlaying,
+                                color = colors.onSurface.copy(alpha = colors.onSurface.alpha * 0.88f),
+                                modifier = Modifier
+                                    .width(PlayerModeStyle.VISUALIZER_WIDTH_DP.dp)
+                                    .height(PlayerModeStyle.VISUALIZER_HEIGHT_DP.dp)
+                                    .testTag("playerVisualizerWide")
+                            )
+                        }
+                    } else if (lyrics.attributionVisible) {
+                        // ビジュアライザー非表示でも、クレジットが曲名の行ではなく
+                        // 歌手名の行の高さに来るよう、曲名行ぶんの高さを空ける。
+                        Spacer(modifier = Modifier.height(PlayerModeStyle.SONG_INFO_TITLE_LINE_DP.dp))
+                    }
+
+                    // 歌詞提供元クレジット（ビジュアライザーのすぐ下・右揃え。タップで提供元切り替え）
+                    if (lyrics.attributionVisible) {
+                        Spacer(modifier = Modifier.height(1.dp))
+                        Box(contentAlignment = Alignment.CenterEnd) {
+                            LyricsAttributionText(
+                                text = lyrics.attributionLabel,
+                                color = colors.onSurfaceFaint,
+                                fontSize = 10.sp,
+                                onClick = onAttributionClick
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        PlayerLyricPreviewSlot(
+            lyrics = lyrics,
+            lyricWindow = lyricWindow,
+            currentLine = lyricWindow.current,
+            lyricPosition = lyricPosition,
+            timingOffsetMs = timingOffsetMs,
+            media = media,
+            showInterludeDots = showInterludeDots,
+            colors = colors,
+            baseAlpha = baseAlpha,
+            onOpenLyrics = onOpenLyrics,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        PlayerTransport(
+            media = media,
+            currentMs = lyricsPositionMs,
+            colors = colors,
+            baseAlpha = baseAlpha,
+            adjustActive = adjustActive,
+            hapticsEnabled = hapticsEnabled,
+            hapticStrength = hapticStrength,
+            onSeekTo = onSeekTo,
+            onPreviousTrack = onGoPrevious,
+            onTogglePlayPause = onTogglePlayPause,
+            onNextTrack = onGoNext,
+            onToggleAdjust = onToggleAdjust,
+            // v1.9.7: 通常画面の3ボタンとつながる（移動中は実物を隠す）
+            jacketFlight = jacketFlight,
+            // v1.9.2: 歌詞タブの左ペインの操作バーへ、同じキーで位置を移す
+            // v2.1.23: 横画面ではジャケット・曲名と同じ boundsTransform で移動させる。
+            modifier = Modifier.playerSharedBounds(
+                key = PlayerSharedKeys.TRANSPORT,
+                shared = shared,
+                boundsTransform = sharedBoundsTransform
+            )
+        )
+    }
+}

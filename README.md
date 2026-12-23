@@ -1,0 +1,155 @@
+# ChargeClock
+
+> **ドラフト注意**：このリポジトリは ChargeClock の **公開準備用（Private）** です。
+> 一般公開・Public への切り替え・一般向け APK 配布はまだ行っていません。
+> ライセンスも未確定です（`LICENSE` と `docs/LICENSES_AUDIT.md` を参照）。
+
+**ChargeClock** は、Android 端末を充電しているあいだ、時計・バッテリー情報・再生中の音楽・リアルタイム同期歌詞・通知・RSS ニュースなどを表示する **充電専用スクリーンセーバーアプリ**です。
+Android 標準の `DreamService` を使い、充電中に起動します。AMOLED ディスプレイを意識した黒基調の画面を基本とし、Material 3 Expressive（M3E）のコンポーネントで操作画面をまとめています。
+
+## 主な機能
+
+- **時計・バッテリー・充電情報**：24/12 時間表記、日付・曜日、バッテリー残量、充電完了（80%・100%）／放電（20%・0%）の残り時間推定（推定値）、温度・電力・電圧・充電速度（取得できる項目のみ）
+- **ウィジェット・レイアウト**：時計・バッテリー・音楽・歌詞・ニュース・通知・充電情報をウィジェットとして配置。プリセット（Standard / Music / Dashboard / Minimal / Custom）、自由配置、ドラッグ編集、最大 30 件のカスタムレイアウト保存、時間帯別の自動切り替え
+- **音楽プレーヤーモード**：再生中の曲名・アーティスト・アルバムアート、再生／一時停止・曲送り・シーク、ジャケットをタップしてプレーヤー表示へ。曲⇄歌詞タブ、通知 1 件スロット
+- **リアルタイム同期歌詞**：行同期・単語同期・文字単位のカラオケ表示、背景ボーカル（TTML の `x-bg`）、間奏の「・・・」、タイミング調整、文字サイズ調整、自分の `.lrc` / `.ttml` ファイルの取り込み
+- **歌詞提供元**：LRC.RED / AMLL / Better Lyrics / Unison / QQ Music / NetEase Cloud Music / LRCLIB / KuGou / lrcmux と「自分のファイル」。設定で有効・無効と優先順を変更可能。`Lyrics by 〜` のクレジットから曲単位で提供元を切り替え可能
+- **オーディオビジュアライザー**：Android 標準 `Visualizer` による 30fps 対数バンド FFT（曲タブと通常画面）
+- **メッセージ通知**：選択したアプリの通知をカード表示。アプリ・会話単位のまとめ、スワイプ削除／保留
+- **デザイン**：Material You ダイナミックカラー、モノクロ表示、壁紙／アルバムアート由来の配色、アンビエント、動きの強さ調整
+- **明るさ・焼き付き防止**：画面輝度、ピクセルシフト、夜間減光、省電力表示、充電ケーブル抜去での終了
+- **RSS ニュース**：RSS 2.0 / RSS 1.0 / Atom の汎用ビューア（カード／テロップ）。フィードは利用者が登録
+- **再生統計**：再生時間・回数、月別／年別、Top 曲・アーティスト、直近 7 日グラフ、共有カード
+- **診断**：メディアセッションの状態、歌詞取得の途中経過（提供元ごとの結果）
+
+## 対応環境
+
+| 項目 | 内容 |
+| --- | --- |
+| 対応 Android | Android 8.0（API 26）以降 |
+| Compile / Target SDK | API 37 |
+| 言語・UI | Kotlin / Jetpack Compose / Material 3 Expressive |
+| スクリーンセーバー | Android `DreamService` |
+| ビルド環境 | JDK 17 / Gradle 9.3.1 / Android Gradle Plugin 9.1.1 / Kotlin Compose Compiler Plugin 2.2.10 |
+
+## 導入手順（開発者向け・ドラフト）
+
+現在、一般向けの配布ページやストア掲載はありません。ソースからビルドして自分の端末に入れる手順だけを記載します。
+
+1. このリポジトリを取得し、下の「ビルド方法」で Debug APK を作成します。
+2. APK を端末にインストールし、ChargeClock を起動します。
+3. 使う機能に応じて権限を許可します。
+
+   | 権限・アクセス | 用途 |
+   | --- | --- |
+   | 通知へのアクセス（NotificationListenerService） | 再生中のメディア情報、選択したアプリの通知、再生統計 |
+   | 音声取得権限（RECORD_AUDIO） | オーディオビジュアライザー（再生音の出力ミックスを FFT 解析するため。録音・保存・送信はしません） |
+   | インターネット（INTERNET） | オンライン歌詞の取得、RSS ニュース、OGP 画像の取得 |
+   | 振動（VIBRATE） | 設定操作時のハプティック |
+
+4. Android の設定 → スクリーンセーバーで ChargeClock を選び、起動条件を「充電中」に設定します。
+5. アプリ内のプレビュー（疑似スクリーンセーバー）でも確認できます。DreamService としての画面とプレビューで設定は分けて管理できます。
+
+> 通知本文は画面を見られる位置にいる人にも見えます。共有スペースでは対象アプリを絞るか、本文表示をオフにしてください。
+
+## 歌詞提供元とクレジット
+
+| 提供元 | 形式・特徴 | クレジット表示 |
+| --- | --- | --- |
+| LRC.RED | TTML（単語同期・背景ボーカル） | 必須（`Lyrics by lrc.red`） |
+| AMLL（AMLL TTML DB） | TTML（単語・文字同期） | 表示（推奨情報あり） |
+| Better Lyrics | TTML（単語同期） | 表示 |
+| Unison | TTML / LRC（コミュニティ提供） | 必須（`Lyrics from Unison`＋投稿者クレジット。期限 2027-02-07） |
+| QQ Music | QRC（単語同期・Better Lyrics 経由） | 表示 |
+| NetEase Cloud Music | YRC / LRC | 表示 |
+| LRCLIB | LRC / Lyricsfile YAML | 表示 |
+| KuGou | LRC（Better Lyrics 経由） | 表示 |
+| lrcmux | JSON（Deezer / KuGou / YouTube Music 集約） | 表示 |
+
+提供元ごとの利用条件・クレジット義務・期限・未確認の権利関係は **`docs/LYRICS_AUDIT.md`** にまとめています。
+公開前に必ず確認してください（特に Unison の帰属表示と 2027-02-07 の期限、LRC.RED のリンク義務、NetEase / QQ Music / KuGou の権利確認）。
+
+## ビルド方法
+
+### 必要な環境
+
+- JDK 17
+- Gradle 9.3.1
+- Android SDK Platform 37.0 / Build Tools 36.0.0
+
+### Debug APK のビルド
+
+```bash
+gradle assembleDebug
+```
+
+生成先：`app/build/outputs/apk/debug/app-debug.apk`
+
+### 署名について
+
+署名鍵・パスワードはリポジトリに含めていません。ビルドする環境で次のどちらかを用意します。
+
+- 環境変数 `KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`
+- リポジトリ直下の `keystore.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`。`.gitignore` 済み）
+
+鍵が無い場合は Debug は端末／環境のデバッグ鍵（無ければ署名なし）、Release は署名なしでビルドされます。
+**既存の配布版と同じ署名鍵でないと上書き更新できない**ため、公開・配布用の鍵はリポジトリ外で安全に管理してください。
+
+### 歌詞連絡先メールアドレス（lrc.red 用）
+
+LRC.RED の API 利用条件は User-Agent にアプリ名・リンク・連絡先メールアドレスを含めることです。
+個人のメールアドレスをソースに書かないため、ビルド時に指定します。
+
+```bash
+LYRICS_CONTACT_EMAIL=your-contact@example.com gradle assembleDebug
+# または
+gradle assembleDebug -PlyricsContactEmail=your-contact@example.com
+```
+
+未指定の場合、User-Agent にはプロジェクト URL だけが入ります（その状態では LRC.RED の利用条件を満たしません）。
+
+### ユニットテスト
+
+```bash
+gradle testDebugUnitTest
+```
+
+> 既知の未整備テスト：開発本家から引き継いだテストのうち、旧バージョンの提供元順・挙動を前提にした一部（`LyricsProviderSettingsTest` の提供元順・`LyricsDiagnosticsTest` の一部）と、UI の一部の描画テストは現在の実装に追従しておらず失敗します。アプリ本体の挙動とは別に、公開前にテストの更新が必要です。
+
+## GitHub Actions（CI）
+
+`.github/workflows/android-ci.yml` は **開発用の Debug APK をビルドして Artifact に保存するだけ** のワークフローです。
+
+- 一般公開用の Release 作成、タグ付け、公開ダウンロードページへのアップロードは行いません。
+- 署名鍵・Secrets は使いません。
+- Artifact はリポジトリのコラボレーターのみ取得できます（保持 7 日）。
+
+## プライバシー
+
+取得する情報・端末内処理・外部通信の整理は **`PRIVACY_POLICY.md`**（ドラフト）を参照してください。
+要点：アカウント不要、広告・解析 SDK なし、開発者のサーバーへのデータ送信なし。歌詞取得・RSS 取得のため、選択した提供元・登録したフィードへ曲名やアーティスト名などの必要な情報だけを端末から直接送信します。
+
+## ドキュメント
+
+- [`docs/LYRICS_AUDIT.md`](docs/LYRICS_AUDIT.md) — 歌詞提供元 9 つの全経路監査（利用条件・クレジット・キャッシュ・未確認事項・代替案）
+- [`docs/LYRICS_METADATA_DESIGN.md`](docs/LYRICS_METADATA_DESIGN.md) — 提供元情報（provider / songId / providerUrl / submitter / submitterUrl / fetchedAt / licenseStatus）を失わないデータ設計案
+- [`docs/LICENSES_AUDIT.md`](docs/LICENSES_AUDIT.md) — 依存ライブラリと AMLL・各プロジェクトのライセンス監査、候補ライセンスの比較
+- [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) — プライバシーポリシー（ドラフト）
+- [`CHANGELOG.md`](CHANGELOG.md) — 変更履歴（ドラフト）
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — コントリビューションの案内（ドラフト）
+
+## このリポジトリについて（分離方針）
+
+- このリポジトリは、開発本家（Private の `umeonigiri10/charge-screensaver`）のコードを元に、公開候補として整理した **クリーンな初回コミット** から始まっています。
+- 開発本家の Git 履歴はコピーしていません（過去の履歴に署名鍵などが含まれていたため）。
+- 開発本家とこのリポジトリの同期は当面 **手動・レビュー制** です。自動同期は実装していません。
+- まだ **Private** です。Public への切り替え・公開告知・一般向け APK 配布は行っていません。
+
+## 不具合・改善案
+
+GitHub の Issues にある不具合報告テンプレートからお願いします。
+**歌詞本文・歌詞ファイル・署名鍵・パスワード・トークン・個人情報は書かないでください。**
+
+## ライセンス
+
+未確定です。`LICENSE`（プレースホルダー）と `docs/LICENSES_AUDIT.md`（候補比較）を参照してください。

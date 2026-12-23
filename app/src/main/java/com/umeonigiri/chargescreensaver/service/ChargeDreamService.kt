@@ -1,0 +1,371 @@
+package com.umeonigiri.chargescreensaver.service
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.os.Build
+import android.service.dreams.DreamService
+import android.view.WindowManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.umeonigiri.chargescreensaver.MainActivity
+import com.umeonigiri.chargescreensaver.data.AppSettings
+import com.umeonigiri.chargescreensaver.data.BatteryMonitor
+import com.umeonigiri.chargescreensaver.data.LayoutDefinition
+import com.umeonigiri.chargescreensaver.data.LayoutRepository
+import com.umeonigiri.chargescreensaver.data.LayoutResolver
+import com.umeonigiri.chargescreensaver.data.SettingsProfile
+import com.umeonigiri.chargescreensaver.data.SettingsRepository
+import com.umeonigiri.chargescreensaver.data.TrackTimingStore
+import com.umeonigiri.chargescreensaver.data.withLibraryFetchDecision
+import com.umeonigiri.chargescreensaver.data.withLayoutVisibility
+import com.umeonigiri.chargescreensaver.notifications.MessageNotificationCenter
+import com.umeonigiri.chargescreensaver.notifications.NotificationProfileRules
+import com.umeonigiri.chargescreensaver.news.NewsLinkOpener
+import com.umeonigiri.chargescreensaver.news.NewsRepository
+import com.umeonigiri.chargescreensaver.ui.ChargeClockTheme
+import com.umeonigiri.chargescreensaver.ui.ScreensaverScreen
+import kotlinx.coroutines.delay
+import java.util.Calendar
+
+class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateRegistryController.savedStateRegistry
+
+    private lateinit var settingsRepository: SettingsRepository
+
+    /** v2.1.0: 共通レイアウトライブラリと本番用の時間帯プラン。 */
+    private lateinit var layoutRepository: LayoutRepository
+
+    /** v1.6.11: 曲ごとの歌詞タイミング調整。 */
+    private lateinit var trackTimingStore: TrackTimingStore
+    private lateinit var batteryMonitor: BatteryMonitor
+
+    /**
+     * v1.9.24: 画面輝度の適用（手動・照度センサー連動の自動）。
+     * 夢の表示中だけ動かし、終わったらセンサーを外す。
+     */
+    private lateinit var brightnessController: WindowBrightnessController
+
+    /** v2.0.0: RSS ニュースの取得・キャッシュ。 */
+    private lateinit var newsRepository: NewsRepository
+
+    private val powerDisconnectedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_POWER_DISCONNECTED &&
+                effectiveRealSettings().exitOnUnplug
+            ) {
+                finish()
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        savedStateRegistryController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+
+        settingsRepository = SettingsRepository(this)
+        layoutRepository = LayoutRepository(this)
+        trackTimingStore = TrackTimingStore(this)
+        batteryMonitor = BatteryMonitor(this)
+        MediaSessionHolder.init(this)
+        brightnessController = WindowBrightnessController(this) { window }
+        newsRepository = NewsRepository(this)
+        // 明るい画面として扱う閾値（従来どおり 0.45）。
+        brightnessController.onApplied = { level -> isScreenBright = level >= 0.45f }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        isInteractive = true
+        isFullscreen = true
+        val initialSettings = effectiveRealSettings()
+        applyWindowBrightness(initialSettings)
+        applyWindowOrientation(initialSettings.allowLandscape)
+
+        val composeView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@ChargeDreamService)
+            setViewTreeSavedStateRegistryOwner(this@ChargeDreamService)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                // v1.4.8: 本当のスクリーンセーバーは本番プロファイルの設定だけを使う
+                val settings by settingsRepository.realSettings.collectAsState()
+                // v2.1.0: 共通レイアウトライブラリ・本番用／疑似用の時間帯プラン
+                val layoutLibrary by layoutRepository.library.collectAsState()
+                val realLayoutPlan by layoutRepository.realPlan.collectAsState()
+                val pseudoLayoutPlan by layoutRepository.pseudoPlan.collectAsState()
+                // v2.1.2: いまの時刻でアクティブなレイアウトを解決し、画面の向き・デザイン・
+                //   明るさ・自動化もそのレイアウトの設定を適用する（時間帯の切替にも追従）。
+                var minuteOfDay by remember { mutableIntStateOf(currentMinuteOfDayForDream()) }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        val now = System.currentTimeMillis()
+                        minuteOfDay = currentMinuteOfDayForDream()
+                        delay((60_000L - now % 60_000L).coerceAtLeast(200L))
+                    }
+                }
+                val activeDefinition = remember(layoutLibrary, realLayoutPlan, minuteOfDay) {
+                    LayoutResolver.resolveWithRule(layoutLibrary, realLayoutPlan, minuteOfDay).definition
+                }
+                val activeSettings = remember(settings, activeDefinition) {
+                    settings.withLayoutVisibility(activeDefinition)
+                }
+                // v2.1.3: RSS の取得（フィード・更新間隔・件数）も、いまアクティブなレイアウトの
+                //   個別設定（詳細設定＋表示 ON/OFF）を使う。
+                val newsFetchSettings = activeSettings.news
+                // v1.6.11: 曲ごとの歌詞タイミング調整（本番プロファイル）
+                val trackTimingOffsets by trackTimingStore.realOffsets.collectAsState()
+                val battery by batteryMonitor.state.collectAsState()
+                // v2.0.0: RSS ニュースの状態（取得は NewsRepository 側）
+                val news by newsRepository.state.collectAsState()
+                val media by MediaSessionHolder.state.collectAsState()
+                val notifications by MessageNotificationCenter.cards.collectAsState()
+                val heldNotifications by MessageNotificationCenter.heldCards.collectAsState()
+                // v2.1.3: 通知の絞り込み（対象アプリ・本文表示・ON/OFF）もアクティブなレイアウトの設定を使う。
+                val notificationPreferences = remember(activeSettings) {
+                    activeSettings.toNotificationPreferences()
+                }
+                val visibleNotifications = remember(notifications, notificationPreferences) {
+                    NotificationProfileRules.visibleCards(notifications, notificationPreferences)
+                }
+                val visibleHeldNotifications = remember(heldNotifications, notificationPreferences) {
+                    NotificationProfileRules.visibleCards(heldNotifications, notificationPreferences)
+                }
+
+                // v1.9.0 / v2.1.2: 「横向きを許可する」が変わったら、夢の窓の向きも追従させる
+                LaunchedEffect(activeSettings.allowLandscape) {
+                    applyWindowOrientation(activeSettings.allowLandscape)
+                }
+
+                // v1.9.24 / v2.1.2: 明るさの設定が変わったら、その場で反映する
+                //   （手動⇄自動、自動の最低・最高輝度、夜間減光）。
+                LaunchedEffect(
+                    activeSettings.brightness,
+                    activeSettings.brightnessAuto,
+                    activeSettings.autoBrightnessMin,
+                    activeSettings.autoBrightnessMax,
+                    activeSettings.nightDimmingEnabled
+                ) {
+                    applyWindowBrightness(activeSettings)
+                }
+
+                // 夢の画面が破棄されるとき（終了・再生成）は、必ずセンサーを外す。
+                DisposableEffect(Unit) {
+                    onDispose { brightnessController.stopAuto() }
+                }
+
+                // v2.0.0: スクリーンセーバーを表示している間だけ、RSS ニュースを更新間隔に合わせて自動更新する。
+                LaunchedEffect(newsFetchSettings) {
+                    newsRepository.autoRefreshLoop(newsFetchSettings)
+                }
+
+                // v1.8.0 / v2.1.2: Material You の色をジャケットから作る設定のときは、いま再生中のジャケットを渡す
+                //   （素材はアクティブなレイアウトの画面・デザイン設定）
+                ChargeClockTheme(
+                    useMaterialYou = activeSettings.useMaterialYou,
+                    materialYouSource = activeSettings.materialYouSource,
+                    albumArt = media.albumArt
+                ) {
+                    ScreensaverScreen(
+                        initialSettings = settings,
+                        battery = battery,
+                        media = media,
+                        notifications = visibleNotifications,
+                        isPreview = false,
+                        trackTimingOffsets = trackTimingOffsets,
+                        layoutLibrary = layoutLibrary,
+                        layoutPlan = realLayoutPlan,
+                        onPreviousTrack = { MediaSessionHolder.skipToPrevious() },
+                        onTogglePlayPause = { MediaSessionHolder.togglePlayPause() },
+                        onNextTrack = { MediaSessionHolder.skipToNext() },
+                        onSeekTo = { MediaSessionHolder.seekTo(it) },
+                        // v1.7.0: プレーヤー上から、その曲の歌詞タイミングを合わせる
+                        //   v1.9.1: 本番・疑似の両方へ保存する
+                        onSetTrackTimingOffset = { offset ->
+                            trackTimingStore.setOffset(
+                                media.title,
+                                media.artist,
+                                offset
+                            )
+                        },
+                        onClearTrackTimingOffset = {
+                            trackTimingStore.clearOffset(
+                                media.title,
+                                media.artist
+                            )
+                        },
+                        onOpenSettings = {
+                            val intent = Intent(this@ChargeDreamService, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(intent)
+                            finish()
+                        },
+                        onDismissNotification = { id -> MessageNotificationCenter.dismiss(id) },
+                        heldNotifications = visibleHeldNotifications,
+                        onOpenNotification = { card ->
+                            // ダブルタップ：通知の contentIntent を開き、そのカードは既読扱いで閉じる
+                            NotificationLauncher.open(this@ChargeDreamService, card)
+                            MessageNotificationCenter.dismiss(card.id)
+                        },
+                        onHoldNotification = { id ->
+                            MessageNotificationCenter.hold(id, System.currentTimeMillis())
+                        },
+                        onUserInteraction = {
+                            MessageNotificationCenter.onUserInteraction(System.currentTimeMillis())
+                        },
+                        onNotificationTick = {
+                            MessageNotificationCenter.restoreDue(System.currentTimeMillis())
+                        },
+                        onNotificationConsolidate = {
+                            MessageNotificationCenter.consolidateSameApp(System.currentTimeMillis())
+                        },
+                        // v2.0.0: RSS ニュース（取得は NewsRepository、描画は ScreensaverScreen）
+                        news = news,
+                        onRefreshNews = { newsRepository.refreshNow(newsFetchSettings) },
+                        onOpenNewsArticle = { article ->
+                            NewsLinkOpener.open(this@ChargeDreamService, article.link)
+                        },
+                        onClose = { finish() }
+                    )
+                }
+            }
+        }
+
+        setContentView(composeView)
+    }
+
+    override fun onDreamingStarted() {
+        super.onDreamingStarted()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+        batteryMonitor.start()
+        MediaSessionHolder.refresh(this)
+        // 画面が開く前に届いていた古いカードは出さない
+        MessageNotificationCenter.clearStale(System.currentTimeMillis())
+        // v1.4.0: 前に保留したまま画面を閉じていたカードは、開き直したときに戻す
+        MessageNotificationCenter.releaseHeld()
+
+        val filter = IntentFilter(Intent.ACTION_POWER_DISCONNECTED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(powerDisconnectedReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(powerDisconnectedReceiver, filter)
+        }
+        applyWindowBrightness(effectiveRealSettings())
+        applyWindowOrientation(effectiveRealSettings().allowLandscape)
+        // v1.3.2: 輝度の書き込みでウィンドウ属性を作り直すため、タッチを受け付ける設定を
+        // ここでも明示的に入れ直す（スクリーンセーバー上でシークバー・ボタンが効かない対策）。
+        isInteractive = true
+    }
+
+    override fun onDreamingStopped() {
+        super.onDreamingStopped()
+        try {
+            unregisterReceiver(powerDisconnectedReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
+        batteryMonitor.stop()
+        // v1.9.24: 画面が見えなくなったら照度センサーの購読をやめる（バッテリー消費を抑える）。
+        brightnessController.stopAuto()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+    }
+
+    override fun onDestroy() {
+        if (::newsRepository.isInitialized) newsRepository.close()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        super.onDestroy()
+    }
+
+    /**
+     * 画面輝度を適用する（v1.9.24: 手動／照度センサー連動の自動をここで振り分ける）。
+     *
+     * OS 全体の明るさは変えず、夢のウィンドウの `screenBrightness` だけを書く。
+     */
+    private fun applyWindowBrightness(settings: AppSettings) {
+        // 画面を消さない設定は、輝度に関係なく毎回入れ直す（v1.3.2 と同じ扱い）。
+        window?.attributes = window?.attributes?.apply {
+            flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        }
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val isNight = settings.nightDimmingEnabled && (hour >= 22 || hour < 6)
+        val nightFactor = if (isNight) 0.35f else 1f
+        val autoStarted = settings.brightnessAuto &&
+            brightnessController.startAuto(
+                minLevel = settings.autoBrightnessMin,
+                maxLevel = settings.autoBrightnessMax,
+                nightFactor = nightFactor
+            )
+        if (autoStarted) return
+        // 自動が使えない（センサーなし・開始失敗）ときは、手動の明るさへ安全に戻す。
+        val effective = if (isNight) {
+            (settings.brightness * 0.35f).coerceAtLeast(0.03f)
+        } else {
+            settings.brightness
+        }
+        brightnessController.applyManual(effective)
+    }
+
+    /**
+     * v2.1.2: いまの時刻で本番用のアクティブなレイアウトを解決し、画面・デザイン・明るさ・
+     * 自動化の設定を重ねた AppSettings を返す（保存はしない）。
+     */
+    private fun effectiveRealSettings(minuteOfDay: Int = currentMinuteOfDayForDream()): AppSettings =
+        settingsRepository.realSettings.value.withLayoutVisibility(resolvedRealDefinition(minuteOfDay))
+
+    private fun resolvedRealDefinition(minuteOfDay: Int = currentMinuteOfDayForDream()): LayoutDefinition =
+        layoutRepository.resolve(SettingsProfile.REAL_SCREENSAVER, minuteOfDay).definition
+
+    /**
+     * v1.9.0: 設定「横向きを許可する」を夢の窓へ伝える（できる範囲で）。
+     *
+     * DreamService は Activity ではないので `requestedOrientation` が使えない。
+     * ウィンドウ属性の `screenOrientation` を入れておき、端末が対応していれば回転する。
+     * 対応していない端末（夢の窓が回転に従わない場合）でも、画面側の
+     * [com.umeonigiri.chargescreensaver.ui.OrientationLayout] が
+     * 「OFF なら縦長の枠に収める／ON なら2列」を自分で切り替えるので、見た目は崩れない。
+     */
+    private fun applyWindowOrientation(allowLandscape: Boolean) {
+        val allow = allowLandscape
+        val wanted = if (allow) {
+            ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        val current = window?.attributes ?: return
+        if (current.screenOrientation == wanted) return
+        current.screenOrientation = wanted
+        window?.attributes = current
+    }
+}
+
+/** v2.1.2: 本番 DreamService で時間帯ごとのレイアウトを解決するための「0:00 からの分」。 */
+private fun currentMinuteOfDayForDream(): Int {
+    val cal = Calendar.getInstance()
+    return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+}
