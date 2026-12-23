@@ -87,9 +87,15 @@ class LyricsDiagnosticsTest {
         assertTrue(detail, detail.contains("採用: JPP301900716"))
         assertTrue(detail, detail.contains("TTML HTTP 200 (2行, 単語5)"))
 
-        // 採用した後ろの提供元は「試していない理由」を出す。
-        assertEquals("スキップ（前の提供元で採用）", row(entry, LyricsProvider.AMLL))
-        assertEquals("スキップ（前の提供元で採用）", row(entry, LyricsProvider.LRCLIB))
+        // v2.1.6: 1つの提供元が見つけても、他の提供元の歌詞と一致を確かめるまで全提供元を試す
+        // （このテストでは他が 404 なので、全提供元の結果が行に出る）。
+        assertEquals("検索 HTTP 404", row(entry, LyricsProvider.AMLL))
+        assertEquals("取得 HTTP 404", row(entry, LyricsProvider.BETTER_LYRICS))
+        assertEquals("検索 HTTP 404", row(entry, LyricsProvider.UNISON))
+        assertTrue(row(entry, LyricsProvider.LRCLIB).contains("取得 HTTP 404"))
+        assertEquals("取得 HTTP 404", row(entry, LyricsProvider.LRCMUX))
+        // 孤立した歌詞でも、曲名・アーティストが一致していれば単独採用のメモが付く。
+        assertTrue(detail, detail.contains("単独"))
     }
 
     @Test

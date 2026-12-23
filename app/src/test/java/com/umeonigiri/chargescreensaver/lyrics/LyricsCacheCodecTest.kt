@@ -9,6 +9,8 @@ import org.junit.Test
 
 class LyricsCacheCodecTest {
 
+    private val fetchedAt = 1_700_000_000_000L
+
     private val song = LyricsSong(
         synced = listOf(
             LyricLine(10_000L, "最初の行"),
@@ -18,7 +20,9 @@ class LyricsCacheCodecTest {
         instrumental = false,
         trackName = "曲名",
         artistName = "アーティスト",
-        durationSec = 200
+        durationSec = 200,
+        // v2.2.9: 取得日時はメタデータに保存されるので、往復比較では固定値を入れる。
+        metadata = LyricsMetadata.forProvider(LyricsProvider.LRCLIB, fetchedAtMs = fetchedAt)
     )
 
     @Test
@@ -77,7 +81,8 @@ class LyricsCacheCodecTest {
                     )
                 )
             ),
-            provider = LyricsProvider.LRC_RED
+            provider = LyricsProvider.LRC_RED,
+            metadata = LyricsMetadata.forProvider(LyricsProvider.LRC_RED, fetchedAtMs = fetchedAt)
         )
         val entry = LyricsCacheEntry(1_700_000_000_000L, LyricsLookup.Found(wordSong))
         val decoded = LyricsCacheCodec.decode(LyricsCacheCodec.encode(entry))
@@ -245,11 +250,99 @@ class LyricsCacheCodecTest {
     @Test
     fun `writes background vocals without changing lines that have none`() {
         // 背景ボーカルの無い曲の保存は、v3 と変わらない形（無駄に大きくなさない）。
-        // v2.1.6 で保存形式は v5。
+        // v2.1.6 で v5、v2.2.9 で v6（meta）、v2.3.0 で v7（ETag）。
         val encoded = LyricsCacheCodec.encode(
             LyricsCacheEntry(1_700_000_000_000L, LyricsLookup.Found(song))
         )
         assertFalse(encoded.contains("\"b\""))
-        assertTrue(encoded.contains("\"v\":5"))
+        assertTrue(encoded.contains("\"v\":7"))
+        // ETag の無い曲には etag を書かない。
+        assertFalse(encoded.contains("\"etag\""))
+    }
+
+    // ------------------------------------------------ v2.3.0 ETag（キャッシュ v7）
+
+    @Test
+    fun `round trips the Unison etag including a weak etag`() {
+        val unisonSong = song.copy(
+            provider = LyricsProvider.UNISON,
+            metadata = LyricsMetadata.forProvider(LyricsProvider.UNISON, fetchedAtMs = fetchedAt).copy(
+                songId = "VIDEO_ID_SAMPLE",
+                providerUrl = "https://unison.betterlyrics.org/song/VIDEO_ID_SAMPLE",
+                submitter = "サンプル投稿者",
+                submitterUrl = "https://unison.betterlyrics.org/curator/KEY_SAMPLE",
+                etag = "W/\"abc123\""
+            )
+        )
+        val entry = LyricsCacheEntry(fetchedAt, LyricsLookup.Found(unisonSong))
+        val encoded = LyricsCacheCodec.encode(entry)
+        assertTrue(encoded.contains("\"etag\":\"W/\\\"abc123\\\"\""))
+        val decoded = LyricsCacheCodec.decode(encoded)
+        assertEquals(entry, decoded)
+        val meta = (decoded!!.lookup as LyricsLookup.Found).song.metadata
+        assertEquals("W/\"abc123\"", meta.etag)
+    }
+
+    @Test
+    fun `reads a v6 cache without etag`() {
+        // v2.2.9 の v6 キャッシュ（meta あり・etag なし）はそのまま読める。
+        val v6 = """
+            {"v":6,"at":1700000000000,"status":"found","song":{"instrumental":false,
+             "synced":[{"t":10000,"x":"一行目"}],"plain":"","track":"曲名","artist":"アーティスト",
+             "duration":200,"provider":"UNISON","meta":{"songId":"VIDEO_ID_SAMPLE",
+             "providerUrl":"https://unison.betterlyrics.org/song/VIDEO_ID_SAMPLE","submitter":"投稿者",
+             "submitterUrl":"https://unison.betterlyrics.org/curator/KEY_SAMPLE","fetchedAt":1700000000000,
+             "licenseStatus":"ATTRIBUTION_REQUIRED"}}}
+        """.trimIndent()
+        val decoded = LyricsCacheCodec.decode(v6)
+        assertEquals(fetchedAt, decoded?.fetchedAtMs)
+        val meta = (decoded!!.lookup as LyricsLookup.Found).song.metadata
+        assertEquals("投稿者", meta.submitter)
+        assertNull(meta.etag)
+        assertTrue(LyricsCacheCodec.isFresh(decoded, fetchedAt + 1_000L))
+    }
+
+    @Test
+    fun `rejects cached lrcmux results from excluded sources`() {
+        // v2.3.0: KuGou 等（削除済み3社相当）の由来で保存されていた lrcmux の旧キャッシュは読み捨てる。
+        fun lrcMuxCache(sourceName: String, sourceUrl: String): String {
+            val cached = LyricsSong(
+                synced = listOf(LyricLine(10_000L, "一行目")),
+                plain = null,
+                instrumental = false,
+                trackName = "曲名",
+                artistName = "アーティスト",
+                provider = LyricsProvider.LRCMUX,
+                metadata = LyricsMetadata.forProvider(LyricsProvider.LRCMUX, fetchedAtMs = fetchedAt).copy(
+                    sourceName = sourceName,
+                    providerUrl = sourceUrl
+                )
+            )
+            return LyricsCacheCodec.encode(LyricsCacheEntry(fetchedAt, LyricsLookup.Found(cached)))
+        }
+
+        assertNull(LyricsCacheCodec.decode(lrcMuxCache("KuGou", "https://kugou.com")))
+        assertNull(LyricsCacheCodec.decode(lrcMuxCache("QQ Music", "https://y.qq.com")))
+        assertNull(LyricsCacheCodec.decode(lrcMuxCache("NetEase", "https://music.163.com")))
+        // Deezer は残す。
+        val deezer = LyricsCacheCodec.decode(lrcMuxCache("Deezer", "https://www.deezer.com"))
+        assertEquals("Deezer", (deezer!!.lookup as LyricsLookup.Found).song.metadata.sourceName)
+
+        // メモリ上のキャッシュも、除外対象の lrcmux はヒットに使わない。
+        val excludedSong = LyricsSong(
+            synced = listOf(LyricLine(10_000L, "一行目")),
+            plain = null,
+            instrumental = false,
+            provider = LyricsProvider.LRCMUX,
+            metadata = LyricsMetadata.forProvider(LyricsProvider.LRCMUX, fetchedAtMs = fetchedAt).copy(
+                sourceName = "KuGou"
+            )
+        )
+        assertFalse(
+            LyricsCacheCodec.isFresh(
+                LyricsCacheEntry(fetchedAt, LyricsLookup.Found(excludedSong)),
+                fetchedAt + 1_000L
+            )
+        )
     }
 }

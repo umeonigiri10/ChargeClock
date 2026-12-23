@@ -55,7 +55,7 @@ enum class LyricsProvider(
         displayName = "lrcmux",
         attributionLabel = "Lyrics by lrcmux",
         siteUrl = "https://lrcmux.dev",
-        description = "Deezer・KuGou・YouTube Music をまとめて検索。単語同期と行同期（v2.2.5）"
+        description = "Deezer・YouTube Music をまとめて検索。単語同期と行同期（KuGou 由来は v2.3.0 で除外）"
     ),
     LOCAL(
         displayName = "自分のファイル",

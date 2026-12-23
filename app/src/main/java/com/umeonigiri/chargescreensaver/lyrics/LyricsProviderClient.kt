@@ -38,10 +38,17 @@ class LyricsProviderClient(
      *
      * v2.2.9: パーサーなどの想定外の実行時例外でもアプリを落とさず、その提供元を
      * Unavailable として次の提供元へ回す（キャンセルはそのまま伝える）。
+     *
+     * v2.3.0: [cached] に期限切れのキャッシュ結果（Unison の歌詞と ETag）を渡すと、
+     * Unison の再検証（`If-None-Match` → `304`）に使う。他提供元では使わない。
      */
-    fun attempt(provider: LyricsProvider, request: LyricsRequest): LyricsProviderAttempt {
+    fun attempt(
+        provider: LyricsProvider,
+        request: LyricsRequest,
+        cached: LyricsSong? = null
+    ): LyricsProviderAttempt {
         return try {
-            attemptProvider(provider, request)
+            attemptProvider(provider, request, cached)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -54,7 +61,11 @@ class LyricsProviderClient(
         }
     }
 
-    private fun attemptProvider(provider: LyricsProvider, request: LyricsRequest): LyricsProviderAttempt {
+    private fun attemptProvider(
+        provider: LyricsProvider,
+        request: LyricsRequest,
+        cached: LyricsSong?
+    ): LyricsProviderAttempt {
         if (request.title.isBlank()) {
             return attemptOf(provider, LyricsLookup.NotFound, "曲名が空のため検索なし")
         }
@@ -65,7 +76,11 @@ class LyricsProviderClient(
             LyricsProvider.LRC_RED -> fetchLrcRed(request, steps)
             LyricsProvider.AMLL -> fetchAmll(request, steps)
             LyricsProvider.BETTER_LYRICS -> fetchBetterLyrics(request, steps)
-            LyricsProvider.UNISON -> fetchUnison(request, steps)
+            LyricsProvider.UNISON -> fetchUnison(
+                request,
+                steps,
+                cached?.takeIf { it.provider == LyricsProvider.UNISON }
+            )
             LyricsProvider.LRCLIB -> fetchLrclib(request, steps)
             LyricsProvider.LRCMUX -> fetchLrcMux(request, steps)
         }
@@ -321,7 +336,8 @@ class LyricsProviderClient(
      * lrcmux（api.lrcmux.dev）から歌詞を取る。
      *
      * 公開 API・キー不要で、Deezer / KuGou（単語同期）・YouTube Music（行同期）をまとめて検索する。
-     * （応答の meta.source が kugou などを示すことがあるが、lrcmux 自体の提供元は残している。）
+     * v2.3.0: 応答の `meta.source` が KuGou（および削除済みの QQ Music / NetEase 相当）を示す場合は
+     * 採用せず [LyricsLookup.NotFound] として次の提供元へ回す（`LrcMuxResponseParser.excludedSourceLabel`）。
      * 応答は `format=json` の `lines[]`。行同期なら `words` が無いので行単位で表示する。
      */
     private fun fetchLrcMux(request: LyricsRequest, steps: MutableList<String>): LyricsLookup {
@@ -344,6 +360,14 @@ class LyricsProviderClient(
                 steps += "取得 HTTP ${response.status}"
                 return LyricsLookup.Unavailable
             }
+        }
+        // v2.3.0: 削除した3社（KuGou / QQ Music / NetEase）に相当する由来は採用せず、次の提供元へ回す。
+        val excludedSource = LrcMuxResponseParser.sourceOf(response.body)?.let { source ->
+            LrcMuxResponseParser.excludedSourceLabel(source.id, source.name, source.url)
+        }
+        if (excludedSource != null) {
+            steps += "取得 HTTP ${response.status}（$excludedSource 由来のため除外）"
+            return LyricsLookup.NotFound
         }
         val song = LrcMuxResponseParser.parse(
             body = response.body,
@@ -371,10 +395,88 @@ class LyricsProviderClient(
      *
      * 検索結果に歌詞本文が入っていることが多く、そのときは追加の通信なしで採用する。
      * 本文が無い候補は `/lyrics/{id}` を取りに行く。AMLL と同じく上位 [MAX_TRIES] 件まで試す。
+     *
+     * v2.3.0: 応答の ETag を保存し、期限切れのキャッシュがあれば `If-None-Match` で再検証する。
+     * 304 のときは保存済みの歌詞とメタデータを維持し、取得日時（TTL）だけ更新して再利用する。
      */
-    private fun fetchUnison(request: LyricsRequest, steps: MutableList<String>): LyricsLookup {
-        val search = get(LyricsApi.unisonSearchUrl(request), LyricsApi.UNISON_HEADERS)
+    private fun fetchUnison(
+        request: LyricsRequest,
+        steps: MutableList<String>,
+        cached: LyricsSong? = null
+    ): LyricsLookup {
+        val cachedEtag = cached?.metadata?.etag?.trim()?.takeIf { it.isNotEmpty() }
+        val cachedVideoId = cached?.let { cachedVideoIdOf(it) }
+
+        // v2.3.0: 保存済みの ETag があれば、まず動画 ID で再検証する（GET /lyrics?v=<videoId>）。
+        //   304 なら保存済みの歌詞本文・メタデータをそのまま使い、取得日時だけ新しくして TTL を更新する。
+        if (cached != null && cachedEtag != null && cachedVideoId != null) {
+            val revalidate = get(LyricsApi.unisonVideoUrl(cachedVideoId), LyricsApi.unisonHeaders(cachedEtag))
+                ?: return unavailable("再検証", steps)
+            when {
+                revalidate.status == HttpURLConnection.HTTP_NOT_MODIFIED -> {
+                    steps += "再検証 HTTP 304"
+                    return LyricsLookup.Found(refreshUnisonCached(cached))
+                }
+
+                revalidate.status == HttpURLConnection.HTTP_OK -> {
+                    val parsed = UnisonResponseParser.parseLyricsDetail(revalidate.body)
+                    val fresh = parsed?.let { detail ->
+                        unisonSongOf(
+                            candidate = LyricsCandidate(
+                                id = cached.metadata.songId ?: cachedVideoId,
+                                title = detail.title ?: request.title,
+                                artist = detail.artist ?: request.artist,
+                                durationSec = request.durationSec
+                            ),
+                            lyrics = detail.lyrics,
+                            format = detail.format,
+                            videoId = detail.videoId ?: cachedVideoId,
+                            submitterName = detail.submitterName,
+                            submitterKeyId = detail.submitterKeyId,
+                            etag = revalidate.etag()
+                        )
+                    }
+                    if (fresh != null) {
+                        // 応答に無かった帰属情報は、保存済みの値を残す（捏造はしない）。
+                        val merged = fresh.copy(
+                            metadata = fresh.metadata.copy(
+                                submitter = fresh.metadata.submitter ?: cached.metadata.submitter,
+                                submitterUrl = fresh.metadata.submitterUrl ?: cached.metadata.submitterUrl
+                            )
+                        )
+                        val words = merged.synced.sumOf { it.words.size }
+                        steps += "再検証 HTTP 200（更新あり・${merged.synced.size}行, 単語$words）"
+                        return LyricsLookup.Found(merged)
+                    }
+                    steps += "再検証 HTTP 200（本文を読めず検索へ）"
+                }
+
+                revalidate.status == HttpURLConnection.HTTP_NOT_FOUND -> {
+                    steps += "再検証 HTTP 404（検索へ）"
+                }
+
+                revalidate.status == 429 -> {
+                    steps += "再検証 HTTP 429（レート制限）"
+                    return LyricsLookup.NotFound
+                }
+
+                else -> {
+                    steps += "再検証 HTTP ${revalidate.status}"
+                    return LyricsLookup.Unavailable
+                }
+            }
+        }
+
+        val search = get(LyricsApi.unisonSearchUrl(request), LyricsApi.unisonHeaders(cachedEtag))
             ?: return unavailable("検索", steps)
+        if (search.status == HttpURLConnection.HTTP_NOT_MODIFIED) {
+            if (cached != null) {
+                steps += "検索 HTTP 304"
+                return LyricsLookup.Found(refreshUnisonCached(cached))
+            }
+            steps += "検索 HTTP 304（保存済みなし）"
+            return LyricsLookup.Unavailable
+        }
         if (search.status == HttpURLConnection.HTTP_NOT_FOUND) {
             steps += "検索 HTTP 404"
             return LyricsLookup.NotFound
@@ -386,6 +488,7 @@ class LyricsProviderClient(
 
         val entries = UnisonResponseParser.parseSearch(search.body)
         steps += "検索 HTTP ${search.status} (候補 ${entries.size}件)"
+        val searchEtag = search.etag()
         val candidates = entries.map { entry ->
             LyricsCandidate(id = entry.id, title = entry.title, artist = entry.artist, durationSec = 0)
         }
@@ -412,13 +515,31 @@ class LyricsProviderClient(
             var videoId = entry?.videoId
             var submitterName = entry?.submitterName
             var submitterKeyId = entry?.submitterKeyId
+            var detailEtag: String? = null
+            var etag = searchEtag
+            val sameAsCached = cached != null && cachedEtag != null && entry != null &&
+                isSameUnisonEntry(cached, candidate, entry)
             if (lyrics == null) {
-                val response = get(LyricsApi.unisonLyricUrl(candidate.id), LyricsApi.UNISON_HEADERS)
+                val detailHeaders = if (sameAsCached) {
+                    LyricsApi.unisonHeaders(cachedEtag)
+                } else {
+                    LyricsApi.UNISON_HEADERS
+                }
+                val response = get(LyricsApi.unisonLyricUrl(candidate.id), detailHeaders)
                 if (response == null) {
                     steps += failure("歌詞")
                     return LyricsLookup.Unavailable
                 }
                 when {
+                    response.status == HttpURLConnection.HTTP_NOT_MODIFIED -> {
+                        if (sameAsCached && cached != null) {
+                            steps += "候補$number: ${candidate.id} → HTTP 304"
+                            return LyricsLookup.Found(refreshUnisonCached(cached))
+                        }
+                        steps += "候補$number: ${candidate.id} → HTTP 304（保存済みなし）"
+                        return LyricsLookup.Unavailable
+                    }
+
                     response.status == HttpURLConnection.HTTP_NOT_FOUND -> {
                         steps += "候補$number: ${candidate.id} → HTTP 404"
                         return@forEachIndexed
@@ -440,6 +561,8 @@ class LyricsProviderClient(
                         videoId = parsed.videoId ?: videoId
                         submitterName = parsed.submitterName ?: submitterName
                         submitterKeyId = parsed.submitterKeyId ?: submitterKeyId
+                        detailEtag = response.etag()
+                        etag = detailEtag ?: searchEtag
                     }
                 }
             }
@@ -450,7 +573,8 @@ class LyricsProviderClient(
                 format = format,
                 videoId = videoId,
                 submitterName = submitterName,
-                submitterKeyId = submitterKeyId
+                submitterKeyId = submitterKeyId,
+                etag = etag
             )
             if (song == null) {
                 steps += "候補$number: ${candidate.id} → 歌詞なし ($format)"
@@ -476,7 +600,8 @@ class LyricsProviderClient(
         format: String,
         videoId: String? = null,
         submitterName: String? = null,
-        submitterKeyId: String? = null
+        submitterKeyId: String? = null,
+        etag: String? = null
     ): LyricsSong? {
         val lower = format.lowercase(Locale.ROOT)
         val trimmed = lyrics.trimStart()
@@ -496,7 +621,9 @@ class LyricsProviderClient(
             submitter = submitterName?.takeIf { it.isNotBlank() },
             submitterUrl = submitterKeyId?.takeIf { it.isNotBlank() }?.let {
                 "https://unison.betterlyrics.org/curator/${encodePathSegment(it)}"
-            }
+            },
+            // v2.3.0: 応答の ETag（前後の空白だけ除いた値。弱い ETag もそのまま）を保存する。
+            etag = etag?.trim()?.takeIf { it.isNotEmpty() }
         )
         if (isTtml || isLrc) {
             if (synced.none { !it.isInterlude }) return null
@@ -526,6 +653,41 @@ class LyricsProviderClient(
     /** URL の経路1つぶんを安全にエンコードする（ID に記号が混ざっても壊れない）。 */
     private fun encodePathSegment(value: String): String =
         java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+    /**
+     * v2.3.0: 保存済みの Unison 歌詞から動画 ID を取り出す。
+     * 曲ページ URL（`/song/<videoId>`）を優先し、無ければ [LyricsMetadata.songId]。
+     */
+    private fun cachedVideoIdOf(cached: LyricsSong): String? {
+        val providerUrl = cached.metadata.providerUrl
+        if (providerUrl != null && providerUrl.contains("/song/")) {
+            val raw = providerUrl.substringAfter("/song/").substringBefore("/").substringBefore("?")
+            if (raw.isNotBlank()) {
+                return runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull() ?: raw
+            }
+        }
+        return cached.metadata.songId?.takeIf { it.isNotBlank() }
+    }
+
+    /** 保存済みの Unison 歌詞が、検索の同じ候補（同じ動画 ID / 曲 ID）か。 */
+    private fun isSameUnisonEntry(
+        cached: LyricsSong,
+        candidate: LyricsCandidate,
+        entry: UnisonResponseParser.UnisonEntry
+    ): Boolean {
+        val cachedVideo = cachedVideoIdOf(cached)
+        val video = entry.videoId
+        if (video != null && cachedVideo != null) return video == cachedVideo
+        val cachedId = cached.metadata.songId
+        return cachedId != null && (cachedId == candidate.id || cachedId == video)
+    }
+
+    /**
+     * v2.3.0: 304 Not Modified のとき、保存済みの歌詞本文・メタデータ（ETag を含む）を維持し、
+     * 取得日時だけ新しくして TTL を更新する。
+     */
+    private fun refreshUnisonCached(cached: LyricsSong): LyricsSong =
+        cached.copy(metadata = cached.metadata.copy(fetchedAtMs = nowMs()))
 
     // ---------------------------------------------------------------- LRCLIB
 

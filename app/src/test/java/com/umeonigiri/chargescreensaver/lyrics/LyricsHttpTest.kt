@@ -132,7 +132,7 @@ class LyricsHttpTest {
         listOf(
             LyricsApi.lrcRedSearchUrl(request),
             LyricsApi.amllSearchUrl(request),
-            LyricsApi.betterlyricsUrl(request),
+            LyricsApi.betterLyricsUrl(request),
             LyricsApi.unisonSearchUrl(request)
         ).forEach { url ->
             assertFalse(url, url.contains("@"))

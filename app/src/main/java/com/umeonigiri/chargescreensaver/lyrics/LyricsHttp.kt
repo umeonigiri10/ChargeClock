@@ -31,12 +31,18 @@ interface LyricsHttp {
 data class LyricsHttpResponse(
     val status: Int,
     val body: String?,
-    /** v2.2.9: 応答ヘッダー（今は `Retry-After` だけを読む。無ければ空）。 */
+    /** v2.2.9: 応答ヘッダー（`Retry-After` と v2.3.0 の `ETag` を読む。無ければ空）。 */
     val headers: Map<String, String> = emptyMap()
 ) {
     /** ヘッダーを大文字小文字を区別せずに引く（v2.2.9）。 */
     fun header(name: String): String? =
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
+    /**
+     * v2.3.0: 応答の `ETag`（前後の空白を除いたもの。`W/"..."` の弱い ETag はそのまま）。
+     * 無ければ null。
+     */
+    fun etag(): String? = header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
 }
 
 /**
@@ -113,7 +119,13 @@ class UrlConnectionLyricsHttp(
             val status = conn.responseCode
             // v2.2.9: レート制限の待機時間を読む（LRCLIB の API terms が Retry-After の遵守を求めている）。
             val retryAfter = runCatching { conn.getHeaderField("Retry-After") }.getOrNull()
-            val headers = if (!retryAfter.isNullOrBlank()) mapOf("Retry-After" to retryAfter) else emptyMap()
+            // v2.3.0: Unison の ETag（前後の空白だけ除去し、弱い ETag `W/"..."` はそのまま保持）。
+            val etag = runCatching { conn.getHeaderField("ETag") }.getOrNull()
+                ?.trim()?.takeIf { it.isNotEmpty() }
+            val headers = buildMap {
+                if (!retryAfter.isNullOrBlank()) put("Retry-After", retryAfter)
+                if (etag != null) put("ETag", etag)
+            }
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
             val body = stream?.let { input ->
                 val bytes = readLimitedBody(input, declaredLength = conn.contentLengthLong)
@@ -212,10 +224,9 @@ object LyricsApi {
     /**
      * 連絡先メールアドレス（lrc.red の利用条件で User-Agent に必要）。
      *
-     * 個人のメールアドレスをソースに書かないため、ビルド時に環境変数
-     * `LYRICS_CONTACT_EMAIL` か Gradle プロパティ `lyricsContactEmail` で渡す。
-     * 未設定なら空文字になり、User-Agent には URL だけが入る
-     * （その場合 lrc.red の利用条件は満たさない。公開配布時は設定が必要）。
+     * v2.3.0 から公開用アドレス `umeonigiri334@gmail.com` を `app/build.gradle.kts` の
+     * 既定値にしている（ビルド時に環境変数 `LYRICS_CONTACT_EMAIL` か Gradle プロパティ
+     * `lyricsContactEmail` で差し替え可能。空にすると User-Agent には URL だけが入る）。
      */
     val CONTACT_EMAIL: String = BuildConfig.LYRICS_CONTACT_EMAIL
 
@@ -292,8 +303,23 @@ object LyricsApi {
     fun unisonLyricUrl(id: String): String =
         "https://unison.betterlyrics.org/lyrics/" + idEncode(id)
 
+    /**
+     * v2.3.0: Unison の動画 ID で歌詞を引く URL（`GET /lyrics?v=<videoId>`）。
+     * ETag を保存した再検証（`If-None-Match` → `304`）はこのエンドポイントで行う。
+     */
+    fun unisonVideoUrl(videoId: String): String =
+        "https://unison.betterlyrics.org/lyrics?v=" + encode(videoId)
+
     /** Unison のヘッダー。 */
     val UNISON_HEADERS: Map<String, String> = mapOf("Accept" to "application/json")
+
+    /**
+     * v2.3.0: Unison に送るヘッダー。保存済みの ETag があれば `If-None-Match` を添える。
+     */
+    fun unisonHeaders(etag: String?): Map<String, String> {
+        val value = etag?.trim()?.takeIf { it.isNotEmpty() } ?: return UNISON_HEADERS
+        return UNISON_HEADERS + ("If-None-Match" to value)
+    }
 
     /** LRCLIB のヘッダー。 */
     val LRCLIB_HEADERS: Map<String, String> = mapOf("Accept" to "application/json")

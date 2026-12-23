@@ -2,7 +2,7 @@
 
 > **ドラフト注意**：このリポジトリは ChargeClock の **公開準備用（Private）** です。
 > 一般公開・Public への切り替え・一般向け APK 配布はまだ行っていません。
-> ライセンスも未確定です（`LICENSE` と `docs/LICENSES_AUDIT.md` を参照）。
+> ライセンスは **GPL-3.0-only** に確定しました（`LICENSE` と `docs/LICENSES_AUDIT.md` を参照。コードのみに適用され、歌詞本文・楽曲・提供元データは各権利者に帰属します）。
 
 **ChargeClock** は、Android 端末を充電しているあいだ、時計・バッテリー情報・再生中の音楽・リアルタイム同期歌詞・通知・RSS ニュースなどを表示する **充電専用スクリーンセーバーアプリ**です。
 Android 標準の `DreamService` を使い、充電中に起動します。AMOLED ディスプレイを意識した黒基調の画面を基本とし、Material 3 Expressive（M3E）のコンポーネントで操作画面をまとめています。
@@ -13,7 +13,7 @@ Android 標準の `DreamService` を使い、充電中に起動します。AMOLE
 - **ウィジェット・レイアウト**：時計・バッテリー・音楽・歌詞・ニュース・通知・充電情報をウィジェットとして配置。プリセット（Standard / Music / Dashboard / Minimal / Custom）、自由配置、ドラッグ編集、最大 30 件のカスタムレイアウト保存、時間帯別の自動切り替え
 - **音楽プレーヤーモード**：再生中の曲名・アーティスト・アルバムアート、再生／一時停止・曲送り・シーク、ジャケットをタップしてプレーヤー表示へ。曲⇄歌詞タブ、通知 1 件スロット。歌詞拡大モード（歌詞タブ）ではクレジットを上=投稿者（`submitted by 〜`）・下=提供元（`Lyrics from Unison` など）の2行で表示
 - **リアルタイム同期歌詞**：行同期・単語同期・文字単位のカラオケ表示、背景ボーカル（TTML の `x-bg`）、間奏の「・・・」、タイミング調整、文字サイズ調整、自分の `.lrc` / `.ttml` ファイルの取り込み
-- **歌詞提供元**：LRC.RED / AMLL / Better Lyrics / Unison / LRCLIB / lrcmux と「自分のファイル」（v2.2.10 で非公式ルートの QQ Music・NetEase Cloud Music・KuGou をコードから削除）。設定で有効・無効と優先順を変更可能。`Lyrics by 〜` のクレジットから曲単位で提供元を切り替え可能
+- **歌詞提供元**：LRC.RED / AMLL / Better Lyrics / Unison / LRCLIB / lrcmux と「自分のファイル」（v2.2.10 で非公式ルートの QQ Music・NetEase Cloud Music・KuGou をコードから削除。v2.3.0 で lrcmux の KuGou 等由来も除外し、Unison は ETag / `If-None-Match` で再検証）。設定で有効・無効と優先順を変更可能。`Lyrics by 〜` のクレジットから曲単位で提供元を切り替え可能
 - **オーディオビジュアライザー**：Android 標準 `Visualizer` による 30fps 対数バンド FFT（曲タブと通常画面）
 - **メッセージ通知**：選択したアプリの通知をカード表示。アプリ・会話単位のまとめ、スワイプ削除／保留
 - **デザイン**：Material You ダイナミックカラー、モノクロ表示、壁紙／アルバムアート由来の配色、アンビエント、動きの強さ調整
@@ -99,7 +99,8 @@ gradle assembleDebug
 ### 歌詞連絡先メールアドレス（lrc.red 用）
 
 LRC.RED の API 利用条件は User-Agent にアプリ名・リンク・連絡先メールアドレスを含めることです。
-個人のメールアドレスをソースに書かないため、ビルド時に指定します。
+v2.3.0 から、公開用の連絡先 `umeonigiri334@gmail.com` を `app/build.gradle.kts` の既定値にしています
+（個人用のメールアドレスは使いません）。ビルド時に差し替える場合は環境変数または Gradle プロパティで指定します。
 
 ```bash
 LYRICS_CONTACT_EMAIL=your-contact@example.com gradle assembleDebug
@@ -107,7 +108,7 @@ LYRICS_CONTACT_EMAIL=your-contact@example.com gradle assembleDebug
 gradle assembleDebug -PlyricsContactEmail=your-contact@example.com
 ```
 
-未指定の場合、User-Agent にはプロジェクト URL だけが入ります（その状態では LRC.RED の利用条件を満たしません）。
+明示的に空を渡した場合、User-Agent にはプロジェクト URL だけが入ります（その状態では LRC.RED の利用条件を満たしません）。
 
 ### ユニットテスト
 
@@ -115,7 +116,8 @@ gradle assembleDebug -PlyricsContactEmail=your-contact@example.com
 gradle testDebugUnitTest
 ```
 
-> 既知の未整備テスト：開発本家から引き継いだテストのうち、旧バージョンの提供元順・挙動を前提にした一部（`LyricsProviderSettingsTest` の提供元順・`LyricsDiagnosticsTest` の一部）と、UI の一部の描画テストは現在の実装に追従しておらず失敗します。アプリ本体の挙動とは別に、公開前にテストの更新が必要です。
+> 歌詞まわりのテストは v2.3.0 で現行仕様（6提供元・厳格な候補判定・キャッシュ v7）に更新済みです（歌詞パッケージ 243 件すべてパス）。
+> 一方、v1.9 時代から残っている UI の描画テストの一部は、その後の画面再構成に追従しておらず失敗します。アプリ本体の挙動とは別に、公開前にテストの更新が必要です。
 
 ## GitHub Actions（CI）
 
@@ -132,9 +134,9 @@ gradle testDebugUnitTest
 
 ## ドキュメント
 
-- [`docs/LYRICS_AUDIT.md`](docs/LYRICS_AUDIT.md) — 歌詞提供元 9 つの全経路監査（利用条件・クレジット・キャッシュ・未確認事項・代替案）
-- [`docs/LYRICS_METADATA_DESIGN.md`](docs/LYRICS_METADATA_DESIGN.md) — 提供元情報（provider / songId / providerUrl / submitter / submitterUrl / fetchedAt / licenseStatus）を失わないデータ設計案
-- [`docs/LICENSES_AUDIT.md`](docs/LICENSES_AUDIT.md) — 依存ライブラリと AMLL・各プロジェクトのライセンス監査、候補ライセンスの比較
+- [`docs/LYRICS_AUDIT.md`](docs/LYRICS_AUDIT.md) — 歌詞提供元の全経路監査（利用条件・クレジット・キャッシュ・v2.3.0 での lrcmux 除外と Unison ETag 対応）
+- [`docs/LYRICS_METADATA_DESIGN.md`](docs/LYRICS_METADATA_DESIGN.md) — 提供元情報（provider / songId / providerUrl / submitter / submitterUrl / etag / fetchedAt / licenseStatus）を失わないデータ設計と v2.3.0 実装状況
+- [`docs/LICENSES_AUDIT.md`](docs/LICENSES_AUDIT.md) — 依存ライブラリと AMLL・各プロジェクトのライセンス監査、GPL-3.0-only 確定の記録
 - [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) — プライバシーポリシー（ドラフト）
 - [`CHANGELOG.md`](CHANGELOG.md) — 変更履歴（ドラフト）
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — コントリビューションの案内（ドラフト）
@@ -153,4 +155,9 @@ GitHub の Issues にある不具合報告テンプレートからお願いし�
 
 ## ライセンス
 
-未確定です。`LICENSE`（プレースホルダー）と `docs/LICENSES_AUDIT.md`（候補比較）を参照してください。
+このリポジトリの**コード**は **GNU General Public License v3.0 only（GPL-3.0-only）** の下で公開されています。
+詳細は `LICENSE` を参照してください（`Copyright (C) 2026 umeonigiri10`）。
+
+- GPL-3.0-only は OSI 承認ライセンスであり、Unison の「オープンソースプロジェクト」条件（全ソースを OSI 承認ライセンスで公開し、Unison 歌詞を全ユーザー無料で提供）を満たします。
+- **歌詞本文・楽曲・提供元データ・商標**はこのライセンスに含まれず、各権利者・提供元の条件に従います（`docs/LYRICS_AUDIT.md`・`docs/LICENSES_AUDIT.md`）。
+- 経緯と検討内容は `docs/LICENSES_AUDIT.md` を参照してください。

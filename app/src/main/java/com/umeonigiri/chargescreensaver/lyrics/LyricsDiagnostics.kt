@@ -219,7 +219,9 @@ object LyricsDiagnosedLookup {
     fun resolve(
         request: LyricsRequest,
         client: LyricsProviderClient,
-        startedAtMs: Long = System.currentTimeMillis()
+        startedAtMs: Long = System.currentTimeMillis(),
+        /** v2.3.0: 期限切れの Unison キャッシュ（ETag 再検証に使う。無ければ null）。 */
+        cachedUnison: LyricsSong? = null
     ): Pair<LyricsLookup, LyricsDiagnosticEntry> {
         val run = LyricsDiagnosticRun(
             title = request.title,
@@ -235,7 +237,9 @@ object LyricsDiagnosedLookup {
         val outcome = LyricsProviderChain.resolveConsensus(request.providers, request) { provider ->
             // v2.1.7: 各提供元の取得所要時間（ms）を診断に残す。
             val startedNs = System.nanoTime()
-            val attempt = client.attempt(provider, request)
+            // v2.3.0: Unison には保存済みの歌詞（ETag 付き）を渡して再検証させる。
+            val cached = if (provider == LyricsProvider.UNISON) cachedUnison else null
+            val attempt = client.attempt(provider, request, cached)
             val elapsedMs = ((System.nanoTime() - startedNs) / 1_000_000L).coerceAtLeast(0L)
             run.add(attempt)
             run.recordElapsed(provider, elapsedMs)

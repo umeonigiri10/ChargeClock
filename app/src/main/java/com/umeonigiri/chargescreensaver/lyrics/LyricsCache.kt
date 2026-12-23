@@ -40,11 +40,13 @@ object LyricsCacheCodec {
      * v6: v2.2.9 で提供元メタデータ（`song.meta`: 曲 ID・曲ページ URL・投稿者名・
      *     投稿者プロフィール URL・元提供元名・取得日時・利用条件の確認状態）を保存する。
      *     v5 のキャッシュも**そのまま読める**（メタデータなしとして読む）。
+     * v7: v2.3.0 で `song.meta.etag`（Unison の ETag。再検証の `If-None-Match` 用）を保存する。
+     *     v5・v6 のキャッシュも**そのまま読める**（etag なしとして読む）。
      */
-    private const val VERSION = 6
+    private const val VERSION = 7
 
-    /** 読める版（新しく書くのは [VERSION]）。v5 と v6 を読む（v5 の既存キャッシュを捨てない）。 */
-    private val READABLE_VERSIONS = setOf(5, 6)
+    /** 読める版（新しく書くのは [VERSION]）。v5〜v7 を読む（既存キャッシュを捨てない）。 */
+    private val READABLE_VERSIONS = setOf(5, 6, 7)
 
     /** 見つかった歌詞は30日、見つからなかった記録は3日で捨てる。 */
     const val FOUND_TTL_MS = 30L * 24 * 60 * 60 * 1000
@@ -62,6 +64,12 @@ object LyricsCacheCodec {
         //   メタデータの無い v5 キャッシュはヒットに使わず取り直す。
         val song = (entry.lookup as? LyricsLookup.Found)?.song
         if (song != null && song.provider == LyricsProvider.UNISON && song.metadata.submitter.isNullOrBlank()) {
+            return false
+        }
+        // v2.3.0: lrcmux の保存済み結果が KuGou 等（削除済み3社相当）の由来ならヒットに使わない。
+        if (song != null && song.provider == LyricsProvider.LRCMUX &&
+            LrcMuxResponseParser.excludedSourceLabel(null, song.metadata.sourceName, song.metadata.providerUrl) != null
+        ) {
             return false
         }
         return true
@@ -110,6 +118,14 @@ object LyricsCacheCodec {
                 //   別の提供元として誤表示せず、そのまま無視（読み捨て）する。
                 val provider = LyricsProviderSettings.parseProviderOrNull(song.optString("provider", ""))
                     ?: return null
+                // v2.2.9: v6 は meta を読み、v5（meta なし）はメタデータなしとして読む。
+                val metadata = decodeMetadata(song.optJSONObject("meta"), provider, at)
+                // v2.3.0: lrcmux の旧キャッシュに KuGou 等（削除済み3社相当）の由来が記録されていれば読み捨てる。
+                if (provider == LyricsProvider.LRCMUX &&
+                    LrcMuxResponseParser.excludedSourceLabel(null, metadata.sourceName, metadata.providerUrl) != null
+                ) {
+                    return null
+                }
                 LyricsCacheEntry(
                     at,
                     LyricsLookup.Found(
@@ -121,8 +137,7 @@ object LyricsCacheCodec {
                             artistName = song.optString("artist", ""),
                             durationSec = song.optInt("duration", 0),
                             provider = provider,
-                            // v2.2.9: v6 は meta を読み、v5（meta なし）はメタデータなしとして読む。
-                            metadata = decodeMetadata(song.optJSONObject("meta"), provider, at)
+                            metadata = metadata
                         )
                     )
                 )
@@ -141,6 +156,8 @@ object LyricsCacheCodec {
         metadata.submitterUrl?.takeIf { it.isNotBlank() }?.let { meta.put("submitterUrl", it) }
         metadata.sourceName?.takeIf { it.isNotBlank() }?.let { meta.put("sourceName", it) }
         metadata.fetchedAtMs?.let { meta.put("fetchedAt", it) }
+        // v2.3.0: Unison の ETag（前後の空白を除いた値。弱い ETag もそのまま）。
+        metadata.etag?.trim()?.takeIf { it.isNotBlank() }?.let { meta.put("etag", it) }
         meta.put("licenseStatus", metadata.licenseStatus.name)
         return meta
     }
@@ -156,6 +173,8 @@ object LyricsCacheCodec {
             submitterUrl = meta.optString("submitterUrl", "").takeIf { it.isNotBlank() },
             sourceName = meta.optString("sourceName", "").takeIf { it.isNotBlank() },
             fetchedAtMs = meta.optLong("fetchedAt", -1L).takeIf { it >= 0L } ?: at,
+            // v2.3.0: v7 は ETag を読み、v5・v6（etag なし）は null のまま。
+            etag = meta.optString("etag", "").trim().takeIf { it.isNotBlank() },
             licenseStatus = LyricsMetadata.parseLicenseStatus(meta.optString("licenseStatus", ""), provider)
         )
     }

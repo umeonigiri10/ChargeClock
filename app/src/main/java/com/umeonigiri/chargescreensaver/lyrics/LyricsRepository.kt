@@ -152,8 +152,10 @@ class LyricsRepository(
             LyricsDiagnostics.record(cacheEntryOf(request, hit))
             return hit
         }
+        // v2.3.0: 期限切れの Unison キャッシュに ETag があれば、取得時に If-None-Match で再検証する。
+        val staleUnison = staleUnisonSong(request)
         val deferred = synchronized(inFlight) {
-            inFlight[request.cacheKey] ?: scope.async { fetchAndStore(request) }.also {
+            inFlight[request.cacheKey] ?: scope.async { fetchAndStore(request, staleUnison) }.also {
                 inFlight[request.cacheKey] = it
             }
         }
@@ -256,8 +258,21 @@ class LyricsRepository(
     private fun singleProviderRequest(request: LyricsRequest, provider: LyricsProvider): LyricsRequest =
         request.copy(providers = listOf(provider), manualProvider = provider)
 
-    private fun fetchAndStore(request: LyricsRequest): LyricsLookup {
-        val result = fetch(request)
+    /**
+     * v2.3.0: 期限切れ（TTL 外）の Unison キャッシュが ETag を持っていれば、再検証用に返す。
+     * メモリ→ディスクの順で見る。言語フィルター等で捨てる対象のものは使わない。
+     */
+    private fun staleUnisonSong(request: LyricsRequest): LyricsSong? {
+        val entry = synchronized(memory) { memory[request.cacheKey] } ?: readDisk(request.cacheKey) ?: return null
+        val song = (entry.lookup as? LyricsLookup.Found)?.song ?: return null
+        if (song.provider != LyricsProvider.UNISON) return null
+        if (song.metadata.etag.isNullOrBlank()) return null
+        if (rejectsCached(entry.lookup, request)) return null
+        return song
+    }
+
+    private fun fetchAndStore(request: LyricsRequest, cachedUnison: LyricsSong? = null): LyricsLookup {
+        val result = fetch(request, cachedUnison)
         if (result == LyricsLookup.Unavailable) return result
         val entry = LyricsCacheEntry(System.currentTimeMillis(), result)
         synchronized(memory) { memory[request.cacheKey] = entry }
@@ -288,9 +303,13 @@ class LyricsRepository(
     }
 
     /** 有効な提供元を優先順位どおりに試す（v1.6.0）。v1.8.6: 取り込み済みファイルを先に見る。 */
-    private fun fetch(request: LyricsRequest): LyricsLookup {
+    private fun fetch(request: LyricsRequest, cachedUnison: LyricsSong? = null): LyricsLookup {
         return try {
-            val (result, entry) = LyricsDiagnosedLookup.resolve(request, client)
+            val (result, entry) = LyricsDiagnosedLookup.resolve(
+                request,
+                client,
+                cachedUnison = cachedUnison
+            )
             LyricsDiagnostics.record(entry)
             result
         } catch (e: CancellationException) {

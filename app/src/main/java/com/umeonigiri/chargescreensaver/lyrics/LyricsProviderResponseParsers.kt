@@ -2,6 +2,7 @@ package com.umeonigiri.chargescreensaver.lyrics
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * lrc.red の検索結果（`search.json`）を読む（v1.6.0）。
@@ -144,7 +145,10 @@ object UnisonResponseParser {
         val format: String,
         val videoId: String? = null,
         val submitterName: String? = null,
-        val submitterKeyId: String? = null
+        val submitterKeyId: String? = null,
+        /** v2.3.0: `/lyrics?v=` の応答にある曲名・アーティスト名（無ければ null）。 */
+        val title: String? = null,
+        val artist: String? = null
     )
 
     /** `/lyrics/search` の応答を読む。`success` が true でなければ空。 */
@@ -188,7 +192,9 @@ object UnisonResponseParser {
             format = data.optString("format", "").trim(),
             videoId = data.optNonBlank("videoId"),
             submitterName = submitter?.optNonBlank("displayName"),
-            submitterKeyId = submitter?.optNonBlank("keyId")
+            submitterKeyId = submitter?.optNonBlank("keyId"),
+            title = data.optNonBlank("song"),
+            artist = data.optNonBlank("artist")
         )
     }
 
@@ -233,6 +239,55 @@ object BetterLyricsResponseParser {
  */
 object LrcMuxResponseParser {
 
+    /**
+     * v2.3.0: 応答の `meta.source`（実際の由来）。`id` / `name` / `url` のどれかがあれば返す。
+     */
+    data class Source(val id: String?, val name: String?, val url: String?)
+
+    /** 応答 JSON から `meta.source` を読む（読めなければ null）。 */
+    fun sourceOf(body: String?): Source? {
+        if (body.isNullOrBlank()) return null
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val source = root.optJSONObject("meta")?.optJSONObject("source") ?: return null
+        val id = source.optString("id", "").trim().takeIf { it.isNotEmpty() }
+        val name = source.optString("name", "").trim().takeIf { it.isNotEmpty() }
+        val url = source.optString("url", "").trim().takeIf { it.isNotEmpty() }
+        if (id == null && name == null && url == null) return null
+        return Source(id, name, url)
+    }
+
+    /**
+     * v2.3.0: 除外すべき由来なら、その提供元名（`KuGou` / `QQ Music` / `NetEase`）を返す。
+     *
+     * v2.2.10 で削除した3社（QQ Music / NetEase / KuGou）に相当する値が lrcmux の
+     * `meta.source`（id / name / url）に現れたら除外する。Deezer・YouTube Music などは通す。
+     */
+    fun excludedSourceLabel(sourceId: String?, sourceName: String?, sourceUrl: String?): String? {
+        val id = sourceId?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val name = sourceName?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val url = sourceUrl?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val host = runCatching { java.net.URL(url).host.lowercase(Locale.ROOT) }.getOrDefault("")
+        fun hostMatches(domain: String): Boolean =
+            host == domain || host.endsWith("." + domain)
+        fun urlHas(token: String): Boolean = url.contains(token)
+
+        if (id.contains("kugou") || name.contains("kugou") || name.contains("酷狗") ||
+            hostMatches("kugou.com") || urlHas("kugou")
+        ) return "KuGou"
+
+        if (id == "qq" || id.startsWith("qq") || id.contains("qqmusic") ||
+            name == "qq" || name.contains("qq music") || name.contains("qqmusic") ||
+            name.contains("qq音乐") || hostMatches("qq.com") || host == "y.qq.com"
+        ) return "QQ Music"
+
+        if (id.contains("netease") || id == "163" || id.startsWith("163") ||
+            name.contains("netease") || name.contains("网易") ||
+            hostMatches("163.com") || urlHas("music.163.com")
+        ) return "NetEase"
+
+        return null
+    }
+
     fun parse(
         body: String?,
         fallbackTitle: String = "",
@@ -262,8 +317,11 @@ object LrcMuxResponseParser {
         val duration = track?.optInt("duration", 0)?.takeIf { it > 0 } ?: fallbackDurationSec
         // v2.2.9: meta.source{id,name,url} と track.isrc をメタデータとして保持する。
         val source = root.optJSONObject("meta")?.optJSONObject("source")
+        val sourceId = source?.optString("id", "")?.trim()?.takeIf { it.isNotEmpty() }
         val sourceName = source?.optString("name", "")?.trim()?.takeIf { it.isNotEmpty() }
         val sourceUrl = source?.optString("url", "")?.trim()?.takeIf { it.startsWith("http", ignoreCase = true) }
+        // v2.3.0: 削除した3社（KuGou / QQ Music / NetEase）に相当する由来は採用しない。
+        if (excludedSourceLabel(sourceId, sourceName, sourceUrl) != null) return null
         val isrc = track?.optString("isrc", "")?.trim()?.takeIf { it.isNotEmpty() }
         return LyricsSong(
             synced = lines.sortedBy { it.timeMs },

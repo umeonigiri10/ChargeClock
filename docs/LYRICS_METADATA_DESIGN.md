@@ -3,6 +3,7 @@
 - 作成日：2026-12-23
 - 位置づけ：設計案（ドラフト）。既存の歌詞表示・同期・スクロール・背景ボーカル・キャッシュ互換を壊さずに、提供元情報を保持・表示できるようにするための提案。**2026-12-23 の v2.2.9 で以下を実装済み**（実装状況は本文末の「10. v2.2.9 実装状況」を参照）。さらに同日の **v2.2.10 で非公式3提供元（QQ Music / NetEase / KuGou）を削除して6提供元に整理し、歌詞拡大モードの帰属表示を2行（上=投稿者 `submitted by 〜`・下=提供元）に変更**（「11. v2.2.10 実装状況」を参照）。
 - 関連：`docs/LYRICS_AUDIT.md`、`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/`
+- **v2.3.0（2026-12-24）**：`LyricsMetadata.etag` を追加して歌詞キャッシュを v7 に（v5・v6 互換）、Unison の ETag / `If-None-Match` / `304 Not Modified` 再検証を実装。lrcmux の KuGou（および QQ Music / NetEase 相当）由来を除外し、LRC.RED の公開用連絡先メールを既定値化、コードライセンスを GPL-3.0-only に確定（「12. v2.3.0 実装状況」を参照）。
 
 ## 1. 目的
 
@@ -225,4 +226,24 @@ LyricsProviderClient.attempt
 - **提供元の削除**：QQ Music / NetEase Cloud Music / KuGou を `LyricsProvider` enum から削除。v2.2.9 の `OPT_IN_PROVIDERS` / `defaultOff` / `riskCaution` は廃止し、`ALL_ORDER` = `DEFAULT_ORDER` = `SELECTABLE_ORDER`（6件：LRC_RED / AMLL / BETTER_LYRICS / UNISON / LRCLIB / LRCMUX）。`LEGACY_PROVIDERS` は `[LRC_RED, LRCLIB]`。
 - **メタデータの互換**：`LyricsMetadata.licenseStatusOf` から削除済み3提供元の分岐を削除（`UNVERIFIED` は列挙のみ残す）。旧設定・旧レイアウト保存値の削除済み ID は `LyricsProviderSettings.parseEnabled` / `parseOrder` が知らない名前として読み飛ばす。旧歌詞キャッシュは `LyricsProviderSettings.parseProviderOrNull` が `null` を返して読み捨てる。`provider_availability.json` の削除済み提供元の行も読み込み時に無視。
 - **2行クレジット**：`LyricsMetadata.submitterAttributionLine`（`submitted by <投稿者>`、投稿者が無ければ `null`）、`LyricsAttribution.creditStackFor(song)`（`LyricsCreditStack`：上段 submitterLine + submitterLinks、下段 providerLine + providerLinks）、`LyricsAttributionStack` composable を追加。`PlayerLyricsInfo.attributionStack`（既定 null 時は従来のラベルから下段のみ生成）を `ScreensaverScreen` から渡す。`PlayerMiniHeader`（縦画面歌詞タブ・横画面の通知あり時）と横画面歌詞タブの大ジャケット表示（`LYRICS_CREDIT_BLOCK_DP = 30dp` の別行）に配置。`PlayerSongInfo` からはインラインクレジット表示を削除。
-- **残る確認事項**：上記「10. 未実装・残る確認事項」から Unison の ETag・LRC.RED の連絡先メール・公開時ライセンス・他提供元の歌詞本文の権利は継続。
+- **残る確認事項**：上記「10. 未実装・残る確認事項」のうち、Unison の ETag・LRC.RED の連絡先メール・公開時ライセンスは **v2.3.0 で対応済み**（「12. v2.3.0 実装状況」参照）。他提供元の歌詞本文の権利は継続。
+
+## 12. v2.3.0 実装状況（2026-12-24）
+
+### Unison の ETag / `If-None-Match` / `304 Not Modified`
+- `LyricsMetadata` に `etag: String?` を追加した。Unison の応答ヘッダー `ETag` を前後の空白だけ除いて保存する（弱い ETag `W/"..."` はそのまま）。
+- 歌詞キャッシュを **v7** にした（`song.meta.etag`）。読み込みは **v5・v6・v7**（既存キャッシュはそのまま読める。v5・v6 は `etag = null`）。
+- `LyricsRepository` は期限切れ（TTL 外）の Unison キャッシュが ETag を持っていれば、それを取得時の再検証ヒントとして渡す（`staleUnisonSong` → `LyricsDiagnosedLookup.resolve(..., cachedUnison)` → `LyricsProviderClient.attempt(..., cached)`）。
+- `LyricsProviderClient.fetchUnison`：
+  - 保存済みの ETag があれば、動画 ID で `GET /lyrics?v=<videoId>` に `If-None-Match` を付けて再検証する。
+  - **304 Not Modified**：保存済みの歌詞本文とメタデータ（投稿者・曲ページ・ETag など）を維持し、`metadata.fetchedAtMs` だけ新しくする。リポジトリが新しい日時でキャッシュを書き直すので TTL も更新される。
+  - **200 OK**：新しい歌詞と ETag に更新する（応答に無い帰属情報は保存済みの値を残す）。
+  - 404 は検索へフォールバックする。検索・`/lyrics/{id}` のリクエストにも同じ ETag で `If-None-Match` を付け、同じ候補で 304 が返れば保存済みを再利用する。
+  - `LyricsHttpResponse.etag()` でヘッダー（大文字小文字無視）を引き、`LyricsApi.unisonHeaders(etag)` で `If-None-Match` を組み立てる。
+
+### lrcmux の KuGou 等由来の除外
+- `LrcMuxResponseParser.sourceOf` と `excludedSourceLabel` を追加し、応答の `meta.source`（`id` / `name` / `url`）が KuGou（`kugou` / `酷狗` / `kugou.com` など）または削除済みの QQ Music・NetEase 相当（`qq` / `qqmusic` / `y.qq.com`、`netease` / `163` / `music.163.com` / `网易` など）を示す場合は、`parse` が null を返し、`fetchLrcMux` は「…由来のため除外」の診断ステップを付けて `NotFound` として次の提供元へ回す。Deezer・YouTube Music は通す。
+- `LyricsCacheCodec.decode` と `isFresh` で、LRCMUX のキャッシュに KuGou 等の由来（`sourceName` / `providerUrl`）が記録されていれば読み捨て／ヒットに使わない。
+
+### テスト
+- 旧仕様のテスト（`LyricsProviderSettingsTest`・`LyricsDiagnosticsTest`・`LyricsCacheCodecTest`）を現行仕様（6提供元・厳格な候補判定・キャッシュ v7）に更新し、`ChargeClockV230LyricsTest`（lrcmux 由来除外と Unison ETag の回帰テスト）を追加した。歌詞パッケージは 243 件すべてパス。lint・実機確認はユーザー方針により未実行。

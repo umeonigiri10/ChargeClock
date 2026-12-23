@@ -24,13 +24,14 @@ fun signingSetting(envName: String, propertyName: String): String? =
         ?.takeIf { it.isNotEmpty() }
 
 // 歌詞提供元 lrc.red の利用条件（User-Agent に連絡先メールアドレス）に使う連絡先。
-// 個人のメールアドレスをソースに埋め込まないため、ビルド時に環境変数
-// LYRICS_CONTACT_EMAIL または Gradle プロパティ lyricsContactEmail で渡す。
-// 未設定なら空文字（lrc.red の利用条件は満たさない。公開配布時は設定が必要）。
+// v2.3.0: ユーザーが公開用と指定した連絡先を既定値にする（個人用メールは使わない）。
+// ビルド時に環境変数 LYRICS_CONTACT_EMAIL または Gradle プロパティ lyricsContactEmail で
+// 差し替え可能。明示的に空を渡した場合は空文字になり、lrc.red の利用条件は満たさない。
+val defaultLyricsContactEmail = "umeonigiri334@gmail.com"
 val lyricsContactEmail: String = (System.getenv("LYRICS_CONTACT_EMAIL")
-    ?: project.findProperty("lyricsContactEmail") as String?)
-    ?.trim()
-    .orEmpty()
+    ?: project.findProperty("lyricsContactEmail") as String?
+    ?: defaultLyricsContactEmail)
+    .trim()
 
 val fixedKeyPath = signingSetting("KEYSTORE_PATH", "storeFile")
 val fixedKeyStorePassword = signingSetting("KEYSTORE_PASSWORD", "storePassword")
@@ -68,8 +69,8 @@ android {
         applicationId = "com.umeonigiri.chargescreensaver"
         minSdk = 26
         targetSdk = 37
-        versionCode = 162
-        versionName = "2.2.10"
+        versionCode = 163
+        versionName = "2.3.0"
 
         val escapedContact = lyricsContactEmail
             .replace("\\", "\\\\")

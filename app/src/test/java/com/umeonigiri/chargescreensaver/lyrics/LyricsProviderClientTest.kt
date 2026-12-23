@@ -113,6 +113,11 @@ class LyricsProviderClientTest {
         assertTrue(LyricsApi.USER_AGENT.startsWith("ChargeClock/${BuildConfig.VERSION_NAME} "))
         assertTrue(LyricsApi.USER_AGENT.contains("github.com/umeonigiri10/ChargeClock"))
         assertEquals(BuildConfig.LYRICS_CONTACT_EMAIL.trim(), LyricsApi.CONTACT_EMAIL)
+        // v2.3.0: 公開用の連絡先メールを既定値にしている。
+        if (System.getenv("LYRICS_CONTACT_EMAIL").isNullOrBlank()) {
+            assertEquals("umeonigiri334@gmail.com", LyricsApi.CONTACT_EMAIL)
+            assertTrue(LyricsApi.USER_AGENT.contains("umeonigiri334@gmail.com"))
+        }
         assertEquals(LyricsApi.USER_AGENT_PLAIN, LyricsApi.userAgentWithContact(""))
         assertTrue(LyricsApi.userAgentWithContact("contact@example.invalid").contains("; contact@example.invalid)"))
     }

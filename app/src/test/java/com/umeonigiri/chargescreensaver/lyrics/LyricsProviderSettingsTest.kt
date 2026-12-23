@@ -10,14 +10,16 @@ class LyricsProviderSettingsTest {
     private val default = LyricsProvider.DEFAULT_ORDER
 
     @Test
-    fun `default order is lrc_red then amll then unison then netease then lrclib`() {
+    fun `default order is the six providers in priority order`() {
+        // v2.2.10 で QQ Music / NetEase / KuGou を削除し、v2.2.5 の Better Lyrics・lrcmux を含む6提供元。
         assertEquals(
             listOf(
                 LyricsProvider.LRC_RED,
                 LyricsProvider.AMLL,
-                LyricsProvider.UNISON,
                 LyricsProvider.BETTER_LYRICS,
-                LyricsProvider.LRCLIB
+                LyricsProvider.UNISON,
+                LyricsProvider.LRCLIB,
+                LyricsProvider.LRCMUX
             ),
             default
         )
@@ -27,13 +29,14 @@ class LyricsProviderSettingsTest {
 
     @Test
     fun `restores a saved order and drops unknown names`() {
-        // 保存順はそのまま、足りない AMLL が既定の位置（LRC_RED の直後）に入る
+        // 保存順はそのまま、削除済みの NETEASE は無視し、足りない提供元は既定の位置に補われる
         assertEquals(
             listOf(
                 LyricsProvider.LRCLIB,
-                LyricsProvider.BETTER_LYRICS,
+                LyricsProvider.LRCMUX,
                 LyricsProvider.LRC_RED,
                 LyricsProvider.AMLL,
+                LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.UNISON
             ),
             LyricsProviderSettings.parseOrder("LRCLIB,NETEASE,LRC_RED")
@@ -43,55 +46,58 @@ class LyricsProviderSettingsTest {
             listOf(
                 LyricsProvider.LRC_RED,
                 LyricsProvider.AMLL,
-                LyricsProvider.UNISON,
                 LyricsProvider.BETTER_LYRICS,
-                LyricsProvider.LRCLIB
+                LyricsProvider.UNISON,
+                LyricsProvider.LRCLIB,
+                LyricsProvider.LRCMUX
             ),
             LyricsProviderSettings.parseOrder("netease,SPOTIFY")
         )
         // 小文字・重複・空白も許す（保存した並びは保たれる）
         val deduped = LyricsProviderSettings.parseOrder("netease, lrc_red,netease")
-        assertEquals(
-            listOf(LyricsProvider.BETTER_LYRICS, LyricsProvider.LRC_RED),
-            deduped.filter {
-                it != LyricsProvider.AMLL && it != LyricsProvider.UNISON && it != LyricsProvider.LRCLIB
-            }
-        )
+        assertEquals(LyricsProvider.DEFAULT_ORDER, deduped)
         assertEquals(LyricsProvider.DEFAULT_ORDER.toSet(), deduped.toSet())
     }
 
     @Test
     fun `v1_6_3 の保存値を読むと AMLL が LRC_RED の次に入る`() {
-        // v1.6.3 までの標準の並び。更新後は新規インストールと同じ並びになる。
+        // v1.6.3 までの標準の並び（LRC_RED,NETEASE,LRCLIB）。削除済みの NETEASE を無視すると
+        // 新規インストールと同じ並び（ALL_ORDER）になる。
         assertEquals(
-            listOf(
-                LyricsProvider.LRC_RED,
-                LyricsProvider.AMLL,
-                LyricsProvider.UNISON,
-                LyricsProvider.BETTER_LYRICS,
-                LyricsProvider.LRCLIB
-            ),
+            LyricsProvider.ALL_ORDER,
             LyricsProviderSettings.parseOrder("LRC_RED,NETEASE,LRCLIB")
         )
-        // 並べ替えていた人の並びは壊さない（保存順はそのまま・AMLL は LRC_RED の直後）
         assertEquals(
-            listOf(
-                LyricsProvider.BETTER_LYRICS,
-                LyricsProvider.LRC_RED,
-                LyricsProvider.AMLL,
-                LyricsProvider.UNISON,
-                LyricsProvider.LRCLIB
-            ),
+            LyricsProvider.ALL_ORDER,
             LyricsProviderSettings.parseOrder("NETEASE,LRC_RED,LRCLIB")
+        )
+        // 並べ替えていた人の並びは壊さない（保存順の相対順はそのまま、AMLL は LRC_RED の直後）
+        val reordered = LyricsProviderSettings.parseOrder("BETTER_LYRICS,NETEASE,LRC_RED,LRCLIB")
+        assertEquals(LyricsProvider.ALL_ORDER.toSet(), reordered.toSet())
+        assertEquals(
+            listOf(LyricsProvider.BETTER_LYRICS, LyricsProvider.LRC_RED, LyricsProvider.LRCLIB),
+            reordered.filter {
+                it == LyricsProvider.BETTER_LYRICS || it == LyricsProvider.LRC_RED || it == LyricsProvider.LRCLIB
+            }
+        )
+        assertTrue(
+            "AMLL は LRC_RED の直後に入る: $reordered",
+            reordered.indexOf(LyricsProvider.AMLL) == reordered.indexOf(LyricsProvider.LRC_RED) + 1
         )
     }
 
     @Test
     fun `empty string means every provider is off`() {
         assertTrue(LyricsProviderSettings.parseEnabled("").isEmpty())
-        // UNISON はこの保存に無い＝新しく増えた提供元なので、既定でONになる
+        // 保存に無い提供元（新しく増えたもの）は既定でONになる。
+        // 既知の並びにあった LRC_RED・AMLL は保存に無い＝OFFのまま。
         assertEquals(
-            setOf(LyricsProvider.LRCLIB, LyricsProvider.UNISON),
+            setOf(
+                LyricsProvider.LRCLIB,
+                LyricsProvider.BETTER_LYRICS,
+                LyricsProvider.UNISON,
+                LyricsProvider.LRCMUX
+            ),
             LyricsProviderSettings.parseEnabled(
                 "LRCLIB",
                 knownRaw = "LRC_RED,AMLL,NETEASE,LRCLIB"
@@ -101,7 +107,7 @@ class LyricsProviderSettingsTest {
 
     @Test
     fun `a provider added in this version is on by default after updating`() {
-        // v1.6.3 の保存値（3つともON・優先順位つき）。AMLL はまだ存在しなかった。
+        // v1.6.3 の保存値（3つともON・優先順位つき）。当時は無かった提供元も既定でONになる。
         val enabled = LyricsProviderSettings.parseEnabled(
             raw = "LRC_RED,NETEASE,LRCLIB",
             knownRaw = "LRC_RED,NETEASE,LRCLIB"
@@ -119,7 +125,9 @@ class LyricsProviderSettingsTest {
                 LyricsProvider.LRC_RED,
                 LyricsProvider.LRCLIB,
                 LyricsProvider.AMLL,
-                LyricsProvider.UNISON
+                LyricsProvider.BETTER_LYRICS,
+                LyricsProvider.UNISON,
+                LyricsProvider.LRCMUX
             ),
             someOff
         )
@@ -127,7 +135,7 @@ class LyricsProviderSettingsTest {
         // 新しい提供元を自分でOFFにしたあとは、再びONにならない
         val amllOff = LyricsProviderSettings.parseEnabled(
             raw = "LRC_RED,NETEASE,LRCLIB",
-            knownRaw = "LRC_RED,AMLL,NETEASE,LRCLIB"
+            knownRaw = "LRC_RED,AMLL,BETTER_LYRICS,UNISON,LRCLIB,LRCMUX,NETEASE"
         )
         assertTrue(LyricsProvider.AMLL !in amllOff)
 
@@ -147,7 +155,7 @@ class LyricsProviderSettingsTest {
         assertEquals(LyricsProvider.DEFAULT_ORDER.toSet(), restored.toSet())
         assertEquals(
             order,
-            restored.filter { it != LyricsProvider.AMLL && it != LyricsProvider.UNISON }
+            restored.filter { it in order.toSet() }
         )
         assertEquals(
             enabled,
@@ -159,9 +167,9 @@ class LyricsProviderSettingsTest {
         // ON/OFF を全OFFにしても、優先順位は失われない
         assertEquals("", LyricsProviderSettings.encodeEnabled(emptySet()))
         assertEquals(
-            order,
+            listOf(LyricsProvider.LRCLIB, LyricsProvider.LRC_RED),
             LyricsProviderSettings.parseOrder("NETEASE,LRCLIB,LRC_RED")
-                .filter { it != LyricsProvider.AMLL && it != LyricsProvider.UNISON }
+                .filter { it == LyricsProvider.LRCLIB || it == LyricsProvider.LRC_RED }
         )
     }
 
@@ -179,6 +187,7 @@ class LyricsProviderSettingsTest {
 
     @Test
     fun `move swaps neighbours and stops at the ends`() {
+        // 保存に無い提供元（UNISON・LRCMUX）は既定の位置に補われてから並び替えられる。
         val order = listOf(
             LyricsProvider.BETTER_LYRICS,
             LyricsProvider.LRC_RED,
@@ -187,21 +196,23 @@ class LyricsProviderSettingsTest {
         )
         assertEquals(
             listOf(
-                LyricsProvider.LRC_RED,
                 LyricsProvider.BETTER_LYRICS,
-                LyricsProvider.AMLL,
+                LyricsProvider.LRC_RED,
                 LyricsProvider.UNISON,
-                LyricsProvider.LRCLIB
+                LyricsProvider.AMLL,
+                LyricsProvider.LRCLIB,
+                LyricsProvider.LRCMUX
             ),
             LyricsProviderSettings.move(order, LyricsProvider.LRC_RED, -1)
         )
         assertEquals(
             listOf(
                 LyricsProvider.BETTER_LYRICS,
+                LyricsProvider.UNISON,
                 LyricsProvider.AMLL,
                 LyricsProvider.LRC_RED,
-                LyricsProvider.UNISON,
-                LyricsProvider.LRCLIB
+                LyricsProvider.LRCLIB,
+                LyricsProvider.LRCMUX
             ),
             LyricsProviderSettings.move(order, LyricsProvider.LRC_RED, +1)
         )
@@ -211,15 +222,16 @@ class LyricsProviderSettingsTest {
             LyricsProvider.AMLL,
             LyricsProvider.UNISON,
             LyricsProvider.BETTER_LYRICS,
-            LyricsProvider.LRCLIB
+            LyricsProvider.LRCLIB,
+            LyricsProvider.LRCMUX
         )
         assertEquals(top, LyricsProviderSettings.move(top, LyricsProvider.LRC_RED, -1))
-        // UNISON は保存に無いので、既定の位置（AMLL の直後）に補われてから比較される
         val bottom = listOf(
             LyricsProvider.AMLL,
             LyricsProvider.UNISON,
             LyricsProvider.BETTER_LYRICS,
             LyricsProvider.LRCLIB,
+            LyricsProvider.LRCMUX,
             LyricsProvider.LRC_RED
         )
         assertEquals(bottom, LyricsProviderSettings.move(bottom, LyricsProvider.LRC_RED, +1))
@@ -278,13 +290,22 @@ class LyricsProviderSettingsTest {
                 261
             )
         )
-        // 長さが分からない曲でも、曲名が合っていれば選ぶ
+        // v2.1.6: 再生中のアーティストが分かるときは、アーティストが空の候補を別曲として捨てる。
+        assertNull(
+            LyricsCandidateChooser.choose(
+                listOf(LyricsCandidate("1", "夜明けのテスト曲", "", 0)),
+                "夜明けのテスト曲",
+                "Aozora Band",
+                0
+            )
+        )
+        // 再生中のアーティストも空なら、曲名の完全一致だけで選ぶ。
         assertEquals(
             "1",
             LyricsCandidateChooser.choose(
                 listOf(LyricsCandidate("1", "夜明けのテスト曲", "", 0)),
                 "夜明けのテスト曲",
-                "Aozora Band",
+                "",
                 0
             )?.id
         )

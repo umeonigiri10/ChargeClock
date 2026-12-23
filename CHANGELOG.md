@@ -3,10 +3,19 @@
 ChargeClock の主な変更履歴です。公開準備用のドラフトであり、日付・表現は公開前に整える必要があります。
 細かな内部変更・テストのみの変更は省略しています。完全な履歴は開発本家（Private）にあります。
 
+## v2.3.0
+
+- **lrcmux の KuGou 由来を除外**：lrcmux の応答 `meta.source`（`id` / `name` / `url`）を確認し、KuGou と、v2.2.10 で削除した QQ Music・NetEase に相当する由来（`kugou` / `qq` / `netease` / `163`・各ドメインなど）は採用せず `NotFound` として次の提供元へフォールバックするようにしました。旧キャッシュに KuGou 等の由来で保存された lrcmux の結果も読み捨てます。Deezer・YouTube Music は従来どおり利用します。
+- **Unison の ETag / `If-None-Match` / `304 Not Modified` 対応**：Unison の応答ヘッダー `ETag`（前後の空白を除き、弱い ETag `W/"..."` もそのまま）を `LyricsMetadata.etag` に保存し、歌詞キャッシュを **v7** に上げました（v5・v6 も読める）。保存済みの ETag があれば Unison へのリクエストに `If-None-Match` を付け、`304` のときは保存済みの歌詞本文とメタデータを維持し取得日時（TTL）だけ新しくして再利用します。`200` のときは新しい歌詞と ETag に更新します。
+- **LRC.RED の連絡先メール**：LRC.RED に送る連絡先を公開用アドレス `umeonigiri334@gmail.com` に変更し、`app/build.gradle.kts` の `LYRICS_CONTACT_EMAIL` 既定値にしました（ビルド時の環境変数／Gradle プロパティで差し替え可能）。
+- **ライセンス確定**：プロジェクトのコードライセンスを **GPL-3.0-only** に確定し、`LICENSE` を正式な GNU GPL v3.0 本文（`Copyright (C) 2026 umeonigiri10`）に差し替えました。Unison の OSI 承認ライセンス条件を満たします（歌詞本文・提供元データは対象外）。
+- **テスト整理**：v2.2.5〜v2.2.10 の仕様変更で古くなっていた歌詞まわりのテスト（`LyricsProviderSettingsTest`・`LyricsDiagnosticsTest`・`LyricsCacheCodecTest`）を現行仕様に更新し、lrcmux 除外と Unison ETag の回帰テストを追加しました（歌詞パッケージ 243 件パス）。
+- versionCode 163
+
 ## 未リリース（公開準備）
 
 - 公開準備用リポジトリ（Private）をクリーンな初回コミットで作成
-- 個人メールアドレスをソースから除去し、ビルド設定（`LYRICS_CONTACT_EMAIL` / `lyricsContactEmail`）で渡す方式に変更
+- 個人メールアドレスをソースから除去し、ビルド設定（`LYRICS_CONTACT_EMAIL` / `lyricsContactEmail`）で渡す方式に変更（v2.3.0 で既定値を公開用アドレス `umeonigiri334@gmail.com` に設定）
 - プロジェクト URL を公開準備用リポジトリへ更新
 - テスト用の歌詞サンプルをすべて自作の短いサンプルに置き換え（実楽曲の歌詞・歌詞ファイルを含めない）
 - 公開準備用のドキュメントを追加（歌詞提供元監査・メタデータ設計・ライセンス監査・プライバシーポリシー等）

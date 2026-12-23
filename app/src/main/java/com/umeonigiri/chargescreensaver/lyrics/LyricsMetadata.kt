@@ -46,6 +46,13 @@ data class LyricsMetadata(
     val sourceName: String? = null,
     /** 取得日時（エポック ms）。 */
     val fetchedAtMs: Long? = null,
+    /**
+     * v2.3.0: 提供元が返した ETag（前後の空白だけを除いた値。`W/"..."` の弱い ETag もそのまま）。
+     *
+     * Unison は `GET /lyrics` の応答に ETag を付け、保存した値を `If-None-Match` で送ると
+     * 歌詞が変わっていないとき 304 を返す。キャッシュ（v7）に保存し、再検証に使う。
+     */
+    val etag: String? = null,
     val licenseStatus: LyricsLicenseStatus = LyricsLicenseStatus.UNKNOWN
 ) {
     /** 表示義務のある帰属情報（Unison は曲ページ URL と投稿者名）が揃っているか。 */
