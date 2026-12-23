@@ -36,7 +36,7 @@ class LyricsProviderChainConsensusTest {
     fun `adopts the higher priority provider after two sources corroborate`() {
         val tried = mutableListOf<LyricsProvider>()
         val result = LyricsProviderChain.resolveConsensus(
-            providers = listOf(LyricsProvider.LRC_RED, LyricsProvider.AMLL, LyricsProvider.NETEASE),
+            providers = listOf(LyricsProvider.LRC_RED, LyricsProvider.AMLL, LyricsProvider.BETTER_LYRICS),
             request = request
         ) { provider ->
             tried += provider

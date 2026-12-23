@@ -295,12 +295,8 @@ class LyricsController(context: Context) {
                 if (generation != availabilityGeneration) return@launch
                 _providerAvailability.update { current -> mergeSeeded(current, seeded) }
                 // 並列数を増やさず、1つずつ順番に確認する（シートの操作は妨げない）。
-                val enabledNow = autoRequest.providers.toSet()
                 for (provider in AVAILABILITY_ORDER) {
                     if (generation != availabilityGeneration) return@launch
-                    // v2.2.9: 既定OFF（規約上リスクの高い提供元）は、設定でONにしていない限り
-                    //   こちらから問い合わせない（シートで手動選択したときだけ取りに行く）。
-                    if (provider.defaultOff && provider !in enabledNow) continue
                     val known = _providerAvailability.value[provider]
                     if (known == LyricProviderAvailability.AVAILABLE ||
                         known == LyricProviderAvailability.NOT_FOUND

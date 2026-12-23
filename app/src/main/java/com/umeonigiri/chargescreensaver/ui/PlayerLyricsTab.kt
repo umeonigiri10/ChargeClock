@@ -396,14 +396,17 @@ internal fun PlayerMiniHeader(
                 )
             }
             if (lyrics.attributionVisible) {
-                // v2.2.5: タップで提供元の切り替えシートを開く（最小タッチ領域を確保）。
-                LyricsAttributionText(
-                    text = lyrics.attributionLabel,
+                // v2.2.10: 歌詞拡大モードの2行クレジット（上＝投稿者、下＝提供元）。
+                //   依頼「歌詞拡大モード中は歌詞提供元の上に提供者を書くようにしよう」。
+                //   幅は中身に合わせるので、左の曲名・歌手名の幅を奪わない。
+                //   タップで提供元の切り替えシートを開く（最小タッチ領域を確保）。
+                LyricsAttributionStack(
+                    credit = lyrics.effectiveCreditStack,
                     color = colors.onSurfaceFaint,
                     fontSize = 9.5.sp,
                     modifier = Modifier.padding(start = 8.dp),
-                    onClick = onAttributionClick,
-                    links = lyrics.attributionLinks
+                    horizontalAlignment = Alignment.End,
+                    onClick = onAttributionClick
                 )
             }
         }
@@ -411,10 +414,12 @@ internal fun PlayerMiniHeader(
 }
 
 /**
- * 曲名・歌手名・提供元クレジットのまとまり（v1.9.0 に [PlayerSongTab] から切り出し）。
+ * 曲名・歌手名のまとまり（v1.9.0 に [PlayerSongTab] から切り出し）。
  *
  * 曲が変わるときは、ジャケットと同じ向きにスライド＋フェードで入れ替える（v1.8.4）。
  * 縦向き（[PlayerSongTab]）と横向き（[PlayerSongTabWide]）の両方から使う。
+ * v2.2.10: 提供元クレジットはここには入れず、歌詞拡大モードでは別行の2行クレジット
+ * （[LyricsAttributionStack]）に出す。曲タブではビジュアライザーの下に従来どおり出す。
  */
 @Composable
 internal fun PlayerSongInfo(
@@ -425,14 +430,6 @@ internal fun PlayerSongInfo(
     colors: PlayerM3Colors,
     /** v1.9.7: 通常画面⇄プレーヤーの移動のために、曲名・歌手名の位置を記録する。 */
     jacketFlight: JacketFlightState? = null,
-    /**
-     * v2.1.7: 歌手名の行の右端に出す提供元クレジットを自分で描くか。
-     * 横向きの曲タブでは、右横のビジュアライザーと縦に揃えるため、
-     * 呼び出し側（[PlayerSongTabWide]）がクレジットをまとめて描くので false にする。
-     */
-    showAttribution: Boolean = true,
-    /** v2.2.5: 提供元クレジットをタップしたとき。 */
-    onAttributionClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     // 曲名・歌手名の計測が消えたら忘れる（開閉のときはフェードに任せる）。
@@ -495,43 +492,28 @@ internal fun PlayerSongInfo(
                         velocity = MediaMarquee.velocity
                     )
             )
-            if (info.artist.isNotBlank() || (showAttribution && lyrics.attributionVisible)) {
+            if (info.artist.isNotBlank()) {
                 Spacer(modifier = Modifier.height(PlayerModeStyle.TITLE_ARTIST_GAP_DP.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (info.artist.isNotBlank()) {
-                        Text(
-                            text = info.artist,
-                            color = colors.onSurfaceVariant,
-                            fontSize = PlayerModeStyle.ARTIST_FONT_SIZE_SP.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            modifier = Modifier
-                                .weight(1f)
-                                .basicMarquee(
-                                    iterations = MediaMarquee.ITERATIONS,
-                                    repeatDelayMillis = MediaMarquee.REPEAT_DELAY_MS,
-                                    initialDelayMillis = MediaMarquee.INITIAL_DELAY_MS,
-                                    velocity = MediaMarquee.velocity
-                                )
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                    if (showAttribution && lyrics.attributionVisible) {
-                        // v2.2.5: タップで提供元の切り替えシートを開く（最小タッチ領域を確保）。
-                        LyricsAttributionText(
-                            text = lyrics.attributionLabel,
-                            color = colors.onSurfaceFaint,
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(start = 8.dp),
-                            onClick = onAttributionClick,
-                            links = lyrics.attributionLinks
-                        )
-                    }
+                    Text(
+                        text = info.artist,
+                        color = colors.onSurfaceVariant,
+                        fontSize = PlayerModeStyle.ARTIST_FONT_SIZE_SP.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier
+                            .weight(1f)
+                            .basicMarquee(
+                                iterations = MediaMarquee.ITERATIONS,
+                                repeatDelayMillis = MediaMarquee.REPEAT_DELAY_MS,
+                                initialDelayMillis = MediaMarquee.INITIAL_DELAY_MS,
+                                velocity = MediaMarquee.velocity
+                            )
+                    )
                 }
             }
         }

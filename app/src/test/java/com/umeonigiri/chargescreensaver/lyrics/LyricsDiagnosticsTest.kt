@@ -88,7 +88,7 @@ class LyricsDiagnosticsTest {
         assertTrue(detail, detail.contains("TTML HTTP 200 (2行, 単語5)"))
 
         // 採用した後ろの提供元は「試していない理由」を出す。
-        assertEquals("スキップ（前の提供元で採用）", row(entry, LyricsProvider.NETEASE))
+        assertEquals("スキップ（前の提供元で採用）", row(entry, LyricsProvider.AMLL))
         assertEquals("スキップ（前の提供元で採用）", row(entry, LyricsProvider.LRCLIB))
     }
 
@@ -133,64 +133,6 @@ class LyricsDiagnosticsTest {
         assertTrue(row(entry, LyricsProvider.LRC_RED).contains("検索 通信エラー: SocketTimeoutException"))
     }
 
-    // ------------------------------------------------------------ NetEase
-
-    @Test
-    fun `netease is adopted when lrc_red has no match and lrclib is marked skipped`() {
-        val neteaseSearch = """
-            {"result":{"songs":[
-              {"id":1409311773,"name":"夜明けのテスト曲","duration":261013,"artists":[{"name":"Aozora Band"}]}
-            ]}}
-        """.trimIndent()
-        val neteaseLyric = """
-            {"lrc":{"lyric":"[00:01.430]光のしずく"},
-             "yrc":{"lyric":"[830,4980](830,380,0)光(1210,330,0)の(1540,200,0)しずく"}}
-        """.trimIndent()
-        val http = FakeHttp { url ->
-            when {
-                url.startsWith("https://lrc.red/search.json") ->
-                    LyricsHttpResponse(200, """{"hits":[{"isrc":"X1","title":"全然ちがう曲","artist":"だれか","duration":200.0}]}""")
-
-                url.startsWith("https://music.163.com/api/search/get") -> LyricsHttpResponse(200, neteaseSearch)
-                url.startsWith("https://music.163.com/api/song/lyric") -> LyricsHttpResponse(200, neteaseLyric)
-                else -> LyricsHttpResponse(404, null)
-            }
-        }
-
-        val (lookup, entry) = resolve(http)
-
-        assertEquals(LyricsProvider.NETEASE, (lookup as LyricsLookup.Found).song.provider)
-        assertEquals(LyricsProvider.NETEASE, entry.adopted)
-        assertEquals("採用: NetEase Cloud Music（同期 1行）", entry.summary)
-        assertTrue(
-            row(entry, LyricsProvider.NETEASE),
-            row(entry, LyricsProvider.NETEASE).contains("採用: 1409311773 (YRC 1行, 単語あり)")
-        )
-        // AMLL は先に試されて 404（曲なし）、その後ろの LRCLIB はスキップ
-        assertEquals("検索 HTTP 404", row(entry, LyricsProvider.AMLL))
-        assertEquals("スキップ（前の提供元で採用）", row(entry, LyricsProvider.LRCLIB))
-    }
-
-    @Test
-    fun `netease instrumental is recorded as found but not synced`() {
-        val neteaseSearch = """{"result":{"songs":[{"id":9,"name":"夜明けのテスト曲","duration":261013,"artists":[]}]}}"""
-        val http = FakeHttp { url ->
-            when {
-                url.startsWith("https://lrc.red/search.json") -> LyricsHttpResponse(200, """{"hits":[]}""")
-                url.startsWith("https://music.163.com/api/search/get") -> LyricsHttpResponse(200, neteaseSearch)
-                else -> LyricsHttpResponse(200, """{"nolyric":true}""")
-            }
-        }
-
-        val (_, entry) = resolve(http, LyricsRequest.of("夜明けのテスト曲", "", 261_013L))
-
-        assertNull(entry.adopted)
-        assertTrue(row(entry, LyricsProvider.NETEASE).contains("uncollected/nolyric"))
-        assertEquals(LyricsTraceStatus.UNSYNCED, entry.traces.first { it.provider == LyricsProvider.NETEASE }.status)
-        // 曲は見つかったが同期歌詞は無いので、画面には出ない（インスト曲として記録）。
-        assertEquals("表示なし（インスト曲・NetEase Cloud Music）", entry.summary)
-    }
-
     // ------------------------------------------------------------ 設定・キャッシュ・履歴
 
     @Test
@@ -213,7 +155,7 @@ class LyricsDiagnosticsTest {
         )
 
         assertEquals(LyricsProvider.LRCLIB, (lookup as LyricsLookup.Found).song.provider)
-        assertEquals("スキップ（設定OFF）", row(entry, LyricsProvider.NETEASE))
+        assertEquals("スキップ（設定OFF）", row(entry, LyricsProvider.AMLL))
         assertTrue(row(entry, LyricsProvider.LRC_RED).contains("一致候補なし"))
         assertTrue(row(entry, LyricsProvider.LRCLIB).contains("取得 HTTP 200 (同期 1行)"))
     }
@@ -224,7 +166,7 @@ class LyricsDiagnosticsTest {
             synced = listOf(LyricLine(0L, "一行目"), LyricLine(4_000L, "二行目")),
             plain = null,
             instrumental = false,
-            provider = LyricsProvider.NETEASE
+            provider = LyricsProvider.AMLL
         )
 
         val entry = LyricsDiagnosticRun(
@@ -236,9 +178,9 @@ class LyricsDiagnosticsTest {
         ).toEntry(LyricsLookup.Found(song))
 
         assertTrue(entry.fromCache)
-        assertEquals(LyricsProvider.NETEASE, entry.adopted)
-        assertEquals("キャッシュ · 採用: NetEase Cloud Music（同期 2行）", entry.summary)
-        assertEquals("キャッシュから表示（今回の通信なし）", row(entry, LyricsProvider.NETEASE))
+        assertEquals(LyricsProvider.AMLL, entry.adopted)
+        assertEquals("キャッシュ · 採用: AMLL（同期 2行）", entry.summary)
+        assertEquals("キャッシュから表示（今回の通信なし）", row(entry, LyricsProvider.AMLL))
         assertEquals("キャッシュを返したため未実行", row(entry, LyricsProvider.LRC_RED))
         assertEquals("夜明けのテスト曲 — Aozora Band (261秒)", entry.songLine)
         assertTrue(entry.oneLine.contains("キャッシュ"))

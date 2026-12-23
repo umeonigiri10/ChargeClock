@@ -70,7 +70,7 @@ class LyricsProviderAvailabilityStoreTest {
         var now = 10_000L
         val store = LyricProviderAvailabilityStore(dir) { now }
         store.put(song, LyricsProvider.BETTER_LYRICS, LyricProviderAvailability.AVAILABLE)
-        store.put(song, LyricsProvider.QQ_MUSIC, LyricProviderAvailability.NOT_FOUND)
+        store.put(song, LyricsProvider.AMLL, LyricProviderAvailability.NOT_FOUND)
         store.put("別の曲|歌手|200", LyricsProvider.BETTER_LYRICS, LyricProviderAvailability.NOT_FOUND)
 
         val reloaded = LyricProviderAvailabilityStore(dir) { now }
@@ -80,13 +80,13 @@ class LyricsProviderAvailabilityStoreTest {
         )
         assertEquals(
             LyricProviderAvailability.NOT_FOUND,
-            reloaded.get(song, LyricsProvider.QQ_MUSIC)
+            reloaded.get(song, LyricsProvider.AMLL)
         )
         assertEquals(
             LyricProviderAvailability.NOT_FOUND,
             reloaded.get("別の曲|歌手|200", LyricsProvider.BETTER_LYRICS)
         )
-        assertNull(reloaded.get(song, LyricsProvider.KUGOU))
-        assertNull(reloaded.get("別の曲|歌手|200", LyricsProvider.QQ_MUSIC))
+        assertNull(reloaded.get(song, LyricsProvider.UNISON))
+        assertNull(reloaded.get("別の曲|歌手|200", LyricsProvider.AMLL))
     }
 }

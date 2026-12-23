@@ -1036,6 +1036,8 @@ fun ScreensaverScreen(
     //   リンク（取れた値があるときだけ）をクレジット内に埋め込む。
     val lyricAttributionLabel = readyLyrics?.song?.attributionLabel ?: LyricsAttribution.labelFor(lyricProvider)
     val lyricAttributionLinks = readyLyrics?.song?.let { LyricsAttribution.linksFor(it) }.orEmpty()
+    // v2.2.10: 歌詞拡大モードの2行クレジット（上＝投稿者、下＝提供元）。
+    val lyricAttributionStack = readyLyrics?.song?.let { LyricsAttribution.creditStackFor(it) }
     val lyricsAttributionVisible = LyricsAttribution.isVisibleFor(
         provider = lyricProvider,
         showLyrics = settings.showLyrics,
@@ -1911,7 +1913,8 @@ fun ScreensaverScreen(
                     provider = lyricProvider,
                     attributionVisible = lyricsAttributionVisible,
                     attributionLabel = lyricAttributionLabel,
-                    attributionLinks = lyricAttributionLinks
+                    attributionLinks = lyricAttributionLinks,
+                    attributionStack = lyricAttributionStack
                 ),
                 timingOffsetMs = lyricsTimingOffsetMs,
                 positionTickMs = positionTickMs,

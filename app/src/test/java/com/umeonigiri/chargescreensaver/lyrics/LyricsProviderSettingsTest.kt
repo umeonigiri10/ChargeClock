@@ -16,7 +16,7 @@ class LyricsProviderSettingsTest {
                 LyricsProvider.LRC_RED,
                 LyricsProvider.AMLL,
                 LyricsProvider.UNISON,
-                LyricsProvider.NETEASE,
+                LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.LRCLIB
             ),
             default
@@ -31,7 +31,7 @@ class LyricsProviderSettingsTest {
         assertEquals(
             listOf(
                 LyricsProvider.LRCLIB,
-                LyricsProvider.NETEASE,
+                LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.LRC_RED,
                 LyricsProvider.AMLL,
                 LyricsProvider.UNISON
@@ -44,7 +44,7 @@ class LyricsProviderSettingsTest {
                 LyricsProvider.LRC_RED,
                 LyricsProvider.AMLL,
                 LyricsProvider.UNISON,
-                LyricsProvider.NETEASE,
+                LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.LRCLIB
             ),
             LyricsProviderSettings.parseOrder("netease,SPOTIFY")
@@ -52,7 +52,7 @@ class LyricsProviderSettingsTest {
         // 小文字・重複・空白も許す（保存した並びは保たれる）
         val deduped = LyricsProviderSettings.parseOrder("netease, lrc_red,netease")
         assertEquals(
-            listOf(LyricsProvider.NETEASE, LyricsProvider.LRC_RED),
+            listOf(LyricsProvider.BETTER_LYRICS, LyricsProvider.LRC_RED),
             deduped.filter {
                 it != LyricsProvider.AMLL && it != LyricsProvider.UNISON && it != LyricsProvider.LRCLIB
             }
@@ -68,7 +68,7 @@ class LyricsProviderSettingsTest {
                 LyricsProvider.LRC_RED,
                 LyricsProvider.AMLL,
                 LyricsProvider.UNISON,
-                LyricsProvider.NETEASE,
+                LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.LRCLIB
             ),
             LyricsProviderSettings.parseOrder("LRC_RED,NETEASE,LRCLIB")
@@ -76,7 +76,7 @@ class LyricsProviderSettingsTest {
         // 並べ替えていた人の並びは壊さない（保存順はそのまま・AMLL は LRC_RED の直後）
         assertEquals(
             listOf(
-                LyricsProvider.NETEASE,
+                LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.LRC_RED,
                 LyricsProvider.AMLL,
                 LyricsProvider.UNISON,
@@ -139,8 +139,8 @@ class LyricsProviderSettingsTest {
 
     @Test
     fun `encoding and parsing round trips`() {
-        val order = listOf(LyricsProvider.NETEASE, LyricsProvider.LRCLIB, LyricsProvider.LRC_RED)
-        val enabled = setOf(LyricsProvider.NETEASE, LyricsProvider.LRC_RED, LyricsProvider.AMLL)
+        val order = listOf(LyricsProvider.BETTER_LYRICS, LyricsProvider.LRCLIB, LyricsProvider.LRC_RED)
+        val enabled = setOf(LyricsProvider.BETTER_LYRICS, LyricsProvider.LRC_RED, LyricsProvider.AMLL)
 
         // 保存した並びの相対順は保たれ、足りないものは既定の位置に補われる
         val restored = LyricsProviderSettings.parseOrder(LyricsProviderSettings.encodeOrder(order))
@@ -167,10 +167,10 @@ class LyricsProviderSettingsTest {
 
     @Test
     fun `active keeps only enabled providers in priority order`() {
-        val order = listOf(LyricsProvider.NETEASE, LyricsProvider.LRC_RED, LyricsProvider.LRCLIB)
+        val order = listOf(LyricsProvider.BETTER_LYRICS, LyricsProvider.LRC_RED, LyricsProvider.LRCLIB)
         assertEquals(
-            listOf(LyricsProvider.NETEASE, LyricsProvider.LRCLIB),
-            LyricsProviderSettings.active(order, setOf(LyricsProvider.NETEASE, LyricsProvider.LRCLIB))
+            listOf(LyricsProvider.BETTER_LYRICS, LyricsProvider.LRCLIB),
+            LyricsProviderSettings.active(order, setOf(LyricsProvider.BETTER_LYRICS, LyricsProvider.LRCLIB))
         )
         assertTrue(
             LyricsProviderSettings.active(order, emptySet()).isEmpty()
@@ -180,7 +180,7 @@ class LyricsProviderSettingsTest {
     @Test
     fun `move swaps neighbours and stops at the ends`() {
         val order = listOf(
-            LyricsProvider.NETEASE,
+            LyricsProvider.BETTER_LYRICS,
             LyricsProvider.LRC_RED,
             LyricsProvider.AMLL,
             LyricsProvider.LRCLIB
@@ -188,7 +188,7 @@ class LyricsProviderSettingsTest {
         assertEquals(
             listOf(
                 LyricsProvider.LRC_RED,
-                LyricsProvider.NETEASE,
+                LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.AMLL,
                 LyricsProvider.UNISON,
                 LyricsProvider.LRCLIB
@@ -197,7 +197,7 @@ class LyricsProviderSettingsTest {
         )
         assertEquals(
             listOf(
-                LyricsProvider.NETEASE,
+                LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.AMLL,
                 LyricsProvider.LRC_RED,
                 LyricsProvider.UNISON,
@@ -210,7 +210,7 @@ class LyricsProviderSettingsTest {
             LyricsProvider.LRC_RED,
             LyricsProvider.AMLL,
             LyricsProvider.UNISON,
-            LyricsProvider.NETEASE,
+            LyricsProvider.BETTER_LYRICS,
             LyricsProvider.LRCLIB
         )
         assertEquals(top, LyricsProviderSettings.move(top, LyricsProvider.LRC_RED, -1))
@@ -218,7 +218,7 @@ class LyricsProviderSettingsTest {
         val bottom = listOf(
             LyricsProvider.AMLL,
             LyricsProvider.UNISON,
-            LyricsProvider.NETEASE,
+            LyricsProvider.BETTER_LYRICS,
             LyricsProvider.LRCLIB,
             LyricsProvider.LRC_RED
         )
@@ -227,7 +227,8 @@ class LyricsProviderSettingsTest {
 
     @Test
     fun `parseProvider falls back when the cache has an unknown name`() {
-        assertEquals(LyricsProvider.NETEASE, LyricsProviderSettings.parseProvider("NETEASE"))
+        assertEquals(LyricsProvider.LRCLIB, LyricsProviderSettings.parseProvider("NETEASE"))
+        assertNull(LyricsProviderSettings.parseProviderOrNull("NETEASE"))
         assertEquals(LyricsProvider.LRCLIB, LyricsProviderSettings.parseProvider("SPOTIFY"))
         assertEquals(LyricsProvider.LRCLIB, LyricsProviderSettings.parseProvider(null))
     }
@@ -236,7 +237,7 @@ class LyricsProviderSettingsTest {
     fun `lrc_red and unison require the credit`() {
         assertTrue(LyricsProvider.LRC_RED.attributionRequired)
         assertEquals("Lyrics by lrc.red", LyricsProvider.LRC_RED.attributionLabel)
-        assertEquals("Lyrics by NetEase", LyricsProvider.NETEASE.attributionLabel)
+        assertEquals("Lyrics by Better Lyrics", LyricsProvider.BETTER_LYRICS.attributionLabel)
         assertEquals("Lyrics by LRCLIB", LyricsProvider.LRCLIB.attributionLabel)
         assertEquals("Lyrics by AMLL", LyricsProvider.AMLL.attributionLabel)
         assertEquals("https://amll.dev", LyricsProvider.AMLL.siteUrl)

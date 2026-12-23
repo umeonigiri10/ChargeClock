@@ -205,27 +205,18 @@ internal fun LyricProviderSheet(
                                 badgeText = null,
                                 onClick = { onSelect(null) }
                             )
-                            // 各提供元（通信するものすべて。設定OFFのものも個別指定なら選べる）
+                            // 各提供元（通信するものすべて6つ。設定OFFのものも個別指定なら選べる）
                             val activeNow = (lyricsState as? LyricsUiState.Ready)?.song?.provider
                             LyricsProvider.SELECTABLE_ORDER.forEach { provider ->
                                 val isActive = provider in autoProviders
                                 val state = availability[provider] ?: LyricProviderAvailability.CHECKING
-                                // v2.2.9: 既定OFFの提供元は、設定でONにしていなければこちらから確認しない。
-                                val notChecked = provider.defaultOff && !isActive
                                 ProviderOptionRow(
                                     title = provider.displayName,
                                     subtitle = provider.description,
                                     selected = selectedProvider == provider,
                                     showing = activeNow == provider,
-                                    badgeText = if (notChecked) {
-                                        provider.riskCaution ?: "既定OFF"
-                                    } else {
-                                        availabilityBadge(
-                                            state,
-                                            if (isActive) provider.riskCaution else listOfNotNull("設定OFF", provider.riskCaution).joinToString("・")
-                                        )
-                                    },
-                                    dimmed = notChecked || !state.isAvailable,
+                                    badgeText = availabilityBadge(state, if (isActive) null else "設定OFF"),
+                                    dimmed = !state.isAvailable,
                                     onClick = { onSelect(provider) }
                                 )
                             }

@@ -4,8 +4,8 @@ package com.umeonigiri.chargescreensaver.lyrics
  * 歌詞の中の1単語（または1音節）と、その歌い始め・歌い終わり（v1.6.0）。
  *
  * Apple Music やカラオケのように、現在行の中で「もう歌った単語」を明るく、
- * 「これから歌う単語」を控えめに描くために使う。TTML（lrc.red）と
- * YRC（NetEase Cloud Music）がこの単位のタイムスタンプを持つ。
+ * 「これから歌う単語」を控えめに描くために使う。TTML（lrc.red・AMLL・Unison など）や
+ * 単語同期の歌詞がこの単位のタイムスタンプを持つ。
  *
  * [text] は前後の単語との区切り（英語の空白など）もそのまま含む。
  */

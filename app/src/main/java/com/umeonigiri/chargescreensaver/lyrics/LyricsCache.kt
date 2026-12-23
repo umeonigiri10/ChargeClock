@@ -106,7 +106,10 @@ object LyricsCacheCodec {
             "unavailable" -> LyricsCacheEntry(at, LyricsLookup.Unavailable)
             "found" -> {
                 val song = json.optJSONObject("song") ?: return null
-                val provider = LyricsProviderSettings.parseProvider(song.optString("provider", ""))
+                // v2.2.10: 削除済みの提供元（QQ_MUSIC / NETEASE / KUGOU）で保存された古いキャッシュは
+                //   別の提供元として誤表示せず、そのまま無視（読み捨て）する。
+                val provider = LyricsProviderSettings.parseProviderOrNull(song.optString("provider", ""))
+                    ?: return null
                 LyricsCacheEntry(
                     at,
                     LyricsLookup.Found(

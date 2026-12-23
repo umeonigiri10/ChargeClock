@@ -201,7 +201,7 @@ class UrlConnectionLyricsHttp(
  *  - LRCLIB: 利用条件は「アプリ名・版・ホームページ/プロジェクトのリンク **または**
  *    メールアドレス」（2026-12-16 に https://lrclib.net/docs で確認）。リンク
  *    （[PROJECT_URL]）を入れているので条件を満たすため、連絡先は送らない。
- *  - AMLL・NetEase・Unison: 連絡先は求められていないので、アプリ名と版・リポジトリだけ。
+ *  - AMLL・Unison・Better Lyrics・lrcmux: 連絡先は求められていないので、アプリ名と版・リポジトリだけ。
  * 送るのは `Accept` などのヘッダーだけで、メールアドレスが URL やクエリに載ることはない。
  */
 object LyricsApi {
@@ -275,14 +275,6 @@ object LyricsApi {
     fun amllLyricUrl(id: String): String =
         "https://api.amll.dev/v1/lyrics/get?id=" + idEncode(id)
 
-    /** NetEase の検索。 */
-    fun neteaseSearchUrl(request: LyricsRequest): String =
-        "https://music.163.com/api/search/get?s=" + encode(query(request)) + "&type=1&limit=10"
-
-    /** NetEase の歌詞（単語同期 yrc と行同期 lrc）。 */
-    fun neteaseLyricUrl(songId: String): String =
-        "https://music.163.com/api/song/lyric?id=${idEncode(songId)}&lv=1&yv=1&tv=0"
-
     /**
      * Unison（unison.betterlyrics.org）の検索（試験追加）。
      *
@@ -312,12 +304,6 @@ object LyricsApi {
     /** lrc.red のヘッダー。 */
     val LRC_RED_HEADERS: Map<String, String> = mapOf("Accept" to "application/json, text/plain, */*")
 
-    /** NetEase のヘッダー（Referer が無いと弾かれることがある）。 */
-    val NETEASE_HEADERS: Map<String, String> = mapOf(
-        "Referer" to "https://music.163.com/",
-        "Accept" to "application/json"
-    )
-
     /** Unison の検索で取る候補の最大数。 */
     private const val UNISON_SEARCH_LIMIT = 5
 
@@ -334,14 +320,6 @@ object LyricsApi {
     fun betterLyricsUrl(request: LyricsRequest): String =
         betterLyricsPathUrl("/getLyrics", request)
 
-    /** QQ Music（Better Lyrics 経由）の歌詞取得URL。中身は QRC（単語同期）の XML。 */
-    fun qqMusicUrl(request: LyricsRequest): String =
-        betterLyricsPathUrl("/qq/getLyrics", request)
-
-    /** KuGou（Better Lyrics 経由）の歌詞取得URL。中身は行同期の LRC。 */
-    fun kugouUrl(request: LyricsRequest): String =
-        betterLyricsPathUrl("/kugou/getLyrics", request)
-
     private fun betterLyricsPathUrl(path: String, request: LyricsRequest): String {
         val sb = StringBuilder("https://api.betterlyrics.org").append(path)
             .append("?s=").append(encode(request.title))
@@ -350,7 +328,7 @@ object LyricsApi {
         return sb.toString()
     }
 
-    /** Better Lyrics（本体・QQ・KuGou）のヘッダー。 */
+    /** Better Lyrics のヘッダー。 */
     val BETTER_LYRICS_HEADERS: Map<String, String> = mapOf("Accept" to "application/json")
 
     /**

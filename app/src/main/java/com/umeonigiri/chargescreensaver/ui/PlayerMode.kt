@@ -164,10 +164,22 @@ internal data class PlayerLyricsInfo(
     val attributionVisible: Boolean = false,
     val attributionLabel: String = LyricsAttribution.LABEL,
     /** v2.2.9: クレジット内のリンク（Unison の曲ページ・投稿者、lrc.red など）。 */
-    val attributionLinks: List<AttributionLink> = emptyList()
+    val attributionLinks: List<AttributionLink> = emptyList(),
+    /**
+     * v2.2.10: 歌詞拡大モードの2行クレジット（上段＝投稿者 `submitted by 名前`、
+     * 下段＝提供元 `Lyrics from Unison`）。null なら [attributionLabel] から1行だけ作る。
+     */
+    val attributionStack: LyricsCreditStack? = null
 ) {
     /** いま出せる歌詞があるか。 */
     val hasLines: Boolean get() = lines.isNotEmpty()
+
+    /** v2.2.10: 画面に出す2行クレジット（未設定なら従来のラベルだけの下段）。 */
+    val effectiveCreditStack: LyricsCreditStack
+        get() = attributionStack ?: LyricsCreditStack(
+            providerLine = attributionLabel,
+            providerLinks = attributionLinks
+        )
 }
 
 /**
@@ -654,7 +666,8 @@ internal fun PlayerMode(
                     // 歌詞タブの大ジャケット（通知なし時）の固定サイズ。通知でミニヘッダーへ
                     //   切り替わるあいだも退場側を毎フレーム縮めないので、scaleOut / fade が素直に動く。
                     val wideLyricsInfoBlockDp = PlayerModeStyle.SONG_INFO_HEIGHT_DP +
-                        PlayerModeStyle.ART_TO_TITLE_GAP_DP
+                        PlayerModeStyle.ART_TO_TITLE_GAP_DP +
+                        PlayerModeStyle.LYRICS_CREDIT_BLOCK_DP
                     val wideLyricsBigArtSizeDp = OrientationLayout.playerArtSizeDp(
                         paneWidthDp = wideLeftPaneWidthDp,
                         paneHeightDp = (wideTabAreaHeightDp -
@@ -873,14 +886,15 @@ internal fun PlayerMode(
                                                                             .testTag("playerLyricsWideInfoSlot"),
                                                                         contentAlignment = Alignment.CenterStart
                                                                     ) {
-                                        PlayerSongInfo(
+                                                                        PlayerSongInfo(
                                                                             media = media,
                                                                             trackKey = wideTrackKey,
                                                                             direction = wideDirection,
                                                                             lyrics = lyrics,
                                                                             colors = colors,
                                                                             jacketFlight = jacketFlight,
-                                                                            onAttributionClick = { onAttributionClick(lyrics.provider) },
+                                                                            // v2.2.10: 提供元のクレジットは下の別行（2行）に出す。
+                                                                            //   ここでは出さないので、アーティスト名が横幅いっぱいに出る。
                                                                             // v2.1.23: 曲タブ右ペインの曲名・歌手名から同じキーで
                                                                             //   この枠へ、ジャケットと同じ boundsTransform（同じ時間・
                                                                             //   曲線・遅延）で滑らかに移す。文字は Fit の縮尺で運ぶ。
@@ -896,6 +910,26 @@ internal fun PlayerMode(
                                                                                     boundsTransform = wideArtBoundsTransform
                                                                                 )
                                                                         )
+                                                                    }
+                                                                    // ③ v2.2.10: 歌詞拡大モードの2行クレジット（上＝投稿者、下＝提供元）。
+                                                                    //   依頼「歌詞拡大モード中は歌詞提供元の上に提供者を書くようにしよう」。
+                                                                    //   曲名・歌手名の行とは別の行にして、アーティスト名が切れないようにする。
+                                                                    Box(
+                                                                        modifier = Modifier
+                                                                            .fillMaxWidth()
+                                                                            .height(PlayerModeStyle.LYRICS_CREDIT_BLOCK_DP.dp)
+                                                                            .padding(horizontal = 4.dp)
+                                                                            .testTag("playerLyricsWideCreditSlot"),
+                                                                        contentAlignment = Alignment.CenterStart
+                                                                    ) {
+                                                                        if (lyrics.attributionVisible) {
+                                                                            LyricsAttributionStack(
+                                                                                credit = lyrics.effectiveCreditStack,
+                                                                                color = colors.onSurfaceFaint,
+                                                                                fontSize = 10.sp,
+                                                                                onClick = { onAttributionClick(lyrics.provider) }
+                                                                            )
+                                                                        }
                                                                     }
                                                                 }
                                                             }

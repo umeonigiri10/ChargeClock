@@ -94,6 +94,9 @@ class LyricProviderAvailabilityStore(
             val keys = items.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
+                // v2.2.10: 削除済みの提供元（QQ_MUSIC / NETEASE / KUGOU）の確認結果は無視する。
+                val providerName = key.substringAfterLast('|', "")
+                if (LyricsProviderSettings.parseProviderOrNull(providerName) == null) continue
                 val item = items.optJSONObject(key) ?: continue
                 val state = runCatching {
                     LyricProviderAvailability.valueOf(item.optString("state"))

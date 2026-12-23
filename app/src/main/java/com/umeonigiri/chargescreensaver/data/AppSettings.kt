@@ -95,7 +95,7 @@ data class AppSettings(
     val showLyricsAttribution: Boolean = true,
     // v1.4.7: 提供元（Lyrics by LRCLIB）を出す場所（既定は音楽部分の右上）
     val lyricsAttributionPosition: LyricsAttributionPosition = LyricsAttributionPosition.MEDIA_TOP_RIGHT,
-    // v1.6.0: 歌詞の提供元（LRC.RED / NetEase / LRCLIB）の優先順位とON/OFF
+    // v1.6.0: 歌詞の提供元の優先順位とON/OFF
     val lyricsProviderOrder: List<LyricsProvider> = LyricsProvider.DEFAULT_ORDER,
     val lyricsEnabledProviders: Set<LyricsProvider> = LyricsProvider.DEFAULT_ORDER.toSet(),
     // v1.6.9: 歌詞のタイミング調整（ミリ秒。＋で早く、－で遅く。既定は0.2秒早める）

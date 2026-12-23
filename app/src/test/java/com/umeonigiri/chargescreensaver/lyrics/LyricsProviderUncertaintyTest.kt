@@ -36,14 +36,6 @@ class LyricsProviderUncertaintyTest {
         )
         assertTrue(
             LyricsProviderClient(FakeHttp { LyricsHttpResponse(429, "slow") })
-                .attempt(LyricsProvider.QQ_MUSIC, request).uncertain
-        )
-        assertTrue(
-            LyricsProviderClient(FakeHttp { LyricsHttpResponse(429, "slow") })
-                .attempt(LyricsProvider.KUGOU, request).uncertain
-        )
-        assertTrue(
-            LyricsProviderClient(FakeHttp { LyricsHttpResponse(429, "slow") })
                 .attempt(LyricsProvider.LRCMUX, request).uncertain
         )
     }

@@ -4,7 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Text
@@ -35,9 +37,26 @@ import com.umeonigiri.chargescreensaver.lyrics.LyricsSong
 data class AttributionLink(val text: String, val url: String)
 
 /**
+ * v2.2.10: 歌詞拡大モード（プレーヤーの歌詞タブ）に縦2行で出すクレジット。
+ *
+ *  - 上段 [submitterLine]：`submitted by 名前`（投稿者が分かる提供元だけ。無ければ null）
+ *  - 下段 [providerLine]：`Lyrics from Unison` などの提供元クレジット
+ *
+ * 依頼：「歌詞拡大モード中は歌詞提供元の上に提供者を書くようにしよう」。
+ * 上段の投稿者名は [submitterLinks]、下段の提供元は [providerLinks] のインラインリンクになる。
+ */
+data class LyricsCreditStack(
+    val submitterLine: String? = null,
+    val submitterLinks: List<AttributionLink> = emptyList(),
+    val providerLine: String,
+    val providerLinks: List<AttributionLink> = emptyList()
+)
+
+/**
  * 歌詞の提供元のクレジット（v1.4.6 / v1.6.0）。
  *
- * 歌詞は3つの提供元（LRC.RED / NetEase Cloud Music / LRCLIB）から取得している。
+ * 歌詞は複数の提供元（LRC.RED / AMLL / Better Lyrics / Unison / LRCLIB / lrcmux、
+ * および自分のファイル）から取得している。
  * どこから来た歌詞かを画面に控えめに添えておく。lrc.red の歌詞は利用条件として、
  * 設定の「提供元を表示」がOFFでも必ず出す。
  * 文字の大きさ・薄さ・表示条件をここにまとめ、パネルと設定画面の両方で同じ文言を使う。
@@ -129,6 +148,33 @@ object LyricsAttribution {
     }
 
     /**
+     * v2.2.10: 歌詞拡大モードの2行クレジットを、表示中の歌詞（[song]）のメタデータから作る。
+     *
+     *  - 上段：`submitted by <投稿者>`（Unison の submitter、AMLL の authorUsernames など。
+     *    投稿者が無い提供元は null で、下段の提供元だけを出す）。
+     *  - 下段：提供元のクレジット（`Lyrics from Unison` など）。
+     *  - インラインリンク：投稿者名 → 投稿者プロフィール、提供元 → 曲ページ/提供元サイト
+     *    （値が取れていない URL は作らない）。
+     */
+    fun creditStackFor(song: LyricsSong): LyricsCreditStack {
+        val metadata = song.metadata
+        val submitterName = metadata.submitter?.takeIf { it.isNotBlank() }
+        val submitterUrl = metadata.submitterUrl?.takeIf { it.isNotBlank() }
+        val submitterLink = if (submitterName != null && submitterUrl != null) {
+            AttributionLink(submitterName, submitterUrl)
+        } else {
+            null
+        }
+        val providerLinks = linksFor(song).filterNot { it == submitterLink }
+        return LyricsCreditStack(
+            submitterLine = metadata.submitterAttributionLine,
+            submitterLinks = listOfNotNull(submitterLink),
+            providerLine = song.provider.attributionLabel,
+            providerLinks = providerLinks
+        )
+    }
+
+    /**
      * v2.2.9: 提供元シートに並べるリンク（曲ページ・投稿者・出典）。
      * 値が無いものは作らない（URL を捊造しない）。
      */
@@ -191,6 +237,124 @@ internal fun rememberUrlOpener(): (String) -> Unit {
 }
 
 /**
+ * v2.2.10: 歌詞拡大モード用の2行クレジット表示。
+ *
+ * 上段に投稿者（`submitted by 名前`）、下段に提供元（`Lyrics from Unison`）を縦に並べる。
+ * 投稿者が分からない提供元は下段の提供元だけを出す。
+ *
+ * タップできるとき（[onClick] が渡されているとき）は、見た目は小さく控えめのまま、
+ * タッチ領域を最低 [LyricsAttribution.MIN_TOUCH_DP] dp 確保する（提供元切り替えシートを開く）。
+ * 各行のインラインリンク（投稿者プロフィール・曲ページなど）は従来どおりタップで開く。
+ * 右端・左端の揃えは [horizontalAlignment] で指定する（幅は中身に合わせるので、
+ * 横並びの Row の中に置いても曲名・歌手名の幅を奪わない）。
+ */
+@Composable
+internal fun LyricsAttributionStack(
+    credit: LyricsCreditStack,
+    color: Color,
+    fontSize: TextUnit = LyricsAttribution.FONT_SIZE_SP.sp,
+    modifier: Modifier = Modifier,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    onClick: (() -> Unit)? = null
+) {
+    val clickModifier = if (onClick != null) {
+        Modifier
+            .heightIn(min = LyricsAttribution.MIN_TOUCH_DP.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = LyricsAttribution.SWITCH_ON_CLICK_LABEL,
+                onClick = onClick
+            )
+    } else {
+        Modifier
+    }
+    val urlOpener = rememberUrlOpener()
+    val linkListener = remember(urlOpener) {
+        androidx.compose.ui.text.LinkInteractionListener { annotation ->
+            (annotation as? LinkAnnotation.Url)?.url?.let(urlOpener)
+        }
+    }
+    Column(
+        modifier = modifier.then(clickModifier),
+        horizontalAlignment = horizontalAlignment,
+        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
+    ) {
+        credit.submitterLine?.takeIf { it.isNotBlank() }?.let { line ->
+            CreditLineText(
+                text = line,
+                links = credit.submitterLinks,
+                color = color,
+                fontSize = fontSize,
+                linkListener = linkListener
+            )
+        }
+        CreditLineText(
+            text = credit.providerLine,
+            links = credit.providerLinks,
+            color = color,
+            fontSize = fontSize,
+            linkListener = linkListener
+        )
+    }
+}
+
+/** 2行クレジットの1行ぶん（1行・折り返しなし。インラインリンクを埋め込む）。 */
+@Composable
+private fun CreditLineText(
+    text: String,
+    links: List<AttributionLink>,
+    color: Color,
+    fontSize: TextUnit,
+    linkListener: androidx.compose.ui.text.LinkInteractionListener
+) {
+    val annotated = rememberCreditText(text, links, color, linkListener)
+    Text(
+        text = annotated,
+        color = color,
+        fontSize = fontSize,
+        fontWeight = FontWeight.Normal,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+/** クレジット文字にインラインリンクを埋め込んだ [AnnotatedString] を作る（見つからないリンクは無視）。 */
+@Composable
+private fun rememberCreditText(
+    text: String,
+    links: List<AttributionLink>,
+    color: Color,
+    linkListener: androidx.compose.ui.text.LinkInteractionListener
+): AnnotatedString = remember(text, links, color, linkListener) {
+    if (links.isEmpty()) {
+        AnnotatedString(text)
+    } else {
+        val linkStyle = SpanStyle(
+            color = color,
+            textDecoration = TextDecoration.Underline,
+            fontWeight = FontWeight.Medium
+        )
+        buildAnnotatedString {
+            var cursor = 0
+            links.forEach { link ->
+                if (link.text.isEmpty()) return@forEach
+                val index = text.indexOf(link.text, cursor)
+                if (index < 0) return@forEach
+                append(text.substring(cursor, index))
+                withLink(LinkAnnotation.Url(link.url, TextLinkStyles(style = linkStyle), linkListener)) {
+                    append(link.text)
+                }
+                cursor = index + link.text.length
+            }
+            append(text.substring(cursor))
+        }
+    }
+}
+
+/**
  * `Lyrics by 〜` のクレジット表示（v2.2.5）。
  *
  * タップできるとき（[onClick] が渡されているとき）は、見た目は小さく控えめのまま、
@@ -227,31 +391,7 @@ internal fun LyricsAttributionText(
             (annotation as? LinkAnnotation.Url)?.url?.let(urlOpener)
         }
     }
-    val annotated = remember(text, links, color, linkListener) {
-        if (links.isEmpty()) {
-            AnnotatedString(text)
-        } else {
-            val linkStyle = SpanStyle(
-                color = color,
-                textDecoration = TextDecoration.Underline,
-                fontWeight = FontWeight.Medium
-            )
-            buildAnnotatedString {
-                var cursor = 0
-                links.forEach { link ->
-                    if (link.text.isEmpty()) return@forEach
-                    val index = text.indexOf(link.text, cursor)
-                    if (index < 0) return@forEach
-                    append(text.substring(cursor, index))
-                    withLink(LinkAnnotation.Url(link.url, TextLinkStyles(style = linkStyle), linkListener)) {
-                        append(link.text)
-                    }
-                    cursor = index + link.text.length
-                }
-                append(text.substring(cursor))
-            }
-        }
-    }
+    val annotated = rememberCreditText(text, links, color, linkListener)
     Box(
         modifier = modifier.then(clickModifier),
         contentAlignment = Alignment.Center

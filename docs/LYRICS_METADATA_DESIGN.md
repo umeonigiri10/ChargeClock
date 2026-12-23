@@ -1,7 +1,7 @@
 # 歌詞メタデータ設計案（提供元情報を失わないために）
 
 - 作成日：2026-12-23
-- 位置づけ：設計案（ドラフト）。既存の歌詞表示・同期・スクロール・背景ボーカル・キャッシュ互換を壊さずに、提供元情報を保持・表示できるようにするための提案。**2026-12-23 の v2.2.9 で以下を実装済み**（実装状況は本文末の「10. v2.2.9 実装状況」を参照）。
+- 位置づけ：設計案（ドラフト）。既存の歌詞表示・同期・スクロール・背景ボーカル・キャッシュ互換を壊さずに、提供元情報を保持・表示できるようにするための提案。**2026-12-23 の v2.2.9 で以下を実装済み**（実装状況は本文末の「10. v2.2.9 実装状況」を参照）。さらに同日の **v2.2.10 で非公式3提供元（QQ Music / NetEase / KuGou）を削除して6提供元に整理し、歌詞拡大モードの帰属表示を2行（上=投稿者 `submitted by 〜`・下=提供元）に変更**（「11. v2.2.10 実装状況」を参照）。
 - 関連：`docs/LYRICS_AUDIT.md`、`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/`
 
 ## 1. 目的
@@ -28,9 +28,9 @@
 | フィールド | 型 | 内容 | 例（架空のサンプル） |
 | --- | --- | --- | --- |
 | `provider` | `LyricsProvider` | 提供元 ID（既存の enum をそのまま使う） | `UNISON` |
-| `songId` | `String?` | 提供元側の楽曲 ID。Unison は `videoId` を優先（無ければ数値 `id`）。NetEase は曲 ID、LRCLIB はレコード ID、LRC.RED は ISRC、AMLL は数値 ID、lrcmux は ISRC（あれば） | `"VIDEO_ID_EXAMPLE"` |
+| `songId` | `String?` | 提供元側の楽曲 ID。Unison は `videoId` を優先（無ければ数値 `id`）。LRCLIB はレコード ID、LRC.RED は ISRC、AMLL は数値 ID、lrcmux は ISRC（あれば） | `"VIDEO_ID_EXAMPLE"` |
 | `providerUrl` | `String?` | 提供元の楽曲ページ URL。取得できた場合のみ | `"https://unison.betterlyrics.org/song/VIDEO_ID_EXAMPLE"` |
-| `submitter` | `String?` | 投稿者名（Unison は `submitter.displayName`。LRCLIB・LRC.RED・Better Lyrics・NetEase・QQ・KuGou・lrcmux は投稿者情報なし → `null`） | `"sample_curator"` |
+| `submitter` | `String?` | 投稿者名（Unison は `submitter.displayName`、AMLL は `authorUsernames` 先頭。LRCLIB・LRC.RED・Better Lyrics・lrcmux は投稿者情報なし → `null`） | `"sample_curator"` |
 | `submitterUrl` | `String?` | 投稿者プロフィール URL（Unison は `https://unison.betterlyrics.org/curator/<submitter.keyId>`） | `"https://unison.betterlyrics.org/curator/KEY_EXAMPLE"` |
 | `fetchedAt` | `Long?`（エポック ms） | 取得日時（キャッシュの `at` と同じでもよい。再取得で更新） | `1700000000000` |
 | `licenseStatus` | `LyricsLicenseStatus` | 利用条件の確認状態（下記） | `ATTRIBUTION_REQUIRED` |
@@ -43,7 +43,7 @@
 | `ATTRIBUTION_REQUIRED` | 提供元の条件でクレジット／リンク表示が必須（実装で表示していることを前提に記録） | `LRC_RED`, `UNISON` |
 | `ATTRIBUTION_RECOMMENDED` | クレジット表示が推奨（必須とまでは確認されていない） | `AMLL`, `BETTER_LYRICS`, `LRCMUX` |
 | `NO_ATTRIBUTION_REQUIREMENT_CONFIRMED` | 表示義務の記載は確認範囲で見つからず、API 利用条件（UA 等）は満たしている | `LRCLIB` |
-| `UNVERIFIED` | 利用条件・歌詞の権利が未確認 | `QQ_MUSIC`, `NETEASE`, `KUGOU`（権利面で利用保留） |
+| `UNVERIFIED` | 利用条件・歌詞の権利が未確認 | （v2.2.10 で `QQ_MUSIC`, `NETEASE`, `KUGOU` を削除したため現在割当なし。旧キャッシュ読み戻し用に列挙のみ残存） |
 | `UNKNOWN` | 未設定・不明 | 既定値 |
 
 > `licenseStatus` は「利用条件の確認状態」であり、法的な許可証明ではない。監査結果（`docs/LYRICS_AUDIT.md`）の状態と対応させ、条件が変わったらコード（`LyricsProvider` の定義）と監査書を一緒に更新する。
@@ -55,11 +55,11 @@
 | LRC.RED | ISRC（検索ヒットの `isrc`） | 曲固有 URL の公式仕様は未確認。`https://lrc.red` トップは既知 | なし（API に投稿者情報なし） | クレジットは `Lyrics by lrc.red` 必須＋トップへのリンク義務。推測で曲 URL を作らず、確認できるまで `providerUrl = null`（UI は `https://lrc.red` の固定リンクで代替可） |
 | Unison | `videoId`（優先）/ 数値 `id` | `https://unison.betterlyrics.org/song/<videoId>` | `submitter.displayName` / `https://unison.betterlyrics.org/curator/<submitter.keyId>` | **公式に必須**・期限 2027-02-07。`videoId` が無い場合は URL を作らない |
 | Better Lyrics | なし | `https://betterlyrics.org`（トップのみ） | なし | レスポンスに曲 ID・投稿者なし |
-| AMLL | 数値 `id` | 楽曲ページの概念なし（`https://amll.dev` 等の固定リンク） | API は `authorUsernames` / `authorIds`（GitHub）を持つが現状未取得。取得できたら「TTML 作者」として `submitter` に使えるか検討（公式は表示を「強制ではない」としている） | `authorUsernames` を GitHub プロフィール URL にするかは将来検討。捏造しない |
-| QQ Music（Better Lyrics 経由） | なし | `https://y.qq.com`（トップのみ） | なし | 権利面は利用保留 |
-| NetEase | 曲 ID（検索ヒットの `id`） | 曲 URL の公式仕様は未確認（`https://music.163.com` トップのみ） | なし | 権利面は利用保留 |
+| AMLL | 数値 `id` | 楽曲ページの概念なし（`https://amll.dev` 等の固定リンク） | API は `authorUsernames` / `authorIds`（GitHub）を持つ。v2.2.9 で `authorUsernames` 先頭を `submitter`、`https://github.com/<username>` を `submitterUrl` として保持（公式は表示を「強制ではない」） | `authorUsernames` を GitHub プロフィール URL にするかは将来検討。捏造しない |
+| QQ Music（Better Lyrics 経由） | — | — | — | **削除済み（v2.2.10）** |
+| NetEase | — | — | — | **削除済み（v2.2.10）** |
 | LRCLIB | レコード `id` | 曲ページ URL の公式仕様は未確認（`https://lrclib.net` トップのみ） | なし（API に投稿者情報なし） | クレジット義務の記載なし |
-| KuGou（Better Lyrics 経由） | なし | `https://www.kugou.com`（トップのみ） | なし | 権利面は利用保留 |
+| KuGou（Better Lyrics 経由） | — | — | — | **削除済み（v2.2.10）** |
 | lrcmux | `track.isrc`（あれば） | `meta.source.url`（元提供元の URL）を `providerUrl` に使えるか検討 | なし | `meta.source.name` をクレジットに反映する案（例：「Lyrics by lrcmux（source: KuGou）」）。`meta.source` は現状パーサーが破棄 |
 | LOCAL | なし | なし | なし | ユーザーのファイル |
 
@@ -179,7 +179,7 @@ LyricsProviderClient.attempt
 1. `LyricsMetadata`・`LyricsLicenseStatus` を `LyricsProvider.kt`（または新規 `LyricsMetadata.kt`）に追加し、`LyricsSong` にデフォルト付きフィールドを追加（既存呼び出しはコンパイル維持）。
 2. 提供元ごとの `licenseStatus` 既定値を定義（`docs/LYRICS_AUDIT.md` の要約表と一致させる）。
 3. `UnisonResponseParser` の拡張と `LyricsProviderClient.unisonSongOf` のメタデータ設定（最優先）。
-4. 他提供元は取れる ID だけ追加（LRC.RED の isrc → songId、NetEase の id → songId など）。取れないものは null。
+4. 他提供元は取れる ID だけ追加（LRC.RED の isrc → songId、LRCLIB のレコード id → songId など）。取れないものは null。
 5. `LyricsCacheCodec` を v6 に拡張（v5 読み込み維持）。v5 の Unison を再取得する条件を追加。
 6. 共通 `LyricsCredit` composable を作り、各画面のクレジット表示へ適用（Unison の必須クレジット＋リンクを最優先、LRC.RED のリンク義務）。
 7. テスト追加（すべて自作の短いサンプル文字列・架空の videoId/keyId を使う。実在曲の歌詞・投稿者名は使わない）：
@@ -219,3 +219,10 @@ LyricsProviderClient.attempt
 - 公開時のライセンス（Unison のオープンソース条件：OSI 承認ライセンス・全ソース公開・歌詞無料）。
 - Better Lyrics / AMLL / lrcmux の元データ・歌詞本文の権利（監査のとおり未確認）。情報表示のみで権利の許諾ではない。
 - 実機での戻る操作・リンクタップ・キャッシュ移行の確認（方針によりテスト・lint・実機確認は省略、ユーザー側で確認）。
+
+## 11. v2.2.10 実装状況（2026-12-23）
+
+- **提供元の削除**：QQ Music / NetEase Cloud Music / KuGou を `LyricsProvider` enum から削除。v2.2.9 の `OPT_IN_PROVIDERS` / `defaultOff` / `riskCaution` は廃止し、`ALL_ORDER` = `DEFAULT_ORDER` = `SELECTABLE_ORDER`（6件：LRC_RED / AMLL / BETTER_LYRICS / UNISON / LRCLIB / LRCMUX）。`LEGACY_PROVIDERS` は `[LRC_RED, LRCLIB]`。
+- **メタデータの互換**：`LyricsMetadata.licenseStatusOf` から削除済み3提供元の分岐を削除（`UNVERIFIED` は列挙のみ残す）。旧設定・旧レイアウト保存値の削除済み ID は `LyricsProviderSettings.parseEnabled` / `parseOrder` が知らない名前として読み飛ばす。旧歌詞キャッシュは `LyricsProviderSettings.parseProviderOrNull` が `null` を返して読み捨てる。`provider_availability.json` の削除済み提供元の行も読み込み時に無視。
+- **2行クレジット**：`LyricsMetadata.submitterAttributionLine`（`submitted by <投稿者>`、投稿者が無ければ `null`）、`LyricsAttribution.creditStackFor(song)`（`LyricsCreditStack`：上段 submitterLine + submitterLinks、下段 providerLine + providerLinks）、`LyricsAttributionStack` composable を追加。`PlayerLyricsInfo.attributionStack`（既定 null 時は従来のラベルから下段のみ生成）を `ScreensaverScreen` から渡す。`PlayerMiniHeader`（縦画面歌詞タブ・横画面の通知あり時）と横画面歌詞タブの大ジャケット表示（`LYRICS_CREDIT_BLOCK_DP = 30dp` の別行）に配置。`PlayerSongInfo` からはインラインクレジット表示を削除。
+- **残る確認事項**：上記「10. 未実装・残る確認事項」から Unison の ETag・LRC.RED の連絡先メール・公開時ライセンス・他提供元の歌詞本文の権利は継続。

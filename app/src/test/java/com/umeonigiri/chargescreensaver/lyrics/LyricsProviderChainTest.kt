@@ -28,36 +28,33 @@ class LyricsProviderChainTest {
     fun `falls through providers that do not know the song`() {
         val tried = mutableListOf<LyricsProvider>()
         val result = LyricsProviderChain.resolve(
-            listOf(LyricsProvider.LRC_RED, LyricsProvider.NETEASE, LyricsProvider.LRCLIB)
+            listOf(LyricsProvider.LRC_RED, LyricsProvider.AMLL, LyricsProvider.LRCLIB)
         ) { provider ->
             tried += provider
             when (provider) {
                 LyricsProvider.LRC_RED -> LyricsLookup.NotFound
                 LyricsProvider.LOCAL -> LyricsLookup.NotFound
-                LyricsProvider.AMLL -> LyricsLookup.NotFound
+                LyricsProvider.AMLL -> LyricsLookup.Found(song(provider, synced = false))
                 LyricsProvider.UNISON -> LyricsLookup.NotFound
-                LyricsProvider.NETEASE -> LyricsLookup.Found(song(provider, synced = false))
+                LyricsProvider.BETTER_LYRICS -> LyricsLookup.NotFound
                 LyricsProvider.LRCLIB -> LyricsLookup.Found(song(provider, synced = true))
-                LyricsProvider.BETTER_LYRICS,
-                LyricsProvider.QQ_MUSIC,
-                LyricsProvider.KUGOU,
                 LyricsProvider.LRCMUX -> LyricsLookup.NotFound
             }
         }
         // プレーン歌詞だけの提供元があっても、後ろの同期歌詞を採用する（画面は同期歌詞だけを出す）
-        assertEquals(listOf(LyricsProvider.LRC_RED, LyricsProvider.NETEASE, LyricsProvider.LRCLIB), tried)
+        assertEquals(listOf(LyricsProvider.LRC_RED, LyricsProvider.AMLL, LyricsProvider.LRCLIB), tried)
         assertEquals(LyricsProvider.LRCLIB, (result as LyricsLookup.Found).song.provider)
     }
 
     @Test
     fun `returns plain lyrics when nothing has synced lines`() {
         val result = LyricsProviderChain.resolve(
-            listOf(LyricsProvider.NETEASE, LyricsProvider.LRCLIB)
+            listOf(LyricsProvider.AMLL, LyricsProvider.LRCLIB)
         ) { provider ->
-            if (provider == LyricsProvider.NETEASE) LyricsLookup.Found(song(provider, synced = false))
+            if (provider == LyricsProvider.AMLL) LyricsLookup.Found(song(provider, synced = false))
             else LyricsLookup.NotFound
         }
-        assertEquals(LyricsProvider.NETEASE, (result as LyricsLookup.Found).song.provider)
+        assertEquals(LyricsProvider.AMLL, (result as LyricsLookup.Found).song.provider)
     }
 
     @Test
@@ -74,7 +71,7 @@ class LyricsProviderChainTest {
         assertEquals(
             LyricsLookup.Unavailable,
             LyricsProviderChain.resolve(
-                listOf(LyricsProvider.LRC_RED, LyricsProvider.NETEASE)
+                listOf(LyricsProvider.LRC_RED, LyricsProvider.AMLL)
             ) { provider ->
                 if (provider == LyricsProvider.LRC_RED) LyricsLookup.Unavailable else LyricsLookup.NotFound
             }

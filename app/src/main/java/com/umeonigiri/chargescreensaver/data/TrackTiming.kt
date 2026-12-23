@@ -15,7 +15,7 @@ import org.json.JSONObject
  *
  * 依頼：「（タイミング調整を）曲ごとに覚えておけるようにする機能」→「その機能ほしい」。
  *
- * 提供元（lrc.red / AMLL / NetEase / LRCLIB）の歌詞は曲によってズレ方が違い、
+ * 提供元（lrc.red / AMLL / Better Lyrics / Unison / LRCLIB / lrcmux）の歌詞は曲によってズレ方が違い、
  * 1秒を超えてずれることもある。そこで「曲名＋アーティスト名」をキーにして、
  * その曲だけの調整値を覚えておく。保存が無い曲は、設定の「共通」の値
  * （[LyricsTiming.DEFAULT_OFFSET_MS] = +0.20秒）を使う。

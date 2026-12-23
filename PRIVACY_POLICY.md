@@ -32,11 +32,12 @@ ChargeClock（以下「本アプリ」）は、Android 端末の充電中に時�
 
 - LRC.RED（`lrc.red`）
 - AMLL TTML DB（`api.amll.dev`）
-- Better Lyrics（`api.betterlyrics.org`）— QQ Music・KuGou の歌詞もこの API 経由で取得します
+- Better Lyrics（`api.betterlyrics.org`）
 - Unison（`unison.betterlyrics.org`）
-- NetEase Cloud Music（`music.163.com`）
 - LRCLIB（`lrclib.net`）
 - lrcmux（`api.lrcmux.dev`）
+
+> v2.2.10 で、非公式ルートの QQ Music・NetEase Cloud Music・KuGou への通信は行わなくなりました（コードからも削除済み）。
 
 各リクエストには、上記の検索情報のほか、IP アドレス、User-Agent（`ChargeClock/バージョン (プロジェクトURL)`。LRC.RED 向けのみ、ビルド時に設定された連絡先メールアドレスを追加することがあります）が含まれます。
 これらの情報は各提供元のサーバーで受け取られ、各提供元のプライバシーポリシー・利用規約に従って扱われます。開発者は各提供元のサーバーを管理しておらず、提供元側の取り扱いについて責任を負えません。

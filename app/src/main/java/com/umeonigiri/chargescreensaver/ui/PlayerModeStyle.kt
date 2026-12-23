@@ -248,6 +248,14 @@ internal object PlayerModeStyle {
     /** 曲名の行の高さ（dp）。ビジュアライザーをこの行の真横に揃える。 */
     const val SONG_INFO_TITLE_LINE_DP = 34f
 
+    /**
+     * 歌詞拡大モード（横向きの歌詞タブ）で曲名・歌手名の下に置く2行クレジットの高さ（dp・v2.2.10）。
+     *
+     * 上段＝投稿者（`submitted by 名前`）、下段＝提供元（`Lyrics from Unison`）の2行ぶん。
+     * アーティスト名の行とは別に確保し、アーティスト名が右のクレジットに押されて切れないようにする。
+     */
+    const val LYRICS_CREDIT_BLOCK_DP = 30f
+
     /** 曲名・歌手名と、その右横のビジュアライザーのあいだ（dp・v1.9.13）。 */
     const val TITLE_TO_VISUALIZER_GAP_DP = 10f
 

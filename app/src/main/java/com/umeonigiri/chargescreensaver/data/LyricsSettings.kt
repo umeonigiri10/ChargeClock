@@ -119,7 +119,7 @@ enum class LyricsAttributionPosition(val label: String, val description: String)
  * 歌詞の表示設定をひとまとめにしたもの。
  * 既存の `AppSettings` の項目と1対1で対応する。
  *
- * v1.6.0: 歌詞の提供元（LRC.RED / NetEase / LRCLIB）の優先順位とON/OFFを持つ。
+ * v1.6.0: 歌詞の提供元の優先順位とON/OFFを持つ。
  */
 data class LyricsPreferences(
     val showLyrics: Boolean = true,
@@ -157,18 +157,17 @@ object LyricsPreferencesStorage {
     const val KEY_ATTRIBUTION = "showLyricsAttribution"
     const val KEY_ATTRIBUTION_POSITION = "lyricsAttributionPosition"
 
-    /** v1.6.0: 歌詞の提供元の優先順位（`LRC_RED,NETEASE,LRCLIB` の形）。 */
+    /** v1.6.0: 歌詞の提供元の優先順位（`LRC_RED,AMLL,LRCLIB` の形）。 */
     const val KEY_PROVIDER_ORDER = "lyricsProviderOrder"
 
     /**
-     * v1.6.0: 使う提供元（同じ形。空文字は全部OFF）。
      * v2.2.9: リスクの高い提供元を既定OFFへ移行するため、v2 キーへ分けた。
+     * v2.2.10: その3提供元（QQ Music / NetEase / KuGou）は削除済み。旧キーの値に名前が残っていても読み込み時に無視される。
      */
     const val KEY_ENABLED_PROVIDERS = "lyricsEnabledProvidersV2"
 
     /**
-     * v2.2.9: 利用規約の確認で既定OFFにした提供元（QQ Music / NetEase / KuGou）を
-     * 一度だけOFFへ戻すための旧キー。このキーは読むだけで、書き込みには使わない。
+     * v2.2.9: v2.2.8 以前の旧キー。読むだけで、書き込みには使わない。
      */
     private const val LEGACY_KEY_ENABLED_PROVIDERS = "lyricsEnabledProviders"
 
@@ -230,11 +229,8 @@ object LyricsPreferencesStorage {
     )
 
     /**
-     * v2.2.9: 使う提供元を読む。
-     *
-     * 旧キーしか無い（v2.2.8 以前から更新した）ときは、旧既定でONだったリスクの高い提供元
-     * （[LyricsProvider.OPT_IN_PROVIDERS]）を一度だけOFFへ戻す。設定画面でONにすれば
-     * 以降は新しいキーに保存された値がそのまま使われる。
+     * v2.2.9: 使う提供元を読む。旧キーしか無い（v2.2.8 以前から更新した）ときは旧キーから読む。
+     * v2.2.10: 削除した3提供元（QQ Music / NetEase / KuGou）の名前は読み込み時に無視される。
      */
     private fun readEnabledProviders(getString: (String) -> String?): Set<LyricsProvider> {
         val orderRaw = getString(KEY_PROVIDER_ORDER)
@@ -244,10 +240,10 @@ object LyricsPreferencesStorage {
         }
         val legacy = getString(LEGACY_KEY_ENABLED_PROVIDERS)
         if (legacy == null) {
-            // 新規: 既定ONの提供元だけ（リスクの高い提供元は既定OFF）。
+            // 新規: 既定ONの全6提供元。
             return LyricsProviderSettings.parseEnabled(raw = null, knownRaw = orderRaw)
         }
-        return LyricsProviderSettings.parseEnabled(legacy, orderRaw) - LyricsProvider.OPT_IN_PROVIDERS
+        return LyricsProviderSettings.parseEnabled(legacy, orderRaw)
     }
 
     fun writeBooleans(preferences: LyricsPreferences): Map<String, Boolean> = mapOf(

@@ -270,7 +270,6 @@ internal fun PlayerSongTab(
                 lyrics = lyrics,
                 colors = colors,
                 jacketFlight = jacketFlight,
-                showAttribution = false,
                 modifier = Modifier
                     .weight(1f)
                     .playerSharedBounds(
@@ -970,7 +969,6 @@ internal fun PlayerSongTabWide(
                 lyrics = lyrics,
                 colors = colors,
                 jacketFlight = jacketFlight,
-                showAttribution = false,
                 modifier = Modifier
                     .weight(1f)
                     // v1.9.2: 歌詞タブのミニヘッダーの曲名へ、そのまま縮んで動く

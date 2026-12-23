@@ -11,6 +11,23 @@ ChargeClock の主な変更履歴です。公開準備用のドラフトであ�
 - テスト用の歌詞サンプルをすべて自作の短いサンプルに置き換え（実楽曲の歌詞・歌詞ファイルを含めない）
 - 公開準備用のドキュメントを追加（歌詞提供元監査・メタデータ設計・ライセンス監査・プライバシーポリシー等）
 - CI を開発用 Debug APK の Artifact 保存のみに変更（一般向け Release 配布なし）
+- v2.2.10 で非公式ルートの QQ Music・NetEase Cloud Music・KuGou をコードから完全に削除し、通信提供元を 6 つ（＋自分のファイル）に整理。歌詞拡大モードのクレジットを2行化（上=投稿者・下=提供元）
+
+## v2.2.10
+
+- **非公式 3 提供元を完全削除**：QQ Music・NetEase Cloud Music・KuGou の取得処理（QRC / YRC / KuGou 取得）・`NeteaseResponseParser`・`QrcParser`・`YrcParser`・URL・ヘッダー・設定項目・シートの選択肢・診断の説明文をすべて削除し、残る通信提供元は LRC.RED / AMLL / Better Lyrics / Unison / LRCLIB / lrcmux の 6 つ（＋自分のファイル）に
+- 旧設定（`lyricsEnabledProvidersV2` / 旧 `lyricsEnabledProviders` / レイアウトの `lyricsEnabledProviders`）や旧優先順位に削除済みの名前が残っていても、読み込み時に無視してクラッシュしない
+- 削除済み提供元で保存された旧歌詞キャッシュは別の提供元として誤表示せず読み捨てる（`LyricsProviderSettings.parseProviderOrNull`）。提供元確認状態キャッシュの削除済み行も無視
+- **歌詞拡大モードのクレジットを 2 行化**：上段に投稿者（`submitted by 〜`）、下段に提供元（`Lyrics from Unison` など）。投稿者が分かる提供元（Unison・AMLL）のみ上段を表示。インラインリンク・タップで提供元切り替えシートを開く導線・24dp タッチ領域・編集モード保護は維持
+- 横画面の歌詞拡大モードでは 2 行クレジットを曲名・歌手名の下の別行（`LYRICS_CREDIT_BLOCK_DP = 30dp`）に置き、アーティスト名がクレジットに押されて途中で切れる不具合を解消（`PlayerSongInfo` からインラインクレジットを分離）
+- lrcmux はそのまま維持（応答の `meta.source` が `kugou` 等を示す場合があるが、lrcmux 自体の提供元として表示）
+- versionCode 162
+
+## v2.2.9
+
+- 歌詞提供元の選択シートを表示中に Android の戻る操作でシートだけを閉じる `BackHandler` を追加
+- 利用規約の再確認：`LyricsMetadata`（提供元メタデータ）とキャッシュ v6（v5 後方互換）、Unison の `Lyrics from Unison · submitted by 名前` と曲ページ／投稿者プロフィールへのリンク、LRC.RED の `lrc.red` リンク、AMLL `authorUsernames`・lrcmux `meta.source` 保持、シート内の出典リンク
+- `LyricsRepository.lookup` / `LyricsProviderClient.attempt` の catch-all、LRCLIB の `Retry-After` 待機・1回再試行、診断画面の歌詞キャッシュ削除 UI
 
 ## v2.2.8
 

@@ -66,10 +66,7 @@ class LyricsProviderClient(
             LyricsProvider.AMLL -> fetchAmll(request, steps)
             LyricsProvider.BETTER_LYRICS -> fetchBetterLyrics(request, steps)
             LyricsProvider.UNISON -> fetchUnison(request, steps)
-            LyricsProvider.QQ_MUSIC -> fetchQqMusic(request, steps)
-            LyricsProvider.NETEASE -> fetchNetease(request, steps)
             LyricsProvider.LRCLIB -> fetchLrclib(request, steps)
-            LyricsProvider.KUGOU -> fetchKugou(request, steps)
             LyricsProvider.LRCMUX -> fetchLrcMux(request, steps)
         }
         val lookup = gateByLanguage(raw, request, steps).let { gated ->
@@ -318,113 +315,13 @@ class LyricsProviderClient(
         )
     }
 
-    // ---------------------------------------------------------------- QQ Music（Better Lyrics 経由・v2.2.5）
-
-    /**
-     * QQ Music の歌詞（Better Lyrics 経由の QRC）を取る。
-     *
-     * 応答は `{"lyrics":"<?xml ...><Lyric_1 LyricContent=\"...\"/>"}`。
-     * LyricContent 属性から QRC（単語同期）を取り出して [QrcParser] で読む。
-     * 401 / 429 は静かにスキップする。
-     */
-    private fun fetchQqMusic(request: LyricsRequest, steps: MutableList<String>): LyricsLookup {
-        val response = get(LyricsApi.qqMusicUrl(request), LyricsApi.BETTER_LYRICS_HEADERS)
-            ?: return unavailable("取得", steps)
-        when (response.status) {
-            HttpURLConnection.HTTP_UNAUTHORIZED, 429 -> {
-                steps += "HTTP ${response.status}（キャッシュ外はAPIキー必須のためスキップ）"
-                return LyricsLookup.NotFound
-            }
-            HttpURLConnection.HTTP_NOT_FOUND -> {
-                steps += "取得 HTTP 404"
-                return LyricsLookup.NotFound
-            }
-            !in 200..299 -> {
-                steps += "取得 HTTP ${response.status}"
-                return LyricsLookup.Unavailable
-            }
-        }
-        val raw = BetterLyricsResponseParser.parseLyrics(response.body)
-        if (raw == null) {
-            steps += "取得 HTTP ${response.status} (歌詞本文なし)"
-            return LyricsLookup.NotFound
-        }
-        val content = BetterLyricsResponseParser.extractQrcContent(raw)
-        val lines = when {
-            content != null -> QrcParser.parse(content, request.title, request.artist)
-            LRC_LINE_HEAD.containsMatchIn(raw.lineSequence().firstOrNull() ?: "") -> LrcParser.parse(raw)
-            else -> emptyList()
-        }
-        val usable = if (lines.any { !it.isInterlude }) lines else emptyList()
-        if (usable.isEmpty()) {
-            steps += "QRC HTTP ${response.status} (歌詞なし)"
-            return LyricsLookup.NotFound
-        }
-        val words = usable.sumOf { it.words.size }
-        steps += "QRC HTTP ${response.status} (${usable.size}行, 単語${words})"
-        return LyricsLookup.Found(
-            LyricsSong(
-                synced = usable,
-                plain = null,
-                instrumental = false,
-                trackName = request.title,
-                artistName = request.artist,
-                durationSec = request.durationSec,
-                provider = LyricsProvider.QQ_MUSIC
-            )
-        )
-    }
-
-    // ---------------------------------------------------------------- KuGou（Better Lyrics 経由・v2.2.5）
-
-    /** KuGou の歌詞（Better Lyrics 経由の LRC）を取る。401 / 429 は静かにスキップする。 */
-    private fun fetchKugou(request: LyricsRequest, steps: MutableList<String>): LyricsLookup {
-        val response = get(LyricsApi.kugouUrl(request), LyricsApi.BETTER_LYRICS_HEADERS)
-            ?: return unavailable("取得", steps)
-        when (response.status) {
-            HttpURLConnection.HTTP_UNAUTHORIZED, 429 -> {
-                steps += "HTTP ${response.status}（キャッシュ外はAPIキー必須のためスキップ）"
-                return LyricsLookup.NotFound
-            }
-            HttpURLConnection.HTTP_NOT_FOUND -> {
-                steps += "取得 HTTP 404"
-                return LyricsLookup.NotFound
-            }
-            !in 200..299 -> {
-                steps += "取得 HTTP ${response.status}"
-                return LyricsLookup.Unavailable
-            }
-        }
-        val raw = BetterLyricsResponseParser.parseLyrics(response.body)
-        if (raw == null) {
-            steps += "取得 HTTP ${response.status} (歌詞本文なし)"
-            return LyricsLookup.NotFound
-        }
-        val lines = LrcParser.parse(raw)
-        if (lines.none { !it.isInterlude }) {
-            steps += "LRC HTTP ${response.status} (歌詞なし)"
-            return LyricsLookup.NotFound
-        }
-        steps += "LRC HTTP ${response.status} (${lines.size}行)"
-        return LyricsLookup.Found(
-            LyricsSong(
-                synced = lines,
-                plain = null,
-                instrumental = false,
-                trackName = request.title,
-                artistName = request.artist,
-                durationSec = request.durationSec,
-                provider = LyricsProvider.KUGOU
-            )
-        )
-    }
-
     // ---------------------------------------------------------------- lrcmux（v2.2.5）
 
     /**
      * lrcmux（api.lrcmux.dev）から歌詞を取る。
      *
      * 公開 API・キー不要で、Deezer / KuGou（単語同期）・YouTube Music（行同期）をまとめて検索する。
+     * （応答の meta.source が kugou などを示すことがあるが、lrcmux 自体の提供元は残している。）
      * 応答は `format=json` の `lines[]`。行同期なら `words` が無いので行単位で表示する。
      */
     private fun fetchLrcMux(request: LyricsRequest, steps: MutableList<String>): LyricsLookup {
@@ -630,106 +527,6 @@ class LyricsProviderClient(
     private fun encodePathSegment(value: String): String =
         java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
-    // ---------------------------------------------------------------- NetEase
-
-    /**
-     * NetEase で探す（v1.6.0。v1.6.4: 候補を上位最大 [MAX_TRIES] 件まで順に試す）。
-     *
-     * 検索の1位が `uncollected`（歌詞未収録）や空の歌詞のことがあるため、1件で諦めない。
-     * 単語同期（YRC）→ 行同期（LRC）の順に有効なものを採用し、どれも同期歌詞を持たないなら
-     * 途中で見つかったプレーン歌詞を返す。
-     */
-    private fun fetchNetease(request: LyricsRequest, steps: MutableList<String>): LyricsLookup {
-        val search = get(LyricsApi.neteaseSearchUrl(request), LyricsApi.NETEASE_HEADERS)
-            ?: return unavailable("検索", steps)
-        if (search.status == HttpURLConnection.HTTP_NOT_FOUND) {
-            steps += "検索 HTTP 404"
-            return LyricsLookup.NotFound
-        }
-        if (search.status !in 200..299) {
-            steps += "検索 HTTP ${search.status}"
-            return LyricsLookup.Unavailable
-        }
-
-        val candidates = NeteaseResponseParser.parseSearch(search.body)
-        steps += "検索 HTTP ${search.status} (候補 ${candidates.size}件)"
-        val ranked = LyricsCandidateChooser.rank(
-            candidates = candidates,
-            title = request.title,
-            artist = request.artist,
-            durationSec = request.durationSec,
-            limit = MAX_TRIES
-        )
-        if (ranked.isEmpty()) {
-            steps += noMatch(candidates)
-            return LyricsLookup.NotFound
-        }
-
-        var plainFallback: LyricsSong? = null
-        var instrumentalFallback: LyricsSong? = null
-        ranked.forEachIndexed { index, candidate ->
-            val number = index + 1
-            val lyric = get(LyricsApi.neteaseLyricUrl(candidate.id), LyricsApi.NETEASE_HEADERS)
-            if (lyric == null) {
-                steps += failure("歌詞")
-                return LyricsLookup.Unavailable
-            }
-            when {
-                lyric.status == HttpURLConnection.HTTP_NOT_FOUND -> {
-                    steps += "候補$number: ${candidate.id} → HTTP 404"
-                }
-
-                lyric.status !in 200..299 -> {
-                    steps += "候補$number: ${candidate.id} → HTTP ${lyric.status}"
-                    return LyricsLookup.Unavailable
-                }
-
-                else -> {
-                    val parsedSong = NeteaseResponseParser.parseLyric(
-                        body = lyric.body,
-                        trackName = candidate.title,
-                        artistName = candidate.artist,
-                        durationSec = candidate.durationSec
-                    )
-                    // v2.2.9: 曲 ID と取得日時をメタデータに残す。
-                    val song = parsedSong?.copy(
-                        metadata = parsedSong.metadata.copy(
-                            songId = candidate.id.takeIf { it.isNotBlank() },
-                            fetchedAtMs = parsedSong.metadata.fetchedAtMs ?: nowMs()
-                        )
-                    )
-                    when {
-                        song == null -> steps += "候補$number: ${candidate.id} → 歌詞なし"
-                        song.instrumental -> {
-                            steps += "候補$number: ${candidate.id} → uncollected/nolyric"
-                            if (instrumentalFallback == null) instrumentalFallback = song
-                        }
-
-                        song.synced.any { it.hasWordTiming } -> {
-                            steps += "採用: ${candidate.id} (YRC ${song.synced.size}行, 単語あり)"
-                            return LyricsLookup.Found(song)
-                        }
-
-                        song.synced.isNotEmpty() -> {
-                            steps += "採用: ${candidate.id} (LRC ${song.synced.size}行)"
-                            return LyricsLookup.Found(song)
-                        }
-
-                        else -> {
-                            steps += "候補$number: ${candidate.id} → プレーン歌詞のみ"
-                            if (plainFallback == null) plainFallback = song
-                        }
-                    }
-                }
-            }
-        }
-
-        plainFallback?.let { return LyricsLookup.Found(it) }
-        instrumentalFallback?.let { return LyricsLookup.Found(it) }
-        steps += "候補${ranked.size}件すべて歌詞なし"
-        return LyricsLookup.NotFound
-    }
-
     // ---------------------------------------------------------------- LRCLIB
 
     /**
@@ -738,7 +535,7 @@ class LyricsProviderClient(
      * 曲名に日本語を含む邦楽（[LyricsLanguageFilter.SongLocale.JAPANESE_TITLE]）で、
      * インスト曲ではないのに本文へかなを含まない歌詞は不採用にし、次の提供元へ回す。
      * LRCLIB は [fetchLrclib] の中で先に処理しているため、ここでは
-     * LRC.RED・AMLL・NetEase の取りこぼしを防ぐ最後の関門になる。
+     * LRC.RED・AMLL・Better Lyrics・Unison・lrcmux の取りこぼしを防ぐ最後の関門になる。
      */
     private fun gateByLanguage(
         lookup: LyricsLookup,

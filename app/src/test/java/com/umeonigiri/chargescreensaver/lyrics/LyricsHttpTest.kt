@@ -119,7 +119,7 @@ class LyricsHttpTest {
         // それ以外の提供元にはメールアドレスを送らない。
         listOf(
             "https://api.amll.dev/v1/lyrics/search?musicName=x",
-            "https://music.163.com/api/search/get?s=x&type=1&limit=10",
+            "https://api.betterlyrics.org/getLyrics?s=x",
             "https://unison.betterlyrics.org/lyrics/search?song=x&limit=5"
         ).forEach { url ->
             val ua = LyricsApi.userAgentForUrl(url, contact)
@@ -132,7 +132,7 @@ class LyricsHttpTest {
         listOf(
             LyricsApi.lrcRedSearchUrl(request),
             LyricsApi.amllSearchUrl(request),
-            LyricsApi.neteaseSearchUrl(request),
+            LyricsApi.betterlyricsUrl(request),
             LyricsApi.unisonSearchUrl(request)
         ).forEach { url ->
             assertFalse(url, url.contains("@"))

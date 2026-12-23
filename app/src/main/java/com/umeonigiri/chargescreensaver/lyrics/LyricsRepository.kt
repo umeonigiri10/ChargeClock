@@ -34,7 +34,7 @@ object LyricsLookupChooser {
  * - 同じ曲の連続リクエストは、メモリ → ディスク → 実行中の通信の順で使い回す。
  * - 「見つからなかった」も短期間覚えておき、未登録曲を連打しないようにする。
  * - オフラインなど曲の有無が分からない失敗は保存せず、次に再生したときに取り直す。
- * - v1.6.0: 提供元（LRC.RED / NetEase Cloud Music / LRCLIB）を優先順位どおりに試す。
+ * - v1.6.0: 提供元を優先順位どおりに試す。v2.2.10 からは6提供元（LRC.RED / AMLL / Better Lyrics / Unison / LRCLIB / lrcmux）。
  */
 class LyricsRepository(
     context: Context,

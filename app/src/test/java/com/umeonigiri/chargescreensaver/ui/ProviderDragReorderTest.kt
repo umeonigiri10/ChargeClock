@@ -19,7 +19,7 @@ class ProviderDragReorderTest {
     private val order = listOf(
         LyricsProvider.LRC_RED,
         LyricsProvider.AMLL,
-        LyricsProvider.NETEASE,
+        LyricsProvider.BETTER_LYRICS,
         LyricsProvider.LRCLIB
     )
 
@@ -138,7 +138,7 @@ class ProviderDragReorderTest {
         assertEquals(
             listOf(
                 LyricsProvider.AMLL,
-                LyricsProvider.NETEASE,
+                LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.LRC_RED,
                 LyricsProvider.LRCLIB
             ),
@@ -149,7 +149,7 @@ class ProviderDragReorderTest {
                 LyricsProvider.LRC_RED,
                 LyricsProvider.AMLL,
                 LyricsProvider.LRCLIB,
-                LyricsProvider.NETEASE
+                LyricsProvider.BETTER_LYRICS
             ),
             ProviderDragReorder.reorder(order, from = 2, to = 3)
         )
@@ -161,7 +161,7 @@ class ProviderDragReorderTest {
         assertEquals(
             listOf(
                 LyricsProvider.AMLL,
-                LyricsProvider.NETEASE,
+                LyricsProvider.BETTER_LYRICS,
                 LyricsProvider.LRCLIB,
                 LyricsProvider.LRC_RED
             ),

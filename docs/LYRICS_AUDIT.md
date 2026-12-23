@@ -15,17 +15,16 @@
 
 ### 0-1. 提供元の一覧と既定の優先順
 
-`lyrics/LyricsProvider.kt` の `LyricsProvider.DEFAULT_ORDER`（v2.2.8 時点、v2.2.7 から変更なし）：
+`lyrics/LyricsProvider.kt` の `LyricsProvider.DEFAULT_ORDER`（**v2.2.10 時点**）：
 
 1. `LRC_RED`（LRC.RED）
 2. `AMLL`（AMLL TTML DB）
 3. `BETTER_LYRICS`（Better Lyrics）
 4. `UNISON`（Unison）
-5. `QQ_MUSIC`（QQ Music、Better Lyrics 経由）
-6. `NETEASE`（NetEase Cloud Music）
-7. `LRCLIB`（LRCLIB）
-8. `KUGOU`（KuGou、Better Lyrics 経由）
-9. `LRCMUX`（lrcmux）
+5. `LRCLIB`（LRCLIB）
+6. `LRCMUX`（lrcmux）
+
+> **v2.2.10 で QQ Music（`QQ_MUSIC`）・NetEase Cloud Music（`NETEASE`）・KuGou（`KUGOU`）の3提供元をコードから完全に削除しました**（v2.2.9 では既定 OFF として残していましたが、今回の依頼で取得処理・パーサー・URL・設定項目・シートの選択肢をすべて削除）。旧設定や旧キャッシュに削除済みの名前が残っていても、読み込み時に知らない名前として無視されます（クラッシュしません）。
 
 別枠：`LOCAL`（「自分のファイル」）。利用者が SAF で選んだ `.lrc` / `.ttml` を端末内のアプリ専用領域にコピーして使う。通信しない。
 
@@ -34,9 +33,9 @@
 1. `ui/ScreensaverScreen.kt` が `LyricsController.bind(...)` を呼ぶ（曲名・アーティスト・再生時間・有効な提供元・mediaId）。
 2. `LyricsController` → `LyricsRepository.lookup(request)`（IO スレッド）→ メモリ → ディスクキャッシュ → 無ければ `LyricsDiagnosedLookup.resolve` → `LyricsProviderChain.resolveConsensus`。
 3. 各提供元は `LyricsProviderClient.attempt(provider, request)` が担当し、`LyricsApi`（`LyricsHttp.kt`）が URL とヘッダーを組み立て、`UrlConnectionLyricsHttp` が `HttpURLConnection` で GET する。
-4. 応答は各パーサー（`LyricsProviderResponseParsers.kt`、`LrclibResponseParser.kt`、`LrcParser.kt`、`TtmlParser.kt`、`YrcParser.kt`、`LyricsfileParser.kt`）で `LyricsSong`（`LyricsSong.synced: List<LyricLine>` / `plain` / `instrumental` / `trackName` / `artistName` / `durationSec` / `provider`）に変換する。
+4. 応答は各パーサー（`LyricsProviderResponseParsers.kt`、`LrclibResponseParser.kt`、`LrcParser.kt`、`TtmlParser.kt`、`LyricsfileParser.kt`）で `LyricsSong`（`LyricsSong.synced: List<LyricLine>` / `plain` / `instrumental` / `trackName` / `artistName` / `durationSec` / `provider`）に変換する（v2.2.10 で NetEase 用の `NeteaseResponseParser`・QQ Music 用の `QrcParser` と `YrcParser.kt` を削除）。
 5. v2.1.6 以降は複数提供元の歌詞本文の類似度（4-gram + Jaccard 係数、しきい値 `LyricsConsensus.CORROBORATE_THRESHOLD` = 0.25）による合議で採用を決める。孤立した同期歌詞は曲名・アーティストのメタデータ一致（`LyricsCandidateChooser.metadataIsStrong`）があるときだけ採用。
-6. 結果は `LyricsCacheCodec` v5 で JSON 保存（`cacheDir/lyrics/<sha256(cacheKey)>.json`）。メモリ LRU 16 件。
+6. 結果は `LyricsCacheCodec` v6（v2.2.9〜、v5 も読める）で JSON 保存（`cacheDir/lyrics/<sha256(cacheKey)>.json`）。メモリ LRU 16 件。v2.2.10 から削除済み提供元で保存された旧キャッシュは読み捨てる。
 
 ### 0-3. User-Agent とヘッダー
 
@@ -64,10 +63,10 @@
 | Unison | 直接 API | TTML / LRC / plain | **あり**（Unison リンク＋投稿者名リンク、期限 2027-02-07） | **条件付きOK（v2.2.9で帰属対応済み）**（`videoId`・`submitter.displayName`・`submitter.keyId` を保持し「Lyrics from Unison · submitted by 名前」＋曲ページ・投稿者プロフィールへのリンクを表示。ETag は未実装。公開時は OSI ライセンスで全ソース公開の条件に注意） |
 | Better Lyrics | 直接 API | TTML | 推奨（「appreciate a link」） | **未確認**（歌詞の権利・再配布条件の明示なし） |
 | AMLL（AMLL TTML DB） | 直接 API | TTML | 推奨（リンク・作者情報は強制ではない） | **問題なし（現状の API 利用範囲）／歌詞権利は未確認** |
-| QQ Music | Better Lyrics 経由 | QRC（fallback LRC） | なし（提供元規約上は知的財産・複製等に制限） | **高リスク・既定OFF（v2.2.9）**（設定で任意ON、非公式ルート・規約要確認と明示。旧設定からは一度きり移行でOFF） |
-| NetEase | 直接（非公式 API） | YRC / LRC / plain | なし（提供元規約上は知的財産・商業利用等に制限） | **高リスク・既定OFF（v2.2.9）**（設定で任意ON、非公式API・規約上リスク高と明示。旧設定からは一度きり移行でOFF） |
+| QQ Music | Better Lyrics 経由 | QRC（fallback LRC） | なし（提供元規約上は知的財産・複製等に制限） | **削除済み（v2.2.10）**（非公式ルート・規約上のリスクのためコードごと完全削除） |
+| NetEase | 直接（非公式 API） | YRC / LRC / plain | なし（提供元規約上は知的財産・商業利用等に制限） | **削除済み（v2.2.10）**（非公式 API・規約上のリスクのためコードごと完全削除） |
 | LRCLIB | 直接 API | LRC / Lyricsfile YAML / plain | 義務の明示なし（UA・レート・Retry-After 等の API 条件あり） | **問題なし**（v2.2.9で 429/503 の `Retry-After` 待機・1回再試行を実装。歌詞権利は利用者責任） |
-| KuGou | Better Lyrics 経由 | LRC | なし（提供元規約上は知的財産・商業利用等に制限） | **高リスク・既定OFF（v2.2.9）**（設定で任意ON、非公式ルート・規約要確認と明示。旧設定からは一度きり移行でOFF） |
+| KuGou | Better Lyrics 経由 | LRC | なし（提供元規約上は知的財産・商業利用等に制限） | **削除済み（v2.2.10）**（非公式ルート・規約上のリスクのためコードごと完全削除） |
 | lrcmux | 直接 API | JSON（words / lines） | なし（API docs に帰属条件の記載なし） | **未確認（歌詞権利）／API 技術面は問題なし** |
 
 ### 0-6. v2.2.9 での対応結果（2026-12-23・この監査の直後に実装）
@@ -79,6 +78,14 @@
 - **QQ Music / NetEase / KuGou**：既定OFF・既定の自動取得順から除外（`LyricsProvider.OPT_IN_PROVIDERS`）。設定画面の説明とシートのバッジに「非公式ルート・規約要確認（既定OFF）」「非公式API・規約上リスク高（既定OFF）」と表示。設定でONにしない限り、シートを開いても自動で問い合わせない。旧設定キー（`lyricsEnabledProviders`）とレイアウト保存値（`LayoutDetailCodec` v1）からは一度だけ上記3社を OFF に戻して移行（新しい設定キー `lyricsEnabledProvidersV2` / codec v2）。
 - **安定性・運用**：`LyricsRepository.lookup`・`LyricsProviderClient.attempt` に catch-all を追加（`CancellationException` は再送出し、想定外例外は `Unavailable` に倒す）。LRCLIB の 429/503 は `Retry-After`（秒数または RFC1123 日時）を待って1回再試行（上限5秒、長い場合は再試行しない）。設定 →「診断」→「歌詞キャッシュ」に削除ボタン（確認ダイアログ＋削除件数トースト、「自分のファイル」は残す）を追加。
 - **キャッシュ v6**：`song.meta` に `songId` / `providerUrl` / `submitter` / `submitterUrl` / `sourceName` / `fetchedAt` / `licenseStatus` を保存。読み込みは v5 と v6 の両方に対応し、v5 はメタデータなしとしてそのまま読む。
+
+### 0-7. v2.2.10 での対応結果（2026-12-23）
+
+- **QQ Music / NetEase / KuGou を完全削除**：ユーザーの依頼（「完全アウトやないか　消しといてくれ」）を受け、v2.2.9 で既定 OFF にしていた3提供元をコードから削除した。`LyricsProvider` の enum 定数（`QQ_MUSIC` / `NETEASE` / `KUGOU`）、`LyricsProviderClient` の取得メソッド、`NeteaseResponseParser`・`QrcParser`・`YrcParser.kt`、`LyricsApi` の URL・ヘッダー、シートの選択肢、設定・診断の文言を削除。残る通信提供元は `LRC_RED` / `AMLL` / `BETTER_LYRICS` / `UNISON` / `LRCLIB` / `LRCMUX` の6つ（＋ `LOCAL`）。`DEFAULT_ORDER` = `ALL_ORDER` = `SELECTABLE_ORDER`（6件、`OPT_IN_PROVIDERS` は廃止）。
+- **後方互換**：`LyricsProviderSettings.parseEnabled` / `parseOrder` は知らない名前を無視して読み飛ばすため、旧設定（`lyricsEnabledProvidersV2` / `lyricsEnabledProviders` / レイアウトの `lyricsEnabledProviders`）に削除済みの名前が残っていてもクラッシュしない。旧歌詞キャッシュは `parseProviderOrNull` で削除済み提供元の名前を `null` として扱い、別の提供元として誤表示せず読み捨てる。`provider_availability.json` の削除済み提供元の行も読み込み時に無視する。
+- **lrcmux は維持**：lrcmux 自体は削除しない（応答の `meta.source` が `kugou` などを示す場合はあるが、そのまま lrcmux の歌詞として扱う）。
+- **歌詞拡大モードの2行クレジット**（UI）：プレーヤーの歌詞タブ（横画面の大ジャケット表示・ミニヘッダー、縦画面のミニヘッダー）で、クレジットを **上段＝`submitted by 投稿者`、下段＝`Lyrics from 提供元`** の2行で表示する `LyricsAttributionStack` を追加（`LyricsAttribution.creditStackFor`）。投稿者が分からない提供元は下段のみ。インラインリンク（投稿者 → プロフィール、提供元 → 曲ページ/サイト）、タップで提供元切り替えシートを開く導線、24dp タッチ領域、編集モード・プレビュー時のタップ保護は維持。横画面の歌詞拡大モードでは `LYRICS_CREDIT_BLOCK_DP`（30dp）の別行に置き、アーティスト名がクレジットに押されて途中で切れる不具合を解消した（`PlayerSongInfo` からインラインクレジットを分離）。
+- テスト・lint・実機確認はユーザー方針により省略（`:app:compileDebugKotlin` と `assembleRelease` / `assembleDebug` の成功と署名一致を確認）。
 
 ---
 
@@ -431,8 +438,8 @@
 
 1. **Unison の帰属対応を 2027-02-07 までに実装するか、公開版で既定 OFF にするか**。公開時のライセンスを OSI 承認（全ソース公開・無料）にする必要がある点も含めて判断。
 2. **LRC.RED のリンク義務と連絡先メール**：クレジット画面に lrc.red へのリンクを追加する実装方針と、公開ビルドで使う連絡先メールアドレスの用意（個人メールでよいか、専用アドレスにするか）。
-3. **NetEase / QQ Music / KuGou の扱い**：非公式ルート・規約上の権利制限・過去の法的通知事例を踏まえ、公開版で既定 OFF／除外にするか、権利確認を取るか（弁護士等の専門家確認を含む）。
+3. **NetEase / QQ Music / KuGou の扱い**：→ **v2.2.10 でコードから完全削除する方針を決定・実施済み**（下位互換のみ考慮：旧設定・旧キャッシュの名前は無視）。
 4. **Better Lyrics・AMLL・lrcmux の歌詞本文の権利**：API 利用条件と歌詞の著作権は別問題。公開アプリでの表示が適法か、必要ならライセンス契約・許諾を検討するか。
-5. **キャッシュの扱い**：権利条件が未確認の提供元のキャッシュ（特に NetEase / QQ / KuGou）を残すか、無効化するか。Unison の ETag 対応を入れるか。
+5. **キャッシュの扱い**：v2.2.10 で削除済み3提供元（NetEase / QQ / KuGou）の旧キャッシュは読み捨てるよう対応済み。Unison の ETag 対応を入れるか。
 6. **予期しない例外の catch-all 追加**（`LyricsRepository`）を公開前に実施するか（推奨：実施）。
 7. **テストの整理**：旧バージョン由来で失敗するテスト（`LyricsProviderSettingsTest`・`LyricsDiagnosticsTest`・一部 UI テスト）を公開前に更新するか。

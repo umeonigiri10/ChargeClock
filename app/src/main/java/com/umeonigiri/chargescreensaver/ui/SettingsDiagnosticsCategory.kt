@@ -372,7 +372,7 @@ private fun LyricsDiagnosticsCard() {
 
     SettingsGroupCard(title = "歌詞取得の診断") {
         Text(
-            text = "再生した曲について、LRC.RED / AMLL / Unison / NetEase Cloud Music / LRCLIB のどこまで進んだかを残します。",
+            text = "再生した曲について、LRC.RED / AMLL / Better Lyrics / Unison / LRCLIB / lrcmux のどこまで進んだかを残します。",
             color = colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             lineHeight = 16.sp

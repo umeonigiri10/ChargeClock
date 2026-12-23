@@ -45,29 +45,11 @@ enum class LyricsProvider(
         siteUrl = "https://unison.betterlyrics.org/song/",
         description = "コミュニティ提供の単語同期（TTML）。曲数はまだ少なめ。クレジット表示は必須"
     ),
-    QQ_MUSIC(
-        displayName = "QQ Music",
-        attributionLabel = "Lyrics by QQ Music",
-        siteUrl = "https://y.qq.com",
-        description = "単語同期（QRC）。Better Lyrics 経由で取得（v2.2.5）。※非公式ルート・規約上リスク要確認のため既定OFF（v2.2.9）"
-    ),
-    NETEASE(
-        displayName = "NetEase Cloud Music",
-        attributionLabel = "Lyrics by NetEase",
-        siteUrl = "https://music.163.com",
-        description = "単語同期（YRC）と行同期（LRC）。※非公式API・利用規約上リスクが高いため既定OFF（v2.2.9）"
-    ),
     LRCLIB(
         displayName = "LRCLIB",
         attributionLabel = "Lyrics by LRCLIB",
         siteUrl = "https://lrclib.net",
         description = "行同期のオープンな歌詞データベース。英語圏の曲に強い"
-    ),
-    KUGOU(
-        displayName = "KuGou",
-        attributionLabel = "Lyrics by KuGou",
-        siteUrl = "https://www.kugou.com",
-        description = "行同期（LRC）。Better Lyrics 経由で取得（v2.2.5）。※非公式ルート・規約上リスク要確認のため既定OFF（v2.2.9）"
     ),
     LRCMUX(
         displayName = "lrcmux",
@@ -85,48 +67,27 @@ enum class LyricsProvider(
     /** クレジット表示をOFFにしていても必ず出すか（lrc.red・Unison は利用条件）。 */
     val attributionRequired: Boolean get() = this == LRC_RED || this == UNISON
 
-    /**
-     * v2.2.9: 利用規約の確認で既定OFF（設定で任意ON）とした提供元か。
-     * QQ Music・NetEase・KuGou は非公式ルートで、各社の規約が無断利用・複製等を制限している
-     * （docs/LYRICS_AUDIT.md 1-5〜1-7）。既定では自動の検索順に含めない。
-     */
-    val defaultOff: Boolean get() = this in OPT_IN_PROVIDERS
-
-    /** シート・設定に添える注意書き（既定OFFの提供元のみ）。 */
-    val riskCaution: String?
-        get() = when (this) {
-            QQ_MUSIC -> "非公式ルート・規約要確認（既定OFF）"
-            NETEASE -> "非公式API・規約上リスク高（既定OFF）"
-            KUGOU -> "非公式ルート・規約要確認（既定OFF）"
-            else -> null
-        }
-
     companion object {
         /**
          * すべての通信提供元の標準の並び（設定画面の一覧・並び替えに出す順）。
-         * v2.2.9: 並び替え画面ですべての提供元を表示できるよう、既定で使う順とは分けた。
+         *
+         * v2.2.10: 非公式ルートで利用規約上のリスクがあった QQ Music / NetEase / KuGou の3提供元を
+         * コードから完全に削除した。残る通信提供元は6つ
+         * （LRC.RED → AMLL → Better Lyrics → Unison → LRCLIB → lrcmux）。
+         * 旧設定・旧キャッシュに削除済みの名前（QQ_MUSIC / NETEASE / KUGOU）が残っていても、
+         * 読み込み時に知らない名前として安全に無視される。
          */
         val ALL_ORDER: List<LyricsProvider> = listOf(
             LRC_RED,
             AMLL,
             BETTER_LYRICS,
             UNISON,
-            QQ_MUSIC,
-            NETEASE,
             LRCLIB,
-            KUGOU,
             LRCMUX
         )
 
-        /** v2.2.9: 既定OFF（設定で任意ON）の提供元。 */
-        val OPT_IN_PROVIDERS: Set<LyricsProvider> = setOf(QQ_MUSIC, NETEASE, KUGOU)
-
-        /**
-         * 既定で検索する提供元（上から順に検索する）。
-         * v2.2.9: 利用規約の確認で、QQ Music / NetEase / KuGou を既定OFF・既定の検索順から外した。
-         * 残りは v2.2.8 までの順（LRC.RED → AMLL → Better Lyrics → Unison → LRCLIB → lrcmux）。
-         */
-        val DEFAULT_ORDER: List<LyricsProvider> = ALL_ORDER.filterNot { it in OPT_IN_PROVIDERS }
+        /** 既定で検索する提供元（上から順に検索する）。v2.2.10 から全6提供元が既定ON。 */
+        val DEFAULT_ORDER: List<LyricsProvider> = ALL_ORDER
 
         /** 歌詞の切り替えシートなどに並べる、選べる提供元（通信する提供元だけ。自分のファイルは除く）。 */
         val SELECTABLE_ORDER: List<LyricsProvider> = ALL_ORDER
@@ -138,7 +99,7 @@ enum class LyricsProvider(
          * 「その提供元がまだ存在しなかった」を区別できない。保存された優先順位に名前があるかで
          * 判断するための基準として持つ。
          */
-        val LEGACY_PROVIDERS: List<LyricsProvider> = listOf(LRC_RED, NETEASE, LRCLIB)
+        val LEGACY_PROVIDERS: List<LyricsProvider> = listOf(LRC_RED, LRCLIB)
     }
 }
 
@@ -160,10 +121,10 @@ object LyricsProviderSettings {
     }
 
     /**
-     * 保存されたON/OFFを読む。[raw] が無ければ既定ONの提供元だけ（v2.2.9: リスクの高い提供元は既定OFF）。
+     * 保存されたON/OFFを読む。[raw] が無ければ全提供元がON。
      *
-     * v2.2.9: 新しく増えた提供元を自動でONにするのは [LyricsProvider.DEFAULT_ORDER]（既定ON）のものだけ。
-     * 既定OFFの提供元（[LyricsProvider.OPT_IN_PROVIDERS]）は、保存文字列に明示的に含まれるときだけONになる。
+     * 保存文字列に削除済みの提供元（QQ_MUSIC / NETEASE / KUGOU など）や知らない名前が
+     * 含まれていても、[providerOf] が null を返して読み飛ばすのでクラッシュしない（v2.2.10）。
      */
     fun parseEnabled(raw: String?, knownRaw: String? = null): Set<LyricsProvider> {
         if (raw == null) return LyricsProvider.DEFAULT_ORDER.toSet()
@@ -217,8 +178,8 @@ object LyricsProviderSettings {
      *
      * 既定の並びで自分の1つ前の提供元が保存にあれば、その直後に入れる（AMLL なら LRC_RED の次）。
      * 前が無ければ、自分より後ろで保存にある最初の提供元の手前へ。どちらも無ければ末尾。
-     * 例えば保存が `LRC_RED,NETEASE,LRCLIB`（v1.6.3）なら AMLL は LRC_RED の次に入り、
-     * 新規インストールと同じ `LRC_RED,AMLL,NETEASE,LRCLIB` になる。
+     * 例えば保存が `LRC_RED,LRCLIB`（v1.6.3）なら AMLL は LRC_RED の次に入り、
+     * 新規インストールと同じ並びになる。
      */
     private fun withMissingProviders(saved: List<LyricsProvider>): List<LyricsProvider> {
         val order = saved.toMutableList()
@@ -245,13 +206,20 @@ object LyricsProviderSettings {
 
     /** 保存された名前から提供元を戻す（キャッシュの読み戻し用）。不明なら [fallback]。 */
     fun parseProvider(name: String?, fallback: LyricsProvider = LyricsProvider.LRCLIB): LyricsProvider =
-        name?.let { providerOf(it) } ?: fallback
+        parseProviderOrNull(name) ?: fallback
+
+    /**
+     * v2.2.10: 保存された名前をそのまま提供元に戻す。削除済み・知らない名前なら null。
+     * 削除済みの提供元で保存された古い歌詞キャッシュを、別の提供元として誤表示せず
+     * 読み捨てるために使う。
+     */
+    fun parseProviderOrNull(name: String?): LyricsProvider? = name?.let { providerOf(it) }
 }
 
 /**
  * 提供元の検索結果1件（曲そのものではなく「候補」）。
  *
- * LRC.RED は ISRC、NetEase は曲IDを [id] に入れる。
+ * LRC.RED は ISRC、AMLL・Unison は曲IDを [id] に入れる。
  */
 data class LyricsCandidate(
     val id: String,

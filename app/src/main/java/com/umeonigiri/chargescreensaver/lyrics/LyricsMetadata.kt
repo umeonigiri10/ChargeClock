@@ -34,7 +34,7 @@ enum class LyricsLicenseStatus {
  */
 data class LyricsMetadata(
     val provider: LyricsProvider = LyricsProvider.LRCLIB,
-    /** 提供元側の曲 ID（Unison は videoId、LRC.RED は ISRC、AMLL/NetEase は数値 ID、LRCLIB はレコード ID）。 */
+    /** 提供元側の曲 ID（Unison は videoId、LRC.RED は ISRC、AMLL は数値 ID、LRCLIB はレコード ID）。 */
     val songId: String? = null,
     /** 提供元の曲ページ URL（取得できた場合のみ。Unison は /song/<videoId>）。 */
     val providerUrl: String? = null,
@@ -70,6 +70,13 @@ data class LyricsMetadata(
             }
         }
 
+    /**
+     * v2.2.10: 歌詞拡大モードの2行クレジットの上段（`submitted by <投稿者>`）。
+     * 投稿者が分からない提供元（LRCLIB・LRC.RED・Better Lyrics・lrcmux・自分のファイルなど）は null。
+     */
+    val submitterAttributionLine: String?
+        get() = submitter?.takeIf { it.isNotBlank() }?.let { "submitted by $it" }
+
     companion object {
         /** 提供元の既定メタデータ（取得できない項目は null、利用条件の確認状態は提供元ごとの既定）。 */
         fun forProvider(provider: LyricsProvider, fetchedAtMs: Long? = null): LyricsMetadata =
@@ -86,8 +93,8 @@ data class LyricsMetadata(
             LyricsProvider.AMLL, LyricsProvider.BETTER_LYRICS, LyricsProvider.LRCMUX ->
                 LyricsLicenseStatus.ATTRIBUTION_RECOMMENDED
             LyricsProvider.LRCLIB -> LyricsLicenseStatus.NO_ATTRIBUTION_REQUIREMENT_CONFIRMED
-            LyricsProvider.QQ_MUSIC, LyricsProvider.NETEASE, LyricsProvider.KUGOU ->
-                LyricsLicenseStatus.UNVERIFIED
+            // v2.2.10: QQ Music / NetEase / KuGou は削除した。UNVERIFIED は旧キャッシュの
+            //   読み戻し・将来の未確認提供元のために列挙だけ残している。
         }
 
         /** 保存名から確認状態を戻す（不明なら提供元の既定）。 */
