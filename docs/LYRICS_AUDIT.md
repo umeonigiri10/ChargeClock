@@ -1,7 +1,7 @@
 # 歌詞提供元 全経路監査（LYRICS_AUDIT）
 
 - 監査日（確認日）：**2026-12-23**
-- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` の v2.2.10 を経て、**v2.3.0** の実装を反映済み）
+- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` の v2.2.10 を経て、**v2.3.1** の実装を反映済み）
 - 関連コード：`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/*.kt`、`ui/LyricsAttribution.kt`、`ui/LyricProviderSheet.kt`、`ui/LyricsPanel.kt`、`ui/PlayerSongTab.kt`、`ui/PlayerLyricsTab.kt`、`ui/MediaSection.kt`
 
 > **重要：この監査は法的助言ではありません。**
@@ -452,4 +452,4 @@
 4. **Better Lyrics・AMLL・lrcmux の歌詞本文の権利**：API 利用条件と歌詞の著作権は別問題。公開アプリでの表示が適法か、必要ならライセンス契約・許諾を検討するか（**引き続き人間の判断が必要**）。
 5. **キャッシュの扱い**：→ **v2.2.10 で削除済み3提供元の旧キャッシュを読み捨て、v2.3.0 で Unison の ETag 再検証（304 で TTL 更新）と lrcmux の KuGou 等由来キャッシュの読み捨てに対応済み**。
 6. **予期しない例外の catch-all 追加**（`LyricsRepository`）：→ **v2.2.9 で実施済み**。
-7. **テストの整理**：→ **v2.3.0 で歌詞まわりの旧テスト（`LyricsProviderSettingsTest`・`LyricsDiagnosticsTest`・`LyricsCacheCodecTest`）を更新し、歌詞パッケージ 243 件パス**。v1.9 時代の UI 描画テストの一部は引き続き要更新（公開前に別途）。
+7. **テストの整理**：→ **v2.3.0 で歌詞まわりの旧テスト（`LyricsProviderSettingsTest`・`LyricsDiagnosticsTest`・`LyricsCacheCodecTest`）を更新し、歌詞パッケージ 243 件パス**。**v2.3.1 で v1.9 時代の UI 描画テストも現行の画面（レイアウト別設定・レイアウト編集 UI）へ追従させ、UI テスト 16 クラス 167 件・全体 1,474 件すべてパス**。

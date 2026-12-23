@@ -1,17 +1,24 @@
 package com.umeonigiri.chargescreensaver.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import com.umeonigiri.chargescreensaver.data.AppSettings
+import androidx.compose.ui.unit.dp
+import com.umeonigiri.chargescreensaver.data.LayoutDetailSettings
 import com.umeonigiri.chargescreensaver.data.LyricsSizeTarget
-import com.umeonigiri.chargescreensaver.data.SettingsProfile
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -20,14 +27,16 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * v1.9.2: 設定「歌詞」タブの「歌詞の大きさ」を、実際に描いて押して確かめる。
+ * v2.3.1: 歌詞の大きさの設定を、移設先のレイアウト編集 UI（[LayoutLyricsEditor]）で確かめる。
  *
- * 依頼：「歌詞の大きさを調整できるように」「両方に設定できるように（片方だけの設定も置いといて）」
- * 「その場で歌詞の大きさの変化をリアルタイムにプレビューできる枠を置いて」。
+ * v1.9.2 は設定トップの「歌詞」カテゴリーにスライダーと2行の見本を置いていたが、
+ * v2.1.0〜2.1.16 で歌詞の設定はレイアウトごとの詳細設定（レイアウト編集の中）へ移った。
+ * ここでは移設後の UI に対して、
  *
- *  - 範囲の選択（両方／プレーヤー／通常画面）とスライダーがある
- *  - すぐ下にプレーヤーと通常画面の2行の見本が出る
- *  - 「両方」を選ぶと2つの倍率がそろう
+ *  - 大きさを変える範囲（両方／プレーヤー／通常画面）の選択とスライダーがある
+ *  - 選んだ範囲が保存される（プレーヤー／通常画面）
+ *  - 「両方」に戻すと2つの倍率がそろう
+ * を確かめる。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
@@ -37,40 +46,39 @@ class LyricsSizeSettingsRenderTest {
     val rule = createComposeRule()
 
     private fun showLyrics(
-        initial: AppSettings = AppSettings()
-    ): () -> AppSettings {
-        var settings by mutableStateOf(initial)
+        initial: LayoutDetailSettings = LayoutDetailSettings()
+    ): () -> LayoutDetailSettings {
+        var detail by mutableStateOf(initial)
         rule.setContent {
-            SettingsScreen(
-                settings = settings,
-                profile = SettingsProfile.REAL_SCREENSAVER,
-                hasNotificationAccess = true,
-                onSelectProfile = {},
-                onCopyProfileSettings = {},
-                onUpdate = { transform -> settings = transform(settings) },
-                onStartPreview = {},
-                onOpenDreamSettings = {},
-                onOpenNotificationAccessSettings = {},
-                onPreviewNotification = {},
-                onPreviewLiveNotification = {},
-                syncBoth = true,
-                onSetSyncBoth = {}
-            )
+            MaterialTheme {
+                Box(Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp)
+                    ) {
+                        LayoutLyricsEditor(
+                            detail = detail,
+                            enabled = true,
+                            onChange = { transform -> detail = transform(detail) }
+                        )
+                    }
+                }
+            }
         }
         rule.waitForIdle()
-        // トップのカテゴリー「歌詞」から詳細画面へ入る
-        rule.onNodeWithText("歌詞").performScrollTo().performClick()
-        rule.waitForIdle()
-        return { settings }
+        return { detail }
     }
 
     @Test
-    fun `歌詞タブに大きさのスライダーとその場の見本がある`() {
+    fun `歌詞の大きさの範囲の選択とスライダーがある`() {
         showLyrics()
-        rule.onNodeWithText("大きさを変える範囲").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("歌詞の大きさを変える範囲").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("歌詞の大きさ").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("プレーヤーモードの歌詞").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("通常画面の歌詞").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("両方").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("プレーヤー").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("通常画面").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -93,15 +101,13 @@ class LyricsSizeSettingsRenderTest {
     fun `両方に戻すと2つの倍率がそろう`() {
         // プレーヤーだけ 120% にしている状態から「両方」を選ぶと、通常画面も 120% になる
         val current = showLyrics(
-            AppSettings(
+            LayoutDetailSettings(
                 lyricsSizeTarget = LyricsSizeTarget.PLAYER,
                 playerLyricsScalePercent = 120,
                 mainLyricsScalePercent = 90
             )
         )
-        // 「両方」は上部のプロファイル同期のピルにもあるので、下の「大きさを変える範囲」の
-        //   チップ（あとに並ぶ方）を押す。
-        rule.onAllNodesWithText("両方")[1].performScrollTo().performClick()
+        rule.onNodeWithText("両方").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(LyricsSizeTarget.BOTH, current().lyricsSizeTarget)
         assertEquals(120, current().playerLyricsScalePercent)

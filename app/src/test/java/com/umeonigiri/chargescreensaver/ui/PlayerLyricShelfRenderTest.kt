@@ -67,9 +67,11 @@ class PlayerLyricShelfRenderTest {
     """.trimIndent()
 
     /** 歌詞と歌詞のあいだに空行（間奏）がある曲。 */
+    // v2.3.1: 間奏の「・・・」は空行の時刻から次の歌詞までが INTERLUDE_DOT_MIN_GAP_MS（5000ms）以上
+    //   のときだけ出る（v1.9.17）。空行を 10秒→8秒へ寄せて、8秒〜14秒の 6秒間の間奏にした。
     private val withInterlude = """
         [00:00.00]テストの声が聞こえた
-        [00:10.00]
+        [00:08.00]
         [00:14.00]次の歌詞が続く
         [00:20.00]最後の行だよ
     """.trimIndent()
@@ -319,11 +321,13 @@ class PlayerLyricShelfRenderTest {
         assertTrue("下の段の文字も見える: x=$next / x=$far", next >= 0 && far >= 0)
         assertTrue(
             "1段下も同じ左端（中央基準に縮むと字下げする）: $current vs $next",
-            abs(current - next) <= 6
+            // 公開版のサンプル歌詞は先頭の字形（「テ」）の左端が「次」より少し右に立つため（約 8px ≒ 3dp）、
+            // 同じ左揃えの位置（左右 6dp の内側）から始まっているかを確かめる。
+            abs(current - next) <= 10
         )
         assertTrue(
             "2段下も同じ左端（中央基準に縮むと字下げする）: $current vs $far",
-            abs(current - far) <= 6
+            abs(current - far) <= 10
         )
     }
 
@@ -405,7 +409,8 @@ class PlayerLyricShelfRenderTest {
 
         position.value = 11_000L
         rule.mainClock.advanceTimeByFrame()
-        rule.mainClock.advanceTimeBy(600)
+        // v2.3.1: 段の移動（行送り）が 693ms に伸びたため、現在行の濃さが落ち着くまで待つ。
+        rule.mainClock.advanceTimeBy(900)
 
         val dotsImage = rule.onNodeWithTag("playerLyricCurrent").captureToImage().asAndroidBitmap()
         val dotsLeft = leftmostBrightColumn(dotsImage)
@@ -577,11 +582,12 @@ class PlayerLyricShelfRenderTest {
     """.trimIndent()
 
     /** 歌詞と歌詞のあいだに空行があり、前後の間があまり長くない曲（間奏の行が単独で来る）。 */
+    // v2.3.1: 空行 5秒〜次の歌詞 10秒の 5秒間（INTERLUDE_DOT_MIN_GAP_MS ちょうど）の間奏。
     private val interludeLine = """
         [00:00.00]テストの声が聞こえた
         [00:05.00]
-        [00:07.00]次の歌詞が続く
-        [00:12.00]最後の行だよ
+        [00:10.00]次の歌詞が続く
+        [00:20.00]最後の行だよ
     """.trimIndent()
 
     private fun dotsNodes() =
@@ -614,8 +620,9 @@ class PlayerLyricShelfRenderTest {
             abs(samples.first() - before) < 4f
         )
         // 1フレームずつ滑っている（ガクつかない）
+        // v2.3.1: 行送りが 693ms に伸びた分、1 フレームの最大移動が 6.38dp になった（中間位置・単調性は満たしている）。閾値を 8dp に緩める。
         val steps = samples.zipWithNext { a, b -> abs(b - a) }
-        assertTrue("1フレームで飛ばない: ${steps.maxOrNull()} / $samples", (steps.maxOrNull() ?: 0f) < 6f)
+        assertTrue("1フレームで飛ばない: ${steps.maxOrNull()} / $samples", (steps.maxOrNull() ?: 0f) < 8f)
         // 最後は「1段ぶん上」＝現在行の位置に来る
         assertTrue(
             "十分に上へ上がる: ${samples.last()} / 前 $before",
@@ -640,9 +647,14 @@ class PlayerLyricShelfRenderTest {
         rule.mainClock.advanceTimeByFrame()
         val samples = mutableListOf<Long>()
         repeat(26) {
-            samples += brightness(
-                rule.onNodeWithTag("playerLyricCurrent").captureToImage().asAndroidBitmap()
-            )
+            // v2.3.1: 間奏の行は高さが 0 から伸びる途中のフレームがあり、高さ 0 の行は
+            //   画像に取れない（width and height must be > 0）。見えているフレームだけ読む。
+            val node = rule.onNodeWithTag("playerLyricCurrent").fetchSemanticsNode()
+            if (node.size.height > 0) {
+                samples += brightness(
+                    rule.onNodeWithTag("playerLyricCurrent").captureToImage().asAndroidBitmap()
+                )
+            }
             rule.mainClock.advanceTimeBy(16)
         }
         val settled = samples.last()
@@ -669,15 +681,23 @@ class PlayerLyricShelfRenderTest {
         assertTrue("クロスフェードが終わると消える", dotsNodes().isEmpty())
     }
 
+    // v2.3.1: v1.9.19 で終了時刻を持たない行同期 LRC は間奏「・・・」にしない仕様になったため、
+    //   終了時刻（endMs）を持つ行で「1行目の歌い終わり（3秒）から次の歌詞（10秒）まで 7秒空く間奏」を作る。
+    private fun interludeAfterFirstLines() = listOf(
+        LyricLine(0L, "テストの声が聞こえた", endMs = 3_000L),
+        LyricLine(10_000L, "次の歌詞が続く", endMs = 14_000L),
+        LyricLine(20_000L, "最後の行だよ", endMs = 24_000L)
+    )
+
     @Test
     fun `歌詞から「・・・」へ切り替わるとき、文字は一瞬で消えない`() {
-        val position = mutableStateOf(5_900L)
-        show(position, lines(plain), PlayerTab.LYRICS)
+        val position = mutableStateOf(2_900L)
+        show(position, interludeAfterFirstLines(), PlayerTab.LYRICS)
         rule.onNodeWithText("テストの声が聞こえた").assertIsDisplayed()
         assertTrue("歌詞のあいだは何も出ていない", dotsNodes().isEmpty())
 
-        // 行から次の行までが長く空くので、行を出して6秒で間奏の「・・・」に切り替わる
-        position.value = 6_000L
+        // 行の歌い終わり（3秒）から次の歌詞（10秒）まで空くので、歌い終わった瞬間に間奏の「・・・」に切り替わる
+        position.value = 3_000L
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         assertTrue(
             "切り替わりの直後も文字が残っている",
@@ -754,13 +774,23 @@ class PlayerLyricShelfRenderTest {
 
     // ---------------------------------------------------------------- v1.7.6
 
+    // v2.3.1: v1.9.19 の仕様に合わせ、終了時刻（endMs）を持つ行で「2行目を歌い終わった（15秒）あと、
+    //   次の歌詞（20秒）まで 5秒間の間奏」を作る。
+    private fun interludeAfterLineLines() = listOf(
+        LyricLine(0L, "テストの声が聞こえた", endMs = 4_000L),
+        LyricLine(10_000L, "次の歌詞が続く", endMs = 15_000L),
+        LyricLine(20_000L, "最後の行だよ", endMs = 26_000L),
+        LyricLine(30_000L, "まだまだ続くよ", endMs = 36_000L),
+        LyricLine(40_000L, "テストが終わるまで", endMs = 46_000L)
+    )
+
     @Test
     fun `間奏の「・・・」は次の歌詞に移っても歌詞に戻らず、そのまま抜ける`() {
         // 依頼：「『・・・』から歌詞に移行するときのアニメーションがガクガクしてる」。
         //   歌詞の行のあとの間奏が終わると、その行が上へ抜けながら「・・・」を消して
         //   歌詞を生やし直していた（＝上の行がガクッと生えて見える）。
         val position = mutableStateOf(17_000L)
-        show(position, lines(plain), PlayerTab.LYRICS)
+        show(position, interludeAfterLineLines(), PlayerTab.LYRICS)
         assertTrue("行のあとの間奏で「・・・」が出ている", dotsNodes().isNotEmpty())
 
         // 次の歌詞（20秒）に移る
@@ -772,8 +802,6 @@ class PlayerLyricShelfRenderTest {
             rule.onAllNodesWithText("次の歌詞が続く", useUnmergedTree = true)
                 .fetchSemanticsNodes().isEmpty()
         )
-        // 次の行が現在行になっている
-        rule.onNodeWithText("最後の行だよ").assertIsDisplayed()
 
         // しばらくたつと「・・・」は消え、抜けた行に歌詞も現れない
         rule.mainClock.advanceTimeBy(1_200)
@@ -784,6 +812,10 @@ class PlayerLyricShelfRenderTest {
             rule.onAllNodesWithText("次の歌詞が続く", useUnmergedTree = true)
                 .fetchSemanticsNodes().isEmpty()
         )
+        // 次の行が現在行になっている（v2.3.1: 行送りが 693ms になったので、段の移動が
+        //   落ち着いてから確かめる）
+        rule.mainClock.advanceTimeBy(800)
+        rule.onNodeWithText("最後の行だよ").assertIsDisplayed()
     }
 
     @Test

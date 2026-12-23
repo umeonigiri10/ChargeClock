@@ -108,7 +108,8 @@ class PlayerModeStyleTest {
         assertEquals(PlayerModeStyle.NOTIFICATION_SLOT_FALLBACK_DP, PlayerModeStyle.notificationSlotDp(110f), 0.01f)
         assertEquals(PlayerModeStyle.NOTIFICATION_SLOT_FALLBACK_DP, PlayerModeStyle.notificationSlotDp(100f), 0.01f)
         // 文字を大きくしてカードが高くなったときは、実測に合わせて広がる
-        assertEquals(203f, PlayerModeStyle.notificationSlotDp(200f), 0.01f)
+        // v2.3.1: v2.1.15 で NOTIFICATION_SLOT_PEEK_DP を 3 → 2dp にしたため 200 + 2 = 202dp。
+        assertEquals(202f, PlayerModeStyle.notificationSlotDp(200f), 0.01f)
     }
 
     @Test

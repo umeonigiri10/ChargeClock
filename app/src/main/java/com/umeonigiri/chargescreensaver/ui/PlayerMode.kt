@@ -1120,8 +1120,11 @@ internal fun PlayerMode(
                                                         .fillMaxWidth(
                                                             PlayerModeStyle
                                                                 .PLAYER_LYRICS_WIDE_BLOCK_WIDTH_FRACTION
-                                                        )
-                                                        .testTag("playerLyricsWideBlock"),
+                                                        ),
+                                                    // v2.3.1: ここに付いていた testTag("playerLyricsWideBlock") は、
+                                                    //   PlayerLyricsViewport 自身の testTag("playerLyricsView") と
+                                                    //   同じノードで重なって後者を隠していたため外した
+                                                    //   （参照しているテスト・本番コードはなく、縦横で playerLyricsView に統一）。
                                                     fontScalePercent = PlayerModeStyle
                                                         .wideLyricsScalePercent(
                                                             settings.playerLyricsScalePercent

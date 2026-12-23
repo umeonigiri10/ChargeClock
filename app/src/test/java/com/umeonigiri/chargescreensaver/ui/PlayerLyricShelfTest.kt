@@ -437,8 +437,10 @@ class PlayerLyricShelfTest {
     @Test
     fun `段の移動はバネではなく、ゆっくり減速するtween`() {
         // 依頼：「歌詞をもっと自然に上がるように」。
-        // 0.75倍速のアプリ全体に合わせて、290ms が 387ms になる（v1.9.16 で 420 → 290 に短縮）。
-        assertEquals(387, PlayerLyricShelf.slideMillis())
+        // v2.3.1: 行切替の基準時間は v1.9.17 の通常画面の slideIn と揃えて 650ms、
+        //   v1.9.18 で 1.25 倍速の 520ms になった。アプリ全体の 0.75 倍速（所要時間 4/3 倍）で
+        //   520 × 4/3 = 693ms になる（これが意図した現在の値）。
+        assertEquals(693, PlayerLyricShelf.slideMillis())
         assertEquals(50L, PlayerLyricShelf.LINE_TICK_INTERVAL_MS)
     }
 

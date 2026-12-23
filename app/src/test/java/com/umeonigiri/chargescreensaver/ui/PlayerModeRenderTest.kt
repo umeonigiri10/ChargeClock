@@ -223,7 +223,7 @@ class PlayerModeRenderTest {
     }
 
     @Test
-    fun `タイミング調整は通知スロットに重なって開き、歌詞と操作ボタンを押し上げない`() {
+    fun `タイミング調整は操作バーの上に重なって開き、歌詞と操作ボタンを押し上げない`() {
         showPlayer(initialTab = PlayerTab.LYRICS, timingEnabled = true)
 
         fun playCenterY(): Float {
@@ -244,6 +244,7 @@ class PlayerModeRenderTest {
         val playBefore = playCenterY()
         val lyricBefore = lyricCenterY()
         val notifications = rule.onNodeWithTag("playerNotifications").getUnclippedBoundsInRoot()
+        val root = rule.onRoot().getUnclippedBoundsInRoot()
 
         // 操作バーのタイミング調整ボタンを押す
         rule.onNodeWithContentDescription("この曲の歌詞タイミング").performClick()
@@ -254,22 +255,35 @@ class PlayerModeRenderTest {
         // 歌詞・再生コントロールは押し上げられない（高さが変わらない）
         assertEquals("再生ボタンの位置", playBefore, playCenterY(), 0.5f)
         assertEquals("歌詞の位置", lyricBefore, lyricCenterY(), 0.5f)
-        // 通知スロットのスペースに重なって出る
+        // v2.3.1: v2.1.15 でタイミング調整カードは通知スロットの中ではなく、操作バーの
+        //   レイヤーの上（下端付近）に重ねて開くようになった。
+        //   通知スロットより上に重なり、通知スロット自体は覆わず、画面の下端には収まる。
         assertTrue(
-            "シートの上端 ${panel.top} は通知エリア ${notifications.top} の中",
-            panel.top.value >= notifications.top.value - 1f
+            "シートの上端 ${panel.top} は通知エリア ${notifications.top} より上に重なる",
+            panel.top.value < notifications.top.value
         )
         assertTrue(
-            "シートの下端 ${panel.bottom} は通知エリアの下端 ${notifications.bottom} まで",
-            panel.bottom.value >= notifications.bottom.value - 1f
+            "シートの下端 ${panel.bottom} は通知エリア ${notifications.top} の上に収まる",
+            panel.bottom.value <= notifications.top.value + 1f
+        )
+        assertTrue(
+            "シートの下端 ${panel.bottom} は画面の下端 ${root.bottom} の上",
+            panel.bottom.value <= root.bottom.value + 1f
+        )
+        // 操作バー（再生ボタンの高さ）に重なる位置にある
+        val playTop = rule.onNodeWithTag("playerPlayButton").getUnclippedBoundsInRoot().top.value
+        val playBottom = rule.onNodeWithTag("playerPlayButton").getUnclippedBoundsInRoot().bottom.value
+        assertTrue(
+            "シート ${panel.top}..${panel.bottom} は再生ボタン $playTop..$playBottom の高さに重なる",
+            panel.top.value < playBottom && panel.bottom.value > playTop
         )
 
-        // ⌄ で閉じられる
+        // × で閉じられる
         rule.onNodeWithTag("playerTimingClose").performClick()
         rule.mainClock.advanceTimeBy(800)
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
         assertEquals(
-            "⌄ で閉じた",
+            "× で閉じた",
             0,
             rule.onAllNodesWithTag("playerTimingPanelSurface").fetchSemanticsNodes().size
         )
@@ -462,7 +476,9 @@ class PlayerModeRenderTest {
         // 現在行より下の行をタップすると、その位置へシークする
         rule.onNodeWithText("つなぎあわせて").performClick()
         rule.waitForIdle()
-        assertEquals(listOf(163_380L), seeked)
+        // v2.3.1: v1.9.17 でシーク先が timingOffsetMs と整合する位置（行の時刻 − オフセット）に
+        //   なった。行の時刻 163,380ms − timingOffsetMs 200ms = 163,180ms。
+        assertEquals(listOf(163_180L), seeked)
     }
 
     @Test

@@ -102,6 +102,9 @@ class ClockPlayerTransitionRenderTest {
                 Box(Modifier.fillMaxSize()) {
                     ScreensaverScreen(
                         initialSettings = settings,
+                        // v2.3.1: 画面はアクティブなレイアウトの表示・外観・詳細設定で描かれるため、
+                        //   テストの AppSettings を対応付けたレイアウトで固定する。
+                        previewLayoutOverride = settings.asTestPreviewLayout(),
                         battery = BatteryState(
                             levelPercent = 82,
                             isCharging = true,

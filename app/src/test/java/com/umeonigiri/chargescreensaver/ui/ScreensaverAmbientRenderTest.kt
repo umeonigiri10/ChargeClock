@@ -73,16 +73,19 @@ class ScreensaverAmbientRenderTest {
     )
 
     private fun showScreen(showMainAmbient: Boolean) {
+        // v2.3.1: 画面はアクティブなレイアウトの外観で描かれるため、テストの設定を重ねたレイアウトを渡す。
+        val settings = AppSettings(
+            showLyrics = false,
+            burnInProtectionEnabled = false,
+            showMainAmbient = showMainAmbient
+        )
         rule.mainClock.autoAdvance = false
         rule.setContent {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
                     ScreensaverScreen(
-                        initialSettings = AppSettings(
-                            showLyrics = false,
-                            burnInProtectionEnabled = false,
-                            showMainAmbient = showMainAmbient
-                        ),
+                        initialSettings = settings,
+                        previewLayoutOverride = settings.asTestPreviewLayout(),
                         battery = BatteryState(
                             levelPercent = 82,
                             isCharging = true,

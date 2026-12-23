@@ -317,8 +317,10 @@ class PlayerLandscapeRenderTest {
     }
 
     @Test
-    fun `ビジュアライザーは1行歌詞の下の真ん中にある`() {
-        // 依頼：「ビジュアライザーは歌詞ブロックの下の真ん中らへんに」。
+    fun `ビジュアライザーは曲名の行の右端に右揃えで出る`() {
+        // v1.9 時代は1行歌詞の下の真ん中だったが、v2.1.6〜7 で横画面のビジュアライザーは
+        //   右端の縦カラム（上＝ビジュアライザー、下＝歌詞提供元クレジット）へ右揃えで移動し、
+        //   曲名・歌手名と同じ行に並ぶ。
         showLandscape()
 
         val right = rule.onNodeWithTag("playerLandscapeRight").getUnclippedBoundsInRoot()
@@ -326,14 +328,18 @@ class PlayerLandscapeRenderTest {
         val visualizer = rule.onNodeWithTag("playerVisualizerWide").getUnclippedBoundsInRoot()
 
         assertEquals(
-            "右ペインの真ん中",
-            (right.left + right.right).value / 2f,
-            (visualizer.left + visualizer.right).value / 2f,
+            "右ペインの右端に右揃え",
+            right.right.value,
+            visualizer.right.value,
             2f
         )
         assertTrue(
-            "1行歌詞プレビューの下: preview=${preview.bottom} visualizer=${visualizer.top}",
-            visualizer.top.value >= preview.bottom.value - 1f
+            "右ペインの中にある: left=${visualizer.left} paneLeft=${right.left}",
+            visualizer.left.value >= right.left.value - 1f
+        )
+        assertTrue(
+            "1行歌詞プレビューの上（曲名の行）にある: visualizer=${visualizer.bottom} preview=${preview.top}",
+            visualizer.bottom.value <= preview.top.value + 1f
         )
     }
 

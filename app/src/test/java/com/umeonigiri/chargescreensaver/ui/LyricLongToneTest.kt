@@ -183,12 +183,15 @@ class LyricLongToneTest {
         assertEquals(5_333L, durationMs)
         val beforeEnd = LyricLongTone.charRises(span, span.startMs + durationMs - 100L, liftPx, extraPx, 10f)
         assertTrue("終わり間際はもう小さい", riseOf(beforeEnd, 0).envelope < 0.05f)
-        val afterEnd = LyricLongTone.charRises(span, span.startMs + durationMs + 50L, liftPx, extraPx, 10f)
+        // v2.3.1: 文字ごとの伝播ディレイ（delaySec = (2秒 / 3文字) × 0.8 = 0.533秒）で、
+        //   2文字目・3文字目は 0.533秒・1.066秒遅れて山が終わる。全文字の余韻が沈みきった時刻で見る。
+        val afterEnd = LyricLongTone.charRises(span, span.startMs + durationMs + 1_200L, liftPx, extraPx, 10f)
         // 通常 rise だけ（CJK は2.5秒で 1f なので liftPx）。
+        // v2.3.1: 指数減衰の残差（約 2e-4）を許すため、許容差を 0 から少しだけ開ける。
         afterEnd.forEach { rise ->
-            assertEquals(0f, rise.envelope, 0f)
-            assertEquals(0f, rise.extraPx, 0f)
-            assertEquals(0f, rise.glow, 0f)
+            assertEquals(0f, rise.envelope, 1e-3f)
+            assertEquals(0f, rise.extraPx, 1e-2f)
+            assertEquals(0f, rise.glow, 1e-2f)
             assertTrue(!rise.moving)
         }
         assertEquals(liftPx, raiseAt(afterEnd, 0), 0.0001f)

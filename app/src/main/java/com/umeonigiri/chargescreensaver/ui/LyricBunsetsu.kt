@@ -147,7 +147,7 @@ internal object LyricBunsetsu {
         }
         if (tailStart <= start) {
             // 塊がまるごと助詞（「だけで」「までに」）。助詞の連続として扱う。
-            out += tail
+            out += expandCompoundParticles(tail, text)
             return
         }
         // 頭に付く助詞（「のことが」の「の」）は、頭から剥がして前の語に付ける。
@@ -160,7 +160,43 @@ internal object LyricBunsetsu {
         if (tailStart > headStart) {
             out += Chunk(headStart, tailStart, classifyHiragana(text.substring(headStart, tailStart)))
         }
-        out += tail
+        out += expandCompoundParticles(tail, text)
+    }
+
+    /**
+     * v2.3.1: 2つ以上の助詞が続く複合助詞（「からは」「までに」「からも」「ってば」など）を
+     * 1語で [PARTICLES] に載せていると、[group] は「助詞が1つ」と数えて直前の語に付けてしまう
+     * （「ここからは」が1文節になる）。先頭が2文字以上の登録済み助詞で、残りも登録済みの
+     * 助詞に分けられるときは、ここで2つの助詞の塊に分けておき、[group] が「助詞の連なり」
+     * として独立した文節にできるようにする。
+     *
+     * 「でも」「のに」「には」のように先頭が1文字のものは分けない（「いつでも」を
+     * 「いつ」＋「で」＋「も」に割らないなど、これまでの区切りを変えない）。
+     */
+    private fun expandCompoundParticles(tail: List<Chunk>, text: String): List<Chunk> {
+        if (tail.isEmpty()) return tail
+        val expanded = ArrayList<Chunk>(tail.size + 1)
+        tail.forEach { chunk ->
+            val length = chunk.end - chunk.start
+            var split: Pair<Int, Int>? = null
+            // 先頭は2文字以上（「から」「まで」「って」など）。塊まるごとは1語扱いのまま。
+            for (firstLen in (length - 1) downTo 2) {
+                val head = text.substring(chunk.start, chunk.start + firstLen)
+                val rest = text.substring(chunk.start + firstLen, chunk.end)
+                if (head in PARTICLES && rest in PARTICLES) {
+                    split = firstLen to (length - firstLen)
+                    break
+                }
+            }
+            val s = split
+            if (s == null) {
+                expanded += chunk
+            } else {
+                expanded += Chunk(chunk.start, chunk.start + s.first, Kind.PARTICLE)
+                expanded += Chunk(chunk.start + s.first, chunk.end, Kind.PARTICLE)
+            }
+        }
+        return expanded
     }
 
     /**

@@ -86,17 +86,21 @@ class JacketFlightRenderTest {
     )
 
     private fun showScreen(landscape: Boolean = false) {
+        // v2.3.1: 画面はアクティブなレイアウトの表示・外観・詳細設定で描かれるため、
+        //   テストの AppSettings を対応付けたレイアウトで固定する。
+        val settings = AppSettings(
+            showLyrics = false,
+            burnInProtectionEnabled = false,
+            allowLandscape = landscape,
+            albumArtColorMode = AlbumArtColorMode.ORIGINAL
+        )
         rule.mainClock.autoAdvance = false
         rule.setContent {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
                     ScreensaverScreen(
-                        initialSettings = AppSettings(
-                            showLyrics = false,
-                            burnInProtectionEnabled = false,
-                            allowLandscape = landscape,
-                            albumArtColorMode = AlbumArtColorMode.ORIGINAL
-                        ),
+                        initialSettings = settings,
+                        previewLayoutOverride = settings.asTestPreviewLayout(),
                         battery = BatteryState(
                             levelPercent = 82,
                             isCharging = true,

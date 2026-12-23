@@ -22,6 +22,7 @@ import com.umeonigiri.chargescreensaver.audio.AudioVisualizerMonitor
 import com.umeonigiri.chargescreensaver.data.AppSettings
 import com.umeonigiri.chargescreensaver.data.BatteryState
 import com.umeonigiri.chargescreensaver.data.ChargePlugType
+import com.umeonigiri.chargescreensaver.data.withLayoutVisibility
 import com.umeonigiri.chargescreensaver.lyrics.LyricLine
 import com.umeonigiri.chargescreensaver.notifications.NotificationCard
 import com.umeonigiri.chargescreensaver.service.MediaInfoState
@@ -117,12 +118,22 @@ class ScreensaverLandscapeRenderTest {
     ) {
         val monitor = AudioVisualizerMonitor(RuntimeEnvironment.getApplication())
         val now = 1_765_000_000_000L
+        // v2.3.1: v2.0.0 以降、ScreensaverLandscape は描画するウィジェットの解決結果
+        //   （effectiveWidgets）を受け取って描く。テストの設定をレイアウトへ対応付けて解決する。
+        val layout = settings.asTestPreviewLayout()
+        val effectiveSettings = settings.withLayoutVisibility(layout)
+        val effectiveWidgets = testEffectiveWidgets(
+            settings = effectiveSettings,
+            layout = layout,
+            mediaActive = mediaState.isActive,
+            landscape = true
+        )
         rule.mainClock.autoAdvance = false
         rule.setContent {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
                     ScreensaverLandscape(
-                        settings = settings,
+                        settings = effectiveSettings,
                         battery = battery(),
                         media = mediaState,
                         notifications = notifications,
@@ -161,7 +172,9 @@ class ScreensaverLandscapeRenderTest {
                         onAlbumArtClick = {},
                         onDismissNotification = {},
                         onOpenNotification = {},
-                        onHoldNotification = {}
+                        onHoldNotification = {},
+                        effectiveWidgets = effectiveWidgets,
+                        newsSettings = effectiveSettings.news
                     )
                 }
             }
@@ -189,7 +202,9 @@ class ScreensaverLandscapeRenderTest {
         val timeText = SimpleDateFormat("H:mm", Locale.JAPAN).format(Date(1_765_000_000_000L))
         rule.onNodeWithText(timeText, substring = false).assertIsDisplayed()
         rule.onNodeWithText("82").assertIsDisplayed()
-        rule.onNodeWithText("充電中").assertIsDisplayed()
+        // v2.3.1: ウィジェット解決を渡すようになり、左ペインには上の状態ピル（充電中）と
+        //   充電情報の枠の中の「充電中」の両方が出る（同じ文言が2か所）。どちらかが出ていればよい。
+        rule.onAllNodesWithText("充電中")[0].assertIsDisplayed()
         rule.onNodeWithText("80%まで").assertIsDisplayed()
     }
 

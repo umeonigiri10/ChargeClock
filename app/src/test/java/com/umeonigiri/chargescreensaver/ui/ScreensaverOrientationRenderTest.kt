@@ -54,16 +54,19 @@ class ScreensaverOrientationRenderTest {
     )
 
     private fun showScreen(allowLandscape: Boolean) {
+        // v2.3.1: 画面はアクティブなレイアウトの外観で描かれるため、テストの設定を重ねたレイアウトを渡す。
+        val settings = AppSettings(
+            allowLandscape = allowLandscape,
+            showLyrics = false,
+            burnInProtectionEnabled = false
+        )
         rule.mainClock.autoAdvance = false
         rule.setContent {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
                     ScreensaverScreen(
-                        initialSettings = AppSettings(
-                            allowLandscape = allowLandscape,
-                            showLyrics = false,
-                            burnInProtectionEnabled = false
-                        ),
+                        initialSettings = settings,
+                        previewLayoutOverride = settings.asTestPreviewLayout(),
                         battery = BatteryState(
                             levelPercent = 82,
                             isCharging = true,

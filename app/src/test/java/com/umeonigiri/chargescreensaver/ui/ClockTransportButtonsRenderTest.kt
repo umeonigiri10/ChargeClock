@@ -55,19 +55,23 @@ class ClockTransportButtonsRenderTest {
     )
 
     private fun showScreen(allowLandscape: Boolean = false) {
+        // v2.3.1: 画面はアクティブなレイアウトの表示・外観・詳細設定で描かれるため、
+        //   テストの AppSettings を対応付けたレイアウトで固定する。
+        val settings = AppSettings(
+            allowLandscape = allowLandscape,
+            showLyrics = false,
+            burnInProtectionEnabled = false,
+            showMainAmbient = false,
+            // 白黒テーマ（再生＝白地に黒、前へ／次へ＝白の薄い面）で確かめる
+            useMaterialYou = false
+        )
         rule.mainClock.autoAdvance = false
         rule.setContent {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
                     ScreensaverScreen(
-                        initialSettings = AppSettings(
-                            allowLandscape = allowLandscape,
-                            showLyrics = false,
-                            burnInProtectionEnabled = false,
-                            showMainAmbient = false,
-                            // 白黒テーマ（再生＝白地に黒、前へ／次へ＝白の薄い面）で確かめる
-                            useMaterialYou = false
-                        ),
+                        initialSettings = settings,
+                        previewLayoutOverride = settings.asTestPreviewLayout(),
                         battery = BatteryState(
                             levelPercent = 82,
                             isCharging = true,
