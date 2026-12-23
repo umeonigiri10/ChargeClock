@@ -102,7 +102,11 @@ data class LayoutDetailSettings(
 
 /** [LayoutDetailSettings] の JSON 変換（v2.1.3）。保存値が壊れていても既定値へ戻す。 */
 object LayoutDetailCodec {
-    private const val VERSION = 1
+    /**
+     * v2.2.9: v2 で、利用規約の確認により既定OFFにした提供元（QQ Music / NetEase / KuGou）を
+     * レイアウトの保存値からも一度だけOFFへ戻す（v1 のレイアウトは旧既定でONだったため）。
+     */
+    private const val VERSION = 2
 
     fun encode(d: LayoutDetailSettings): JSONObject = JSONObject().apply {
         put("version", VERSION)
@@ -136,13 +140,17 @@ object LayoutDetailCodec {
     fun decode(o: JSONObject?): LayoutDetailSettings {
         if (o == null) return LayoutDetailSettings()
         val defaults = LayoutDetailSettings()
+        val version = o.optInt("version", 1)
         val orderRaw = o.optString("lyricsProviderOrder", "").ifBlank { null }
         val order = LyricsProviderSettings.parseOrder(orderRaw)
         val enabled = if (o.has("lyricsEnabledProviders")) {
             LyricsProviderSettings.parseEnabled(
                 raw = o.optString("lyricsEnabledProviders", ""),
                 knownRaw = orderRaw ?: LyricsProviderSettings.encodeOrder(order)
-            )
+            ).let { parsed ->
+                // v2.2.9: v1 のレイアウトはリスクの高い提供元を既定OFFへ移行する。
+                if (version < 2) parsed - LyricsProvider.OPT_IN_PROVIDERS else parsed
+            }
         } else {
             defaults.lyricsEnabledProviders
         }

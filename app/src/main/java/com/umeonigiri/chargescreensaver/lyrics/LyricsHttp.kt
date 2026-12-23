@@ -28,7 +28,45 @@ interface LyricsHttp {
     fun lastFailure(): String? = null
 }
 
-data class LyricsHttpResponse(val status: Int, val body: String?)
+data class LyricsHttpResponse(
+    val status: Int,
+    val body: String?,
+    /** v2.2.9: 応答ヘッダー（今は `Retry-After` だけを読む。無ければ空）。 */
+    val headers: Map<String, String> = emptyMap()
+) {
+    /** ヘッダーを大文字小文字を区別せずに引く（v2.2.9）。 */
+    fun header(name: String): String? =
+        headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+}
+
+/**
+ * v2.2.9: `Retry-After` ヘッダーの解釈（レート制限 429/503 の待機時間）。
+ *
+ * 秒数のほか HTTP-date（RFC 1123）も受ける。解釈できなければ null。
+ */
+object RetryAfter {
+    /** ヘッダーが無い・解釈できないときの最小待機。 */
+    const val DEFAULT_WAIT_MS = 1_000L
+
+    /** これより長い待機はせず、再試行を諦める（画面の歌詞取得を長く止めない）。 */
+    const val MAX_WAIT_MS = 5_000L
+
+    /** ヘッダーの値から待機ミリ秒を返す。解釈できなければ null。 */
+    fun parseMs(header: String?, nowMs: Long = System.currentTimeMillis()): Long? {
+        val value = header?.trim().orEmpty()
+        if (value.isEmpty()) return null
+        value.toLongOrNull()?.let { seconds ->
+            return if (seconds < 0L) null else seconds * 1000L
+        }
+        return runCatching {
+            val instant = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.parse(
+                value,
+                java.time.Instant::from
+            )
+            (instant.toEpochMilli() - nowMs).coerceAtLeast(0L)
+        }.getOrNull()
+    }
+}
 
 /**
  * 標準の [HttpURLConnection] だけで通信する実装（新しいライブラリは足さない）。
@@ -73,6 +111,9 @@ class UrlConnectionLyricsHttp(
             }
             connection = conn
             val status = conn.responseCode
+            // v2.2.9: レート制限の待機時間を読む（LRCLIB の API terms が Retry-After の遵守を求めている）。
+            val retryAfter = runCatching { conn.getHeaderField("Retry-After") }.getOrNull()
+            val headers = if (!retryAfter.isNullOrBlank()) mapOf("Retry-After" to retryAfter) else emptyMap()
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
             val body = stream?.let { input ->
                 val bytes = readLimitedBody(input, declaredLength = conn.contentLengthLong)
@@ -83,7 +124,7 @@ class UrlConnectionLyricsHttp(
                 }
                 String(bytes, Charsets.UTF_8)
             }
-            LyricsHttpResponse(status, body)
+            LyricsHttpResponse(status, body, headers)
         } catch (e: IOException) {
             Log.d(TAG, "lyrics request failed: ${e.javaClass.simpleName}")
             lastFailureName.set(e.javaClass.simpleName)

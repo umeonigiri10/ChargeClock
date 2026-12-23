@@ -49,13 +49,13 @@ enum class LyricsProvider(
         displayName = "QQ Music",
         attributionLabel = "Lyrics by QQ Music",
         siteUrl = "https://y.qq.com",
-        description = "単語同期（QRC）。Better Lyrics 経由で取得（v2.2.5）"
+        description = "単語同期（QRC）。Better Lyrics 経由で取得（v2.2.5）。※非公式ルート・規約上リスク要確認のため既定OFF（v2.2.9）"
     ),
     NETEASE(
         displayName = "NetEase Cloud Music",
         attributionLabel = "Lyrics by NetEase",
         siteUrl = "https://music.163.com",
-        description = "単語同期（YRC）と行同期（LRC）。中国語・アジア圏の曲に強い"
+        description = "単語同期（YRC）と行同期（LRC）。※非公式API・利用規約上リスクが高いため既定OFF（v2.2.9）"
     ),
     LRCLIB(
         displayName = "LRCLIB",
@@ -67,7 +67,7 @@ enum class LyricsProvider(
         displayName = "KuGou",
         attributionLabel = "Lyrics by KuGou",
         siteUrl = "https://www.kugou.com",
-        description = "行同期（LRC）。Better Lyrics 経由で取得（v2.2.5）"
+        description = "行同期（LRC）。Better Lyrics 経由で取得（v2.2.5）。※非公式ルート・規約上リスク要確認のため既定OFF（v2.2.9）"
     ),
     LRCMUX(
         displayName = "lrcmux",
@@ -85,14 +85,28 @@ enum class LyricsProvider(
     /** クレジット表示をOFFにしていても必ず出すか（lrc.red・Unison は利用条件）。 */
     val attributionRequired: Boolean get() = this == LRC_RED || this == UNISON
 
+    /**
+     * v2.2.9: 利用規約の確認で既定OFF（設定で任意ON）とした提供元か。
+     * QQ Music・NetEase・KuGou は非公式ルートで、各社の規約が無断利用・複製等を制限している
+     * （docs/LYRICS_AUDIT.md 1-5〜1-7）。既定では自動の検索順に含めない。
+     */
+    val defaultOff: Boolean get() = this in OPT_IN_PROVIDERS
+
+    /** シート・設定に添える注意書き（既定OFFの提供元のみ）。 */
+    val riskCaution: String?
+        get() = when (this) {
+            QQ_MUSIC -> "非公式ルート・規約要確認（既定OFF）"
+            NETEASE -> "非公式API・規約上リスク高（既定OFF）"
+            KUGOU -> "非公式ルート・規約要確認（既定OFF）"
+            else -> null
+        }
+
     companion object {
         /**
-         * 既定の優先順位（上から順に検索する）。
-         * v1.6.4: LRC.RED の次に AMLL TTML DB を置く。
-         * v1.8.6: Unison は AMLL の次。単語同期（TTML）なので、行同期の
-         * NetEase / LRCLIB より先に試す。曲数が少ないので、無ければすぐ次へ回る。
+         * すべての通信提供元の標準の並び（設定画面の一覧・並び替えに出す順）。
+         * v2.2.9: 並び替え画面ですべての提供元を表示できるよう、既定で使う順とは分けた。
          */
-        val DEFAULT_ORDER: List<LyricsProvider> = listOf(
+        val ALL_ORDER: List<LyricsProvider> = listOf(
             LRC_RED,
             AMLL,
             BETTER_LYRICS,
@@ -104,18 +118,18 @@ enum class LyricsProvider(
             LRCMUX
         )
 
+        /** v2.2.9: 既定OFF（設定で任意ON）の提供元。 */
+        val OPT_IN_PROVIDERS: Set<LyricsProvider> = setOf(QQ_MUSIC, NETEASE, KUGOU)
+
+        /**
+         * 既定で検索する提供元（上から順に検索する）。
+         * v2.2.9: 利用規約の確認で、QQ Music / NetEase / KuGou を既定OFF・既定の検索順から外した。
+         * 残りは v2.2.8 までの順（LRC.RED → AMLL → Better Lyrics → Unison → LRCLIB → lrcmux）。
+         */
+        val DEFAULT_ORDER: List<LyricsProvider> = ALL_ORDER.filterNot { it in OPT_IN_PROVIDERS }
+
         /** 歌詞の切り替えシートなどに並べる、選べる提供元（通信する提供元だけ。自分のファイルは除く）。 */
-        val SELECTABLE_ORDER: List<LyricsProvider> = listOf(
-            LRC_RED,
-            AMLL,
-            BETTER_LYRICS,
-            UNISON,
-            QQ_MUSIC,
-            NETEASE,
-            LRCLIB,
-            KUGOU,
-            LRCMUX
-        )
+        val SELECTABLE_ORDER: List<LyricsProvider> = ALL_ORDER
 
         /**
          * v1.6.3 までに存在した提供元。
@@ -137,15 +151,20 @@ enum class LyricsProvider(
  */
 object LyricsProviderSettings {
 
-    /** 保存された優先順位を読む。[raw] が無ければ既定の順番。 */
+    /** 保存された優先順位を読む。[raw] が無ければ全提供元の標準の順番（[LyricsProvider.ALL_ORDER]）。 */
     fun parseOrder(raw: String?): List<LyricsProvider> {
-        if (raw.isNullOrBlank()) return LyricsProvider.DEFAULT_ORDER
+        if (raw.isNullOrBlank()) return LyricsProvider.ALL_ORDER
         val saved = savedOrder(raw)
-        // 保存に無い提供元（新しく増えたもの）は、既定の並びでの位置へ差し込む（v1.6.4）。
+        // 保存に無い提供元（新しく増えたもの）は、標準の並びでの位置へ差し込む（v1.6.4）。
         return withMissingProviders(saved)
     }
 
-    /** 保存されたON/OFFを読む。[raw] が無ければ全部ON。 */
+    /**
+     * 保存されたON/OFFを読む。[raw] が無ければ既定ONの提供元だけ（v2.2.9: リスクの高い提供元は既定OFF）。
+     *
+     * v2.2.9: 新しく増えた提供元を自動でONにするのは [LyricsProvider.DEFAULT_ORDER]（既定ON）のものだけ。
+     * 既定OFFの提供元（[LyricsProvider.OPT_IN_PROVIDERS]）は、保存文字列に明示的に含まれるときだけONになる。
+     */
     fun parseEnabled(raw: String?, knownRaw: String? = null): Set<LyricsProvider> {
         if (raw == null) return LyricsProvider.DEFAULT_ORDER.toSet()
         // 「空文字」は「全部OFF」として扱う（1つも書かれていない＝全部OFF）。
@@ -168,7 +187,7 @@ object LyricsProviderSettings {
         parseOrder(order.joinToString(",") { it.name }).joinToString(",") { it.name }
 
     fun encodeEnabled(enabled: Set<LyricsProvider>): String =
-        LyricsProvider.DEFAULT_ORDER.filter { it in enabled }.joinToString(",") { it.name }
+        LyricsProvider.ALL_ORDER.filter { it in enabled }.joinToString(",") { it.name }
 
     /** 実際に検索する順番（ONの提供元だけを優先順位どおりに並べたもの）。 */
     fun active(order: List<LyricsProvider>, enabled: Set<LyricsProvider>): List<LyricsProvider> =
@@ -203,7 +222,7 @@ object LyricsProviderSettings {
      */
     private fun withMissingProviders(saved: List<LyricsProvider>): List<LyricsProvider> {
         val order = saved.toMutableList()
-        val default = LyricsProvider.DEFAULT_ORDER
+        val default = LyricsProvider.ALL_ORDER
         default.forEach { provider ->
             if (provider in order) return@forEach
             val previous = default.takeWhile { it != provider }.lastOrNull { it in order }
@@ -238,7 +257,9 @@ data class LyricsCandidate(
     val id: String,
     val title: String,
     val artist: String,
-    val durationSec: Int = 0
+    val durationSec: Int = 0,
+    /** v2.2.9: 投稿者名（AMLL の authorUsernames。無ければ null）。 */
+    val submitter: String? = null
 )
 
 /**

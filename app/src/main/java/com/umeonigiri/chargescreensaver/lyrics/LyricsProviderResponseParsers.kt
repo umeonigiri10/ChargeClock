@@ -66,7 +66,9 @@ object AmllResponseParser {
                 title = bestTitle(titles, title),
                 artist = names(item.optJSONArray("artistNames")).joinToString(", "),
                 // 検索結果に曲の長さが無い（v1.6.4）
-                durationSec = 0
+                durationSec = 0,
+                // v2.2.9: TTML 投稿者の GitHub ユーザー名（取得できなければ null）。
+                submitter = names(item.optJSONArray("authorUsernames")).firstOrNull()
             )
         }
         return out
@@ -241,7 +243,22 @@ object UnisonResponseParser {
         val title: String,
         val artist: String,
         val format: String,
-        val lyrics: String?
+        val lyrics: String?,
+        /** v2.2.9: 曲ページの ID（`https://unison.betterlyrics.org/song/<videoId>`）。 */
+        val videoId: String? = null,
+        /** v2.2.9: 投稿者名（`submitter.displayName`）。 */
+        val submitterName: String? = null,
+        /** v2.2.9: 投稿者のキー（`https://unison.betterlyrics.org/curator/<keyId>`）。 */
+        val submitterKeyId: String? = null
+    )
+
+    /** v2.2.9: `/lyrics/{id}` の応答から取り出す歌詞と帰属情報。 */
+    data class UnisonDetail(
+        val lyrics: String,
+        val format: String,
+        val videoId: String? = null,
+        val submitterName: String? = null,
+        val submitterKeyId: String? = null
     )
 
     /** `/lyrics/search` の応答を読む。`success` が true でなければ空。 */
@@ -257,26 +274,44 @@ object UnisonResponseParser {
             if (id < 0) continue
             val title = item.optString("song", "").trim()
             if (title.isEmpty()) continue
+            val submitter = item.optJSONObject("submitter")
             out += UnisonEntry(
                 id = id.toString(),
                 title = title,
                 artist = item.optString("artist", "").trim(),
                 format = item.optString("format", "").trim(),
-                lyrics = item.optString("lyrics", "").takeIf { it.isNotBlank() }
+                lyrics = item.optString("lyrics", "").takeIf { it.isNotBlank() },
+                videoId = item.optNonBlank("videoId"),
+                submitterName = submitter?.optNonBlank("displayName"),
+                submitterKeyId = submitter?.optNonBlank("keyId")
             )
         }
         return out
     }
 
-    /** `/lyrics/{id}` の応答から「歌詞本文」と「形式」のペア。読めなければ null。 */
-    fun parseLyrics(body: String?): Pair<String, String>? {
+    /** `/lyrics/{id}` の応答から歌詞・形式・帰属情報を取り出す。読めなければ null。 */
+    fun parseLyricsDetail(body: String?): UnisonDetail? {
         if (body.isNullOrBlank()) return null
         val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (!root.optBoolean("success", false)) return null
         val data = root.optJSONObject("data") ?: return null
         val lyrics = data.optString("lyrics", "").takeIf { it.isNotBlank() } ?: return null
-        return lyrics to data.optString("format", "").trim()
+        val submitter = data.optJSONObject("submitter")
+        return UnisonDetail(
+            lyrics = lyrics,
+            format = data.optString("format", "").trim(),
+            videoId = data.optNonBlank("videoId"),
+            submitterName = submitter?.optNonBlank("displayName"),
+            submitterKeyId = submitter?.optNonBlank("keyId")
+        )
     }
+
+    /** `/lyrics/{id}` の応答から「歌詞本文」と「形式」のペア。読めなければ null。 */
+    fun parseLyrics(body: String?): Pair<String, String>? =
+        parseLyricsDetail(body)?.let { it.lyrics to it.format }
+
+    private fun JSONObject.optNonBlank(key: String): String? =
+        if (!has(key) || isNull(key)) null else optString(key, "").trim().takeIf { it.isNotEmpty() }
 }
 
 /**
@@ -506,6 +541,11 @@ object LrcMuxResponseParser {
         val title = track?.optString("title", "").orEmpty().trim().takeIf { it.isNotEmpty() } ?: fallbackTitle
         val artist = track?.optString("artist", "").orEmpty().trim().takeIf { it.isNotEmpty() } ?: fallbackArtist
         val duration = track?.optInt("duration", 0)?.takeIf { it > 0 } ?: fallbackDurationSec
+        // v2.2.9: meta.source{id,name,url} と track.isrc をメタデータとして保持する。
+        val source = root.optJSONObject("meta")?.optJSONObject("source")
+        val sourceName = source?.optString("name", "")?.trim()?.takeIf { it.isNotEmpty() }
+        val sourceUrl = source?.optString("url", "")?.trim()?.takeIf { it.startsWith("http", ignoreCase = true) }
+        val isrc = track?.optString("isrc", "")?.trim()?.takeIf { it.isNotEmpty() }
         return LyricsSong(
             synced = lines.sortedBy { it.timeMs },
             plain = null,
@@ -513,7 +553,12 @@ object LrcMuxResponseParser {
             trackName = title,
             artistName = artist,
             durationSec = duration,
-            provider = LyricsProvider.LRCMUX
+            provider = LyricsProvider.LRCMUX,
+            metadata = LyricsMetadata.forProvider(LyricsProvider.LRCMUX).copy(
+                songId = isrc,
+                providerUrl = sourceUrl,
+                sourceName = sourceName
+            )
         )
     }
 

@@ -60,15 +60,25 @@
 
 | 提供元 | 直接／間接 | 形式 | クレジット義務の有無（確認範囲） | 状態 |
 | --- | --- | --- | --- | --- |
-| LRC.RED | 直接 API | TTML | **あり**（リンク必須・UA に連絡先） | **要修正**（クレジット表示はあるが、lrc.red へのリンク導線がない／連絡先メールはビルド時設定が必要） |
-| Unison | 直接 API | TTML / LRC / plain | **あり**（Unison リンク＋投稿者名リンク、期限 2027-02-07） | **要修正**（投稿者名・曲ページリンク・プロフィールリンクが未取得・未表示） |
+| LRC.RED | 直接 API | TTML | **あり**（リンク必須・UA に連絡先） | **条件付きOK（v2.2.9で対応）**（クレジット内の `lrc.red` と提供元シートから https://lrc.red へリンクする導線を追加／UAの連絡先はビルド設定 `LYRICS_CONTACT_EMAIL` が必要） |
+| Unison | 直接 API | TTML / LRC / plain | **あり**（Unison リンク＋投稿者名リンク、期限 2027-02-07） | **条件付きOK（v2.2.9で帰属対応済み）**（`videoId`・`submitter.displayName`・`submitter.keyId` を保持し「Lyrics from Unison · submitted by 名前」＋曲ページ・投稿者プロフィールへのリンクを表示。ETag は未実装。公開時は OSI ライセンスで全ソース公開の条件に注意） |
 | Better Lyrics | 直接 API | TTML | 推奨（「appreciate a link」） | **未確認**（歌詞の権利・再配布条件の明示なし） |
 | AMLL（AMLL TTML DB） | 直接 API | TTML | 推奨（リンク・作者情報は強制ではない） | **問題なし（現状の API 利用範囲）／歌詞権利は未確認** |
-| QQ Music | Better Lyrics 経由 | QRC（fallback LRC） | なし（提供元規約上は知的財産・複製等に制限） | **利用保留（要確認）** |
-| NetEase | 直接（非公式 API） | YRC / LRC / plain | なし（提供元規約上は知的財産・商業利用等に制限） | **利用保留（要確認・リスク高）** |
-| LRCLIB | 直接 API | LRC / Lyricsfile YAML / plain | 義務の明示なし（UA・レート・Retry-After 等の API 条件あり） | **問題なし**（API 条件は現状充足。歌詞権利は利用者責任） |
-| KuGou | Better Lyrics 経由 | LRC | なし（提供元規約上は知的財産・商業利用等に制限） | **利用保留（要確認）** |
+| QQ Music | Better Lyrics 経由 | QRC（fallback LRC） | なし（提供元規約上は知的財産・複製等に制限） | **高リスク・既定OFF（v2.2.9）**（設定で任意ON、非公式ルート・規約要確認と明示。旧設定からは一度きり移行でOFF） |
+| NetEase | 直接（非公式 API） | YRC / LRC / plain | なし（提供元規約上は知的財産・商業利用等に制限） | **高リスク・既定OFF（v2.2.9）**（設定で任意ON、非公式API・規約上リスク高と明示。旧設定からは一度きり移行でOFF） |
+| LRCLIB | 直接 API | LRC / Lyricsfile YAML / plain | 義務の明示なし（UA・レート・Retry-After 等の API 条件あり） | **問題なし**（v2.2.9で 429/503 の `Retry-After` 待機・1回再試行を実装。歌詞権利は利用者責任） |
+| KuGou | Better Lyrics 経由 | LRC | なし（提供元規約上は知的財産・商業利用等に制限） | **高リスク・既定OFF（v2.2.9）**（設定で任意ON、非公式ルート・規約要確認と明示。旧設定からは一度きり移行でOFF） |
 | lrcmux | 直接 API | JSON（words / lines） | なし（API docs に帰属条件の記載なし） | **未確認（歌詞権利）／API 技術面は問題なし** |
+
+### 0-6. v2.2.9 での対応結果（2026-12-23・この監査の直後に実装）
+
+- **LRC.RED**：クレジット内の `lrc.red` を `https://lrc.red` へリンクし、提供元シートにも「lrc.red を開く」ボタンを追加した（条件2を充足）。条件1の UA 連絡先は、開発本家では設定済みだが、公開準備用リポジトリではビルド時の `LYRICS_CONTACT_EMAIL` / Gradle プロパティ `lyricsContactEmail` が必須（未設定ビルドでは条件1未達）。
+- **Unison**：`videoId`・`submitter.displayName`・`submitter.keyId` をパースして `LyricsMetadata` に保持し、歌詞クレジットを `Lyrics from Unison · submitted by <displayName>` と表示、`Lyrics from Unison` → `https://unison.betterlyrics.org/song/<videoId>`、投稿者名 → `https://unison.betterlyrics.org/curator/<keyId>` にリンクするようにした（値が無い場合は URL を作らずプレーンテキスト）。キャッシュは v6 に上げ、v5 の Unison キャッシュ（投稿者なし）はヒットに使わず取り直す。**ETag / If-None-Match は未実装**（30日TTLのローカルキャッシュのみ）。
+- **AMLL**：`authorUsernames`（GitHub ユーザー名）を取得し `submitter` / `submitterUrl`（`https://github.com/<username>`）として保持。クレジット表示は従来どおり `Lyrics by AMLL`。
+- **lrcmux**：`meta.source{name,url}` と `track.isrc` を保持し、元提供元名があればクレジット内で元提供元 URL にリンク、シートに元提供元と lrcmux のリンクを追加。
+- **QQ Music / NetEase / KuGou**：既定OFF・既定の自動取得順から除外（`LyricsProvider.OPT_IN_PROVIDERS`）。設定画面の説明とシートのバッジに「非公式ルート・規約要確認（既定OFF）」「非公式API・規約上リスク高（既定OFF）」と表示。設定でONにしない限り、シートを開いても自動で問い合わせない。旧設定キー（`lyricsEnabledProviders`）とレイアウト保存値（`LayoutDetailCodec` v1）からは一度だけ上記3社を OFF に戻して移行（新しい設定キー `lyricsEnabledProvidersV2` / codec v2）。
+- **安定性・運用**：`LyricsRepository.lookup`・`LyricsProviderClient.attempt` に catch-all を追加（`CancellationException` は再送出し、想定外例外は `Unavailable` に倒す）。LRCLIB の 429/503 は `Retry-After`（秒数または RFC1123 日時）を待って1回再試行（上限5秒、長い場合は再試行しない）。設定 →「診断」→「歌詞キャッシュ」に削除ボタン（確認ダイアログ＋削除件数トースト、「自分のファイル」は残す）を追加。
+- **キャッシュ v6**：`song.meta` に `songId` / `providerUrl` / `submitter` / `submitterUrl` / `sourceName` / `fetchedAt` / `licenseStatus` を保存。読み込みは v5 と v6 の両方に対応し、v5 はメタデータなしとしてそのまま読む。
 
 ---
 

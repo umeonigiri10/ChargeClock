@@ -37,11 +37,14 @@ object LyricsCacheCodec {
      *     v3 のキャッシュも**そのまま読める**（背景ボーカルなしとして読む）。
      * v5: v2.1.6 で曲名・アーティストの厳格な一致判定と複数提供元の一致確認を入れたため、
      *     以前の判定で保存された（別曲が混ざりうる）キャッシュは読み捨てて取り直す。
+     * v6: v2.2.9 で提供元メタデータ（`song.meta`: 曲 ID・曲ページ URL・投稿者名・
+     *     投稿者プロフィール URL・元提供元名・取得日時・利用条件の確認状態）を保存する。
+     *     v5 のキャッシュも**そのまま読める**（メタデータなしとして読む）。
      */
-    private const val VERSION = 5
+    private const val VERSION = 6
 
-    /** 読める版（新しく書くのは [VERSION]）。v2.1.6 から v5 だけを読む。 */
-    private val READABLE_VERSIONS = setOf(5)
+    /** 読める版（新しく書くのは [VERSION]）。v5 と v6 を読む（v5 の既存キャッシュを捨てない）。 */
+    private val READABLE_VERSIONS = setOf(5, 6)
 
     /** 見つかった歌詞は30日、見つからなかった記録は3日で捨てる。 */
     const val FOUND_TTL_MS = 30L * 24 * 60 * 60 * 1000
@@ -54,7 +57,14 @@ object LyricsCacheCodec {
             LyricsLookup.Unavailable -> 0L
         }
         val age = nowMs - entry.fetchedAtMs
-        return age >= 0L && age < ttl
+        if (age < 0L || age >= ttl) return false
+        // v2.2.9: Unison は投稿者クレジット（規約・期限 2027-02-07）が必須。
+        //   メタデータの無い v5 キャッシュはヒットに使わず取り直す。
+        val song = (entry.lookup as? LyricsLookup.Found)?.song
+        if (song != null && song.provider == LyricsProvider.UNISON && song.metadata.submitter.isNullOrBlank()) {
+            return false
+        }
+        return true
     }
 
     fun encode(entry: LyricsCacheEntry): String {
@@ -72,6 +82,10 @@ object LyricsCacheCodec {
                 song.put("artist", lookup.song.artistName)
                 song.put("duration", lookup.song.durationSec)
                 song.put("provider", lookup.song.provider.name)
+                // v2.2.9: メタデータ（曲 ID・リンク・投稿者・確認状態）。値の無い項目は書かない。
+                encodeMetadata(lookup.song.metadata).let { meta ->
+                    if (meta.length() > 0) song.put("meta", meta)
+                }
                 json.put("song", song)
             }
 
@@ -92,6 +106,7 @@ object LyricsCacheCodec {
             "unavailable" -> LyricsCacheEntry(at, LyricsLookup.Unavailable)
             "found" -> {
                 val song = json.optJSONObject("song") ?: return null
+                val provider = LyricsProviderSettings.parseProvider(song.optString("provider", ""))
                 LyricsCacheEntry(
                     at,
                     LyricsLookup.Found(
@@ -102,7 +117,9 @@ object LyricsCacheCodec {
                             trackName = song.optString("track", ""),
                             artistName = song.optString("artist", ""),
                             durationSec = song.optInt("duration", 0),
-                            provider = LyricsProviderSettings.parseProvider(song.optString("provider", ""))
+                            provider = provider,
+                            // v2.2.9: v6 は meta を読み、v5（meta なし）はメタデータなしとして読む。
+                            metadata = decodeMetadata(song.optJSONObject("meta"), provider, at)
                         )
                     )
                 )
@@ -110,6 +127,34 @@ object LyricsCacheCodec {
 
             else -> null
         }
+    }
+
+    /** v2.2.9: メタデータを JSON にする（値の無い項目は書かない）。 */
+    private fun encodeMetadata(metadata: LyricsMetadata): JSONObject {
+        val meta = JSONObject()
+        metadata.songId?.takeIf { it.isNotBlank() }?.let { meta.put("songId", it) }
+        metadata.providerUrl?.takeIf { it.isNotBlank() }?.let { meta.put("providerUrl", it) }
+        metadata.submitter?.takeIf { it.isNotBlank() }?.let { meta.put("submitter", it) }
+        metadata.submitterUrl?.takeIf { it.isNotBlank() }?.let { meta.put("submitterUrl", it) }
+        metadata.sourceName?.takeIf { it.isNotBlank() }?.let { meta.put("sourceName", it) }
+        metadata.fetchedAtMs?.let { meta.put("fetchedAt", it) }
+        meta.put("licenseStatus", metadata.licenseStatus.name)
+        return meta
+    }
+
+    /** v2.2.9: メタデータを戻す。[meta] が無い v5 キャッシュは提供元の既定として読む。 */
+    private fun decodeMetadata(meta: JSONObject?, provider: LyricsProvider, at: Long): LyricsMetadata {
+        if (meta == null) return LyricsMetadata.forProvider(provider, fetchedAtMs = at)
+        return LyricsMetadata(
+            provider = provider,
+            songId = meta.optString("songId", "").takeIf { it.isNotBlank() },
+            providerUrl = meta.optString("providerUrl", "").takeIf { it.isNotBlank() },
+            submitter = meta.optString("submitter", "").takeIf { it.isNotBlank() },
+            submitterUrl = meta.optString("submitterUrl", "").takeIf { it.isNotBlank() },
+            sourceName = meta.optString("sourceName", "").takeIf { it.isNotBlank() },
+            fetchedAtMs = meta.optLong("fetchedAt", -1L).takeIf { it >= 0L } ?: at,
+            licenseStatus = LyricsMetadata.parseLicenseStatus(meta.optString("licenseStatus", ""), provider)
+        )
     }
 
     private fun encodeLines(lines: List<LyricLine>): JSONArray {

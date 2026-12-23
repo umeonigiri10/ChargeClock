@@ -1,5 +1,7 @@
 package com.umeonigiri.chargescreensaver.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -11,14 +13,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
+import com.umeonigiri.chargescreensaver.lyrics.LyricsSong
+
+/** v2.2.9: クレジット内・提供元シートに置くリンク（表示文字と URL）。 */
+data class AttributionLink(val text: String, val url: String)
 
 /**
  * 歌詞の提供元のクレジット（v1.4.6 / v1.6.0）。
@@ -89,6 +103,91 @@ object LyricsAttribution {
         } else {
             provider.description
         }
+
+    /**
+     * v2.2.9: クレジット文字にインラインで付けるリンク。
+     *  - Unison: 「Lyrics from Unison」→ 曲ページ、投稿者名 → プロフィール（取れた値があるときだけ）
+     *  - LRC.RED: 「lrc.red」→ https://lrc.red（リンク義務）
+     *  - lrcmux: 元提供元名 → 元提供元の URL（取れたときだけ）
+     */
+    fun linksFor(song: LyricsSong): List<AttributionLink> = when (song.provider) {
+        LyricsProvider.UNISON -> listOfNotNull(
+            song.metadata.providerUrl?.takeIf { it.isNotBlank() }?.let {
+                AttributionLink(LyricsProvider.UNISON.attributionLabel, it)
+            },
+            song.metadata.submitter?.takeIf { it.isNotBlank() }?.let { name ->
+                song.metadata.submitterUrl?.takeIf { it.isNotBlank() }?.let { AttributionLink(name, it) }
+            }
+        )
+        LyricsProvider.LRC_RED -> listOf(AttributionLink("lrc.red", LyricsProvider.LRC_RED.siteUrl))
+        LyricsProvider.LRCMUX -> listOfNotNull(
+            song.metadata.sourceName?.takeIf { it.isNotBlank() }?.let { name ->
+                song.metadata.providerUrl?.takeIf { it.isNotBlank() }?.let { AttributionLink(name, it) }
+            }
+        )
+        else -> emptyList()
+    }
+
+    /**
+     * v2.2.9: 提供元シートに並べるリンク（曲ページ・投稿者・出典）。
+     * 値が無いものは作らない（URL を捊造しない）。
+     */
+    fun sheetLinksFor(song: LyricsSong): List<AttributionLink> {
+        val links = ArrayList<AttributionLink>()
+        val metadata = song.metadata
+        when (song.provider) {
+            LyricsProvider.UNISON -> {
+                metadata.providerUrl?.takeIf { it.isNotBlank() }?.let {
+                    links += AttributionLink("Unison の曲ページを開く", it)
+                }
+                metadata.submitterUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                    val name = metadata.submitter?.takeIf { it.isNotBlank() } ?: "投稿者"
+                    links += AttributionLink("投稿者 $name を見る", url)
+                }
+            }
+            LyricsProvider.LRC_RED -> {
+                links += AttributionLink("lrc.red を開く", LyricsProvider.LRC_RED.siteUrl)
+            }
+            LyricsProvider.LRCMUX -> {
+                metadata.sourceName?.takeIf { it.isNotBlank() }?.let { name ->
+                    metadata.providerUrl?.takeIf { it.isNotBlank() }?.let {
+                        links += AttributionLink("$name を開く", it)
+                    }
+                }
+                links += AttributionLink("lrcmux を開く", LyricsProvider.LRCMUX.siteUrl)
+            }
+            LyricsProvider.LOCAL -> Unit
+            else -> {
+                val url = song.provider.siteUrl
+                if (url.isNotBlank()) {
+                    links += AttributionLink("${song.provider.displayName} を開く", url)
+                }
+            }
+        }
+        return links
+    }
+}
+
+/**
+ * v2.2.9: URL をブラウザで開く（DreamService からでも動くよう FLAG_ACTIVITY_NEW_TASK を付ける）。
+ * ブラウザが無い・開けない端末では例外を握って何もしない。
+ */
+@Composable
+internal fun rememberUrlOpener(): (String) -> Unit {
+    val context = LocalContext.current
+    return remember(context) {
+        { url ->
+            if (url.isNotBlank()) {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                } catch (_: Exception) {
+                    // 開けない端末では何もしない
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -105,7 +204,9 @@ internal fun LyricsAttributionText(
     fontSize: TextUnit = LyricsAttribution.FONT_SIZE_SP.sp,
     modifier: Modifier = Modifier,
     textAlign: TextAlign? = null,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    /** v2.2.9: クレジット内の一部をインラインリンクとしてタップできるようにする。 */
+    links: List<AttributionLink> = emptyList()
 ) {
     val clickModifier = if (onClick != null) {
         Modifier
@@ -120,12 +221,43 @@ internal fun LyricsAttributionText(
     } else {
         Modifier
     }
+    val urlOpener = rememberUrlOpener()
+    val linkListener = remember(urlOpener) {
+        androidx.compose.ui.text.LinkInteractionListener { annotation ->
+            (annotation as? LinkAnnotation.Url)?.url?.let(urlOpener)
+        }
+    }
+    val annotated = remember(text, links, color, linkListener) {
+        if (links.isEmpty()) {
+            AnnotatedString(text)
+        } else {
+            val linkStyle = SpanStyle(
+                color = color,
+                textDecoration = TextDecoration.Underline,
+                fontWeight = FontWeight.Medium
+            )
+            buildAnnotatedString {
+                var cursor = 0
+                links.forEach { link ->
+                    if (link.text.isEmpty()) return@forEach
+                    val index = text.indexOf(link.text, cursor)
+                    if (index < 0) return@forEach
+                    append(text.substring(cursor, index))
+                    withLink(LinkAnnotation.Url(link.url, TextLinkStyles(style = linkStyle), linkListener)) {
+                        append(link.text)
+                    }
+                    cursor = index + link.text.length
+                }
+                append(text.substring(cursor))
+            }
+        }
+    }
     Box(
         modifier = modifier.then(clickModifier),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = text,
+            text = annotated,
             color = color,
             fontSize = fontSize,
             fontWeight = FontWeight.Normal,

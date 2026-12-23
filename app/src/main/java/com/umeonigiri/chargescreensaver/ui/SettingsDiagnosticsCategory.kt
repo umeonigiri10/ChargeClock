@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,14 +37,19 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.widget.Toast
 import com.umeonigiri.chargescreensaver.audio.AudioVisualizerPermission
 import com.umeonigiri.chargescreensaver.audio.VisualizerDiagnostics
 import com.umeonigiri.chargescreensaver.data.BatteryMonitor
+import com.umeonigiri.chargescreensaver.lyrics.LyricsCacheFiles
 import com.umeonigiri.chargescreensaver.lyrics.LyricsDiagnostics
 import com.umeonigiri.chargescreensaver.service.MediaControlDiagnostics
 import com.umeonigiri.chargescreensaver.service.MediaControlLog
 import com.umeonigiri.chargescreensaver.service.MediaSessionHolder
 import com.umeonigiri.chargescreensaver.service.describeMediaActions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
@@ -74,6 +82,9 @@ internal fun DiagnosticsCategory(
 
     Spacer(modifier = Modifier.height(16.dp))
     LyricsDiagnosticsCard()
+
+    Spacer(modifier = Modifier.height(16.dp))
+    LyricsCacheManagementCard()
 
     Spacer(modifier = Modifier.height(16.dp))
     VisualizerDiagnosticsCard()
@@ -456,6 +467,82 @@ private fun LyricsDiagnosticsCard() {
                 Text("記録を消す", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+/**
+ * v2.2.9: 歌詞キャッシュの削除（診断カテゴリー）。
+ *
+ * 端末内の歌詞キャッシュ（`cacheDir/lyrics` の曲ごとの JSON と提供元の確認状態）を
+ * 確認ダイアログのあとで削除し、消した件数をトーストで知らせる。
+ * 取り込み済みの「自分のファイル」（`filesDir/imported_lyrics`）は消さない。
+ */
+@Composable
+private fun LyricsCacheManagementCard() {
+    val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val haptics = currentSettingHaptics()
+    val scope = rememberCoroutineScope()
+    var cacheCount by remember { mutableStateOf(LyricsCacheFiles.count(context)) }
+    var confirmOpen by remember { mutableStateOf(false) }
+
+    SettingsGroupCard(title = "歌詞キャッシュ") {
+        Text(
+            text = "端末内に保存している歌詞キャッシュが ${cacheCount} 件あります。" +
+                "歌詞は見つかったときから30日、見つからなかった記録は3日で自動的に捨てられます。" +
+                "削除しても「自分のファイル」に取り込んだ歌詞は残ります。",
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
+        Column(modifier = Modifier.padding(vertical = 6.dp)) {
+            FilledTonalButton(
+                onClick = {
+                    haptics.click()
+                    confirmOpen = true
+                },
+                enabled = cacheCount > 0,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Text("歌詞キャッシュを削除", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+
+    if (confirmOpen) {
+        AlertDialog(
+            onDismissRequest = { confirmOpen = false },
+            title = { Text("歌詞キャッシュを削除しますか？") },
+            text = {
+                Text(
+                    "保存済みの歌詞キャッシュを削除します（${cacheCount} 件）。" +
+                        "次にその曲を再生したときに取り直します。"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmOpen = false
+                        haptics.click()
+                        scope.launch {
+                            val deleted = withContext(Dispatchers.IO) { LyricsCacheFiles.clear(context) }
+                            cacheCount = withContext(Dispatchers.IO) { LyricsCacheFiles.count(context) }
+                            Toast.makeText(
+                                context,
+                                "歌詞キャッシュを削除しました（${deleted}件）",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                ) { Text("削除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmOpen = false }) { Text("キャンセル") }
+            }
+        )
     }
 }
 

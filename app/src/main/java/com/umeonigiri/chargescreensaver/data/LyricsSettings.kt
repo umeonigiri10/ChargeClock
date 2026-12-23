@@ -160,8 +160,17 @@ object LyricsPreferencesStorage {
     /** v1.6.0: 歌詞の提供元の優先順位（`LRC_RED,NETEASE,LRCLIB` の形）。 */
     const val KEY_PROVIDER_ORDER = "lyricsProviderOrder"
 
-    /** v1.6.0: 使う提供元（同じ形。空文字は全部OFF）。 */
-    const val KEY_ENABLED_PROVIDERS = "lyricsEnabledProviders"
+    /**
+     * v1.6.0: 使う提供元（同じ形。空文字は全部OFF）。
+     * v2.2.9: リスクの高い提供元を既定OFFへ移行するため、v2 キーへ分けた。
+     */
+    const val KEY_ENABLED_PROVIDERS = "lyricsEnabledProvidersV2"
+
+    /**
+     * v2.2.9: 利用規約の確認で既定OFFにした提供元（QQ Music / NetEase / KuGou）を
+     * 一度だけOFFへ戻すための旧キー。このキーは読むだけで、書き込みには使わない。
+     */
+    private const val LEGACY_KEY_ENABLED_PROVIDERS = "lyricsEnabledProviders"
 
     /** v1.6.9: 歌詞のタイミング調整（ミリ秒。＋で早く、－で遅く）。 */
     const val KEY_TIMING_OFFSET_MS = "lyricsTimingOffsetMs"
@@ -204,10 +213,8 @@ object LyricsPreferencesStorage {
         providerOrder = LyricsProviderSettings.parseOrder(getString(KEY_PROVIDER_ORDER)),
         // v1.6.4: 保存時には無かった新しい提供元（AMLL）を既定でONにするため、
         // 保存済みの優先順位を渡す（そこに名前があるかないかで「OFFにした」と区別する）。
-        enabledProviders = LyricsProviderSettings.parseEnabled(
-            raw = getString(KEY_ENABLED_PROVIDERS),
-            knownRaw = getString(KEY_PROVIDER_ORDER)
-        ),
+        // v2.2.9: リスクの高い提供元は既定OFF。旧バージョンの保存値からは一度だけ移行する。
+        enabledProviders = readEnabledProviders(getString),
         // v1.6.9: 範囲外・刻みから外れた保存値は、読み出しのときに整える。
         timingOffsetMs = LyricsTiming.snap(
             getInt(KEY_TIMING_OFFSET_MS, LyricsTiming.DEFAULT_OFFSET_MS)
@@ -221,6 +228,27 @@ object LyricsPreferencesStorage {
             getInt(KEY_MAIN_FONT_SCALE, LyricsSizeScale.DEFAULT_PERCENT)
         )
     )
+
+    /**
+     * v2.2.9: 使う提供元を読む。
+     *
+     * 旧キーしか無い（v2.2.8 以前から更新した）ときは、旧既定でONだったリスクの高い提供元
+     * （[LyricsProvider.OPT_IN_PROVIDERS]）を一度だけOFFへ戻す。設定画面でONにすれば
+     * 以降は新しいキーに保存された値がそのまま使われる。
+     */
+    private fun readEnabledProviders(getString: (String) -> String?): Set<LyricsProvider> {
+        val orderRaw = getString(KEY_PROVIDER_ORDER)
+        val current = getString(KEY_ENABLED_PROVIDERS)
+        if (current != null) {
+            return LyricsProviderSettings.parseEnabled(current, orderRaw)
+        }
+        val legacy = getString(LEGACY_KEY_ENABLED_PROVIDERS)
+        if (legacy == null) {
+            // 新規: 既定ONの提供元だけ（リスクの高い提供元は既定OFF）。
+            return LyricsProviderSettings.parseEnabled(raw = null, knownRaw = orderRaw)
+        }
+        return LyricsProviderSettings.parseEnabled(legacy, orderRaw) - LyricsProvider.OPT_IN_PROVIDERS
+    }
 
     fun writeBooleans(preferences: LyricsPreferences): Map<String, Boolean> = mapOf(
         KEY_SHOW to preferences.showLyrics,

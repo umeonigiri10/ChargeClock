@@ -327,6 +327,8 @@ internal fun LyricsPanel(
     showInterludeDots: Boolean = true,
     showAttribution: Boolean = true,
     attributionLabel: String = LyricsAttribution.LABEL,
+    /** v2.2.9: クレジット内のリンク（Unison の曲ページ・投稿者、lrc.red など）。 */
+    attributionLinks: List<AttributionLink> = emptyList(),
     onAttributionClick: (() -> Unit)? = null,
     attributionPosition: LyricsAttributionPosition = LyricsAttributionPosition.MEDIA_TOP_RIGHT,
     onToggle: () -> Unit,
@@ -518,18 +520,16 @@ internal fun LyricsPanel(
             ) {
                 // v1.4.7: 提供元の位置が「歌詞の右上」のときは、歌詞の上に小さく添える。
                 if (showAttributionInPanel && attributionPosition == LyricsAttributionPosition.LYRICS_TOP_RIGHT) {
-                    Text(
+                    LyricsAttributionText(
                         text = attributionLabel,
                         color = dimColor.copy(alpha = dimColor.alpha * LyricsAttribution.ALPHA),
                         fontSize = LyricsAttribution.FONT_SIZE_SP.sp,
-                        fontWeight = FontWeight.Normal,
                         textAlign = TextAlign.End,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = LyricsAttribution.TOP_PADDING_DP.dp)
-                            .then(attributionClickModifier(onAttributionClick))
+                            .then(attributionClickModifier(onAttributionClick)),
+                        links = attributionLinks
                     )
                 }
                 if (manualActive) {
@@ -792,18 +792,16 @@ internal fun LyricsPanel(
                 // v1.4.7: 位置を選べるようにした（音楽の右上 / 歌詞の下 / 歌詞の右上）。
                 // v1.6.0: 提供元に合わせた文言と、タップで提供元のサイトを開く動作。
                 if (showAttributionInPanel && attributionPosition == LyricsAttributionPosition.LYRICS_BOTTOM) {
-                    Text(
+                    LyricsAttributionText(
                         text = attributionLabel,
                         color = dimColor.copy(alpha = dimColor.alpha * LyricsAttribution.ALPHA),
                         fontSize = LyricsAttribution.FONT_SIZE_SP.sp,
-                        fontWeight = FontWeight.Normal,
                         textAlign = rowTextAlign,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = LyricsAttribution.TOP_PADDING_DP.dp)
-                            .then(attributionClickModifier(onAttributionClick))
+                            .then(attributionClickModifier(onAttributionClick)),
+                        links = attributionLinks
                     )
                 }
             }

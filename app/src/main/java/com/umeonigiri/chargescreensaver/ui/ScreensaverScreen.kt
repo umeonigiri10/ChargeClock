@@ -1032,7 +1032,10 @@ fun ScreensaverScreen(
     val lyricsContent = LyricsReveal.contentFor(settings.showLyrics, lyricsState)
     val lyricLines = (lyricsContent as? LyricsPanelContent.Lines)?.lines.orEmpty()
     val lyricProvider = readyLyrics?.song?.provider ?: lastLyricProvider
-    val lyricAttributionLabel = LyricsAttribution.labelFor(lyricProvider)
+    // v2.2.9: Unison は規約どおりクレジットに投稿者名を添え、曲ページ・投稿者プロフィールへの
+    //   リンク（取れた値があるときだけ）をクレジット内に埋め込む。
+    val lyricAttributionLabel = readyLyrics?.song?.attributionLabel ?: LyricsAttribution.labelFor(lyricProvider)
+    val lyricAttributionLinks = readyLyrics?.song?.let { LyricsAttribution.linksFor(it) }.orEmpty()
     val lyricsAttributionVisible = LyricsAttribution.isVisibleFor(
         provider = lyricProvider,
         showLyrics = settings.showLyrics,
@@ -1201,6 +1204,7 @@ fun ScreensaverScreen(
             lyricsLoading = lyricsLoading,
             lyricsContent = lyricsContent,
             lyricAttributionLabel = lyricAttributionLabel,
+            lyricAttributionLinks = lyricAttributionLinks,
             lyricsAttributionVisible = lyricsAttributionVisible,
             lyricsExpanded = lyricsExpanded,
             lyricsTimingOffsetMs = lyricsTimingOffsetMs,
@@ -1443,6 +1447,7 @@ fun ScreensaverScreen(
                                 lyricsExpanded = lyricsExpanded,
                                 lyricAttributionVisible = lyricsAttributionVisible,
                                 lyricAttributionLabel = lyricAttributionLabel,
+                                lyricAttributionLinks = lyricAttributionLinks,
                                 lyricsTimingOffsetMs = lyricsTimingOffsetMs,
                                 openLyricSource = safeAttributionClick,
                                 onToggleLyrics = safeToggleLyrics,
@@ -1905,7 +1910,8 @@ fun ScreensaverScreen(
                     loading = lyricsLoading,
                     provider = lyricProvider,
                     attributionVisible = lyricsAttributionVisible,
-                    attributionLabel = lyricAttributionLabel
+                    attributionLabel = lyricAttributionLabel,
+                    attributionLinks = lyricAttributionLinks
                 ),
                 timingOffsetMs = lyricsTimingOffsetMs,
                 positionTickMs = positionTickMs,

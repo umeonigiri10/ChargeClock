@@ -320,7 +320,8 @@ internal fun PlayerSongTab(
                             text = lyrics.attributionLabel,
                             color = colors.onSurfaceFaint,
                             fontSize = 10.sp,
-                            onClick = onAttributionClick
+                            onClick = onAttributionClick,
+                            links = lyrics.attributionLinks
                         )
                     }
                 }
@@ -1032,7 +1033,8 @@ internal fun PlayerSongTabWide(
                                 text = lyrics.attributionLabel,
                                 color = colors.onSurfaceFaint,
                                 fontSize = 10.sp,
-                                onClick = onAttributionClick
+                                onClick = onAttributionClick,
+                                links = lyrics.attributionLinks
                             )
                         }
                     }

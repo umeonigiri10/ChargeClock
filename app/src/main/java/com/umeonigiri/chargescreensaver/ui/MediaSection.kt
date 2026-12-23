@@ -268,7 +268,9 @@ internal fun MediaSection(
     showAttribution: Boolean = false,
     /** v1.6.0: 使った提供元のクレジット（`Lyrics by lrc.red` など）。 */
     attributionLabel: String = LyricsAttribution.LABEL,
-    /** クレジットをタップしたときの動作（提供元のサイトを開く）。 */
+    /** v2.2.9: クレジット内のリンク（Unison の曲ページ・投稿者、lrc.red など）。 */
+    attributionLinks: List<AttributionLink> = emptyList(),
+    /** クレジットをタップしたときの動作（提供元の自己紹介シートを開く）。 */
     onAttributionClick: (() -> Unit)? = null,
     visualizer: AudioVisualizerMonitor,
     showVisualizer: Boolean,
@@ -807,7 +809,8 @@ internal fun MediaSection(
                                     0f
                                 }).dp
                             ),
-                            onClick = onAttributionClick
+                            onClick = onAttributionClick,
+                            links = attributionLinks
                         )
                     }
                 }

@@ -1,5 +1,7 @@
 package com.umeonigiri.chargescreensaver.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -27,10 +29,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -82,6 +86,14 @@ internal fun LyricProviderSheet(
     /** v2.2.6: いまの曲の提供元ごとの確認状態（未取得の提供元は CHECKING 扱い）。 */
     availability: Map<LyricsProvider, LyricProviderAvailability> = emptyMap()
 ) {
+    // v2.2.9: シートを開いている間の Android の戻る操作（ジェスチャー／戻るボタン）は
+    //   充電画面やプレビューを閉じず、この提供元選択シートだけを閉じる。
+    //   このシートは画面の最後に重ねて描くので、プレビューやプレーヤーモードの戻る処理より
+    //   後に登録され、優先して呼ばれる。DreamService には dispatcher が無いので、
+    //   あるときだけ登録する。
+    if (LocalOnBackPressedDispatcherOwner.current != null) {
+        BackHandler(enabled = visible) { onDismiss() }
+    }
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(160)) + slideInVertically(tween(260)) { it / 3 },
@@ -164,6 +176,14 @@ internal fun LyricProviderSheet(
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.testTag("lyricProviderStatus")
                         )
+                        // v2.2.9: 表示中の歌詞の出典・投稿者リンク（Unison / LRC.RED のリンク義務など）。
+                        val readySong = (lyricsState as? LyricsUiState.Ready)?.song
+                        if (readySong != null) {
+                            ProviderSourceLinks(
+                                attributionText = readySong.metadata.attributionText,
+                                links = LyricsAttribution.sheetLinksFor(readySong)
+                            )
+                        }
                         Spacer(modifier = Modifier.height(10.dp))
                         Column(
                             modifier = Modifier
@@ -190,13 +210,22 @@ internal fun LyricProviderSheet(
                             LyricsProvider.SELECTABLE_ORDER.forEach { provider ->
                                 val isActive = provider in autoProviders
                                 val state = availability[provider] ?: LyricProviderAvailability.CHECKING
+                                // v2.2.9: 既定OFFの提供元は、設定でONにしていなければこちらから確認しない。
+                                val notChecked = provider.defaultOff && !isActive
                                 ProviderOptionRow(
                                     title = provider.displayName,
                                     subtitle = provider.description,
                                     selected = selectedProvider == provider,
                                     showing = activeNow == provider,
-                                    badgeText = availabilityBadge(state, if (isActive) null else "設定OFF"),
-                                    dimmed = !state.isAvailable,
+                                    badgeText = if (notChecked) {
+                                        provider.riskCaution ?: "既定OFF"
+                                    } else {
+                                        availabilityBadge(
+                                            state,
+                                            if (isActive) provider.riskCaution else listOfNotNull("設定OFF", provider.riskCaution).joinToString("・")
+                                        )
+                                    },
+                                    dimmed = notChecked || !state.isAvailable,
                                     onClick = { onSelect(provider) }
                                 )
                             }
@@ -222,6 +251,59 @@ internal fun LyricProviderSheet(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * v2.2.9: 表示中の歌詞の出典リンク（提供元シート内）。
+ *
+ * Unison は規約どおり「Lyrics from Unison」→曲ページと「投稿者名」→プロフィールのリンクを、
+ * LRC.RED は lrc.red へのリンクを、その他の提供元も出典を開けるボタンを出す。
+ * 値が取れていないリンクは作らない（URL を捊造しない）。
+ */
+@Composable
+private fun ProviderSourceLinks(
+    attributionText: String,
+    links: List<AttributionLink>
+) {
+    val colors = MaterialTheme.colorScheme
+    val openUrl = rememberUrlOpener()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = attributionText,
+            color = colors.onSurfaceVariant,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("lyricProviderAttribution")
+        )
+        links.forEach { link ->
+            TextButton(
+                onClick = { openUrl(link.url) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 4.dp,
+                    vertical = 0.dp
+                ),
+                modifier = Modifier
+                    .heightIn(min = 28.dp)
+                    .testTag("lyricProviderLink_${link.text}")
+            ) {
+                Text(
+                    text = "🔗 ${link.text}",
+                    color = colors.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

@@ -1,7 +1,7 @@
 # 歌詞メタデータ設計案（提供元情報を失わないために）
 
 - 作成日：2026-12-23
-- 位置づけ：**設計案（ドラフト）**。既存の歌詞表示・同期・スクロール・背景ボーカル・キャッシュ互換を壊さずに、提供元情報を保持・表示できるようにするための提案。この文書の段階では実装していない。
+- 位置づけ：設計案（ドラフト）。既存の歌詞表示・同期・スクロール・背景ボーカル・キャッシュ互換を壊さずに、提供元情報を保持・表示できるようにするための提案。**2026-12-23 の v2.2.9 で以下を実装済み**（実装状況は本文末の「10. v2.2.9 実装状況」を参照）。
 - 関連：`docs/LYRICS_AUDIT.md`、`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/`
 
 ## 1. 目的
@@ -196,3 +196,26 @@ LyricsProviderClient.attempt
 - AMLL の `authorUsernames` を表示するか（義務ではなく推奨）。
 - lrcmux の `meta.source` を「実際の提供元」として表示するか、lrcmux 名義のままでよいか。
 - 上記の実装時期：Unison の期限 2027-02-07 から逆算し、2027 年 1 月中の実装・検証を目標にする案。間に合わない場合は公開版で Unison を既定 OFF にする。
+
+
+## 10. v2.2.9 実装状況（2026-12-23）
+
+### 実装したもの
+- `lyrics/LyricsMetadata.kt` に `LyricsLicenseStatus` と `LyricsMetadata`（`provider`, `songId`, `providerUrl`, `submitter`, `submitterUrl`, `sourceName`, `fetchedAtMs`, `licenseStatus`）を追加し、`LyricsSong.metadata` として全生成箇所で使えるようにした（既定は `LyricsMetadata.forProvider(provider)`）。`LyricsSong.attributionLabel` は `metadata.attributionText` を返し、Unison は `Lyrics from Unison · submitted by <displayName>` になる。
+- パーサー：
+  - `UnisonResponseParser`：`UnisonEntry` に `videoId` / `submitterName` / `submitterKeyId` を追加。`/lyrics/{id}` 用に `parseLyricsDetail`（`UnisonDetail`）を追加し、`parseLyrics` は従来の `Pair<String,String>` を返すラッパーにした。`LyricsProviderClient.unisonSongOf` で `providerUrl = https://unison.betterlyrics.org/song/<videoId>`、`submitterUrl = https://unison.betterlyrics.org/curator/<keyId>` を組み立てる（`videoId` / `keyId` が無ければ `null`）。
+  - `AmllResponseParser.parseSearch`：`authorUsernames` の先頭を `LyricsCandidate.submitter` に入れ、`LyricsProviderClient.fetchAmll` で `submitter` / `submitterUrl = https://github.com/<username>` として保存。
+  - `LrcMuxResponseParser.parse`：`meta.source.name/url` と `track.isrc` をメタデータに保存。
+  - `LyricsProviderClient.fetchLrcRed`：ISRC を `songId` に保存（`providerUrl` は未確認のため `null`）。`fetchNetease`：曲 ID を `songId` に保存。`LrclibResponseParser`：レコード `id` を `songId` に保存。
+  - 取得日時 `fetchedAtMs` は `LyricsProviderClient`（`nowMs` 注入可）または `attempt` 後の `stampFetchedAt` で付与。
+- キャッシュ：`LyricsCacheCodec.VERSION = 6`、`READABLE_VERSIONS = setOf(5, 6)`。`song.meta` を追加（値の無い項目は書かない）。v5 は `meta` なしとして `LyricsMetadata.forProvider(provider, fetchedAtMs = at)` で読む。`isFresh` で `UNISON` かつ `submitter` が空のエントリはヒットにしない（v5 の Unison キャッシュは取り直す）。
+- UI：`LyricsAttribution.linksFor(song)`（インラインリンク）と `LyricsAttribution.sheetLinksFor(song)`（シート内リンク）を追加。`LyricsAttributionText` は `links: List<AttributionLink>` を受け取り、`LinkAnnotation.Url` でクレジット内の該当文字をリンクにする（タップは `rememberUrlOpener()` で `FLAG_ACTIVITY_NEW_TASK` 付きで開く）。`LyricProviderSheet` に「表示中の歌詞」の帰属表示とリンクボタン（Unison：曲ページ／投稿者、LRC.RED：lrc.red、lrcmux：元提供元／lrcmux、その他：出典）を追加。`ScreensaverScreen` が `readyLyrics` の `LyricsSong` からラベルとリンクを作り、`MediaSection` / `LyricsPanel` / `PlayerLyricsInfo`（`PlayerSongTab`・`PlayerLyricsTab`）/ `ScreensaverLandscape` / `ScreensaverWidgetCard` へ渡す。従来どおりクレジットのタップで提供元切替シートが開く（リンク部分のタップだけがブラウザを開く）。
+- 提供元の既定：`LyricsProvider.OPT_IN_PROVIDERS = setOf(QQ_MUSIC, NETEASE, KUGOU)` を追加し、`DEFAULT_ORDER`（既定ON）と `ALL_ORDER`（設定一覧用の全9件）を分けた。`parseOrder(null)` は `ALL_ORDER`、`parseEnabled(null)` は `DEFAULT_ORDER.toSet()`。旧キー `lyricsEnabledProviders` からの移行は `LyricsPreferencesStorage` の `lyricsEnabledProvidersV2` と `LayoutDetailCodec` v2 で一度だけ行う。
+
+### 未実装・残る確認事項
+- Unison の ETag / `If-None-Match`（304 再検証）。現状は30日TTLのローカルキャッシュのみ。
+- LRC.RED の ISRC ベース曲ページ URL（公式仕様が未確認のため `providerUrl` は `null` のまま、サイトトップへのリンクのみ）。
+- 公開ビルドの UA 連絡先メール（`LYRICS_CONTACT_EMAIL`）を誰のアドレスにするか。
+- 公開時のライセンス（Unison のオープンソース条件：OSI 承認ライセンス・全ソース公開・歌詞無料）。
+- Better Lyrics / AMLL / lrcmux の元データ・歌詞本文の権利（監査のとおり未確認）。情報表示のみで権利の許諾ではない。
+- 実機での戻る操作・リンクタップ・キャッシュ移行の確認（方針によりテスト・lint・実機確認は省略、ユーザー側で確認）。

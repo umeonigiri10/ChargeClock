@@ -1,5 +1,6 @@
 package com.umeonigiri.chargescreensaver.lyrics
 
+import kotlinx.coroutines.CancellationException
 import java.net.HttpURLConnection
 import java.util.Locale
 
@@ -11,10 +12,20 @@ import java.util.Locale
  *
  * v1.6.1: どこで止まったかを残すため、[attempt] が途中経過（[LyricsProviderAttempt.steps]）
  * 付きで返すようにした。[fetch] は従来どおり結果だけを返す。
+ *
+ * v2.2.9:
+ *  - Unison / AMLL / LRC.RED / lrcmux のメタデータ（曲 ID・曲ページ URL・投稿者名・
+ *    投稿者プロフィール URL・元提供元名）を [LyricsMetadata] として保持する。
+ *  - LRCLIB の 429/503 は `Retry-After` を待って最小限だけ再試行する。
+ *  - 提供元1つの想定外例外は [LyricsLookup.Unavailable] に倒し、次の提供元へ回す。
  */
 class LyricsProviderClient(
     private val http: LyricsHttp,
-    private val beforeRequest: () -> Unit = {}
+    private val beforeRequest: () -> Unit = {},
+    /** v2.2.9: レート制限の待機（テストで差し替えられるように）。 */
+    private val sleepMs: (Long) -> Unit = { ms -> runCatching { Thread.sleep(ms) } },
+    /** v2.2.9: 取得日時（メタデータ用）。 */
+    private val nowMs: () -> Long = { System.currentTimeMillis() }
 ) {
 
     /** 結果だけが欲しいとき（既存の呼び出し・テスト）。 */
@@ -24,8 +35,26 @@ class LyricsProviderClient(
     /**
      * 提供元1つを試し、結果と途中経過の両方を返す（v1.6.1）。
      * 途中経過は設定画面の「歌詞取得の診断」にそのまま出す。
+     *
+     * v2.2.9: パーサーなどの想定外の実行時例外でもアプリを落とさず、その提供元を
+     * Unavailable として次の提供元へ回す（キャンセルはそのまま伝える）。
      */
     fun attempt(provider: LyricsProvider, request: LyricsRequest): LyricsProviderAttempt {
+        return try {
+            attemptProvider(provider, request)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            LyricsProviderAttempt(
+                provider = provider,
+                lookup = LyricsLookup.Unavailable,
+                status = LyricsTraceStatus.UNAVAILABLE,
+                steps = listOf("想定外のエラー: ${e.javaClass.simpleName}")
+            )
+        }
+    }
+
+    private fun attemptProvider(provider: LyricsProvider, request: LyricsRequest): LyricsProviderAttempt {
         if (request.title.isBlank()) {
             return attemptOf(provider, LyricsLookup.NotFound, "曲名が空のため検索なし")
         }
@@ -43,7 +72,9 @@ class LyricsProviderClient(
             LyricsProvider.KUGOU -> fetchKugou(request, steps)
             LyricsProvider.LRCMUX -> fetchLrcMux(request, steps)
         }
-        val lookup = gateByLanguage(raw, request, steps)
+        val lookup = gateByLanguage(raw, request, steps).let { gated ->
+            if (gated is LyricsLookup.Found) LyricsLookup.Found(gated.song.stampFetchedAt(nowMs())) else gated
+        }
         // v2.2.6: 401/429（APIキー必須・レート制限）で静かにスキップした NotFound は
         //   「正常に検索して歌詞なし」ではないので uncertain を付ける（確認状態は UNKNOWN にする）。
         val uncertain = raw is LyricsLookup.NotFound && steps.any {
@@ -107,7 +138,11 @@ class LyricsProviderClient(
                 trackName = candidate.title,
                 artistName = candidate.artist,
                 durationSec = candidate.durationSec,
-                provider = LyricsProvider.LRC_RED
+                provider = LyricsProvider.LRC_RED,
+                // v2.2.9: ISRC を曲 ID として保持（曲固有 URL の公式仕様は未確認なので providerUrl は null）。
+                metadata = LyricsMetadata.forProvider(LyricsProvider.LRC_RED, nowMs()).copy(
+                    songId = candidate.id.takeIf { it.isNotBlank() }
+                )
             )
         )
     }
@@ -212,7 +247,15 @@ class LyricsProviderClient(
                                 trackName = candidate.title,
                                 artistName = candidate.artist,
                                 durationSec = candidate.durationSec,
-                                provider = LyricsProvider.AMLL
+                                provider = LyricsProvider.AMLL,
+                                // v2.2.9: 曲 ID と TTML 投稿者（GitHub ユーザー名）を保持する。
+                                metadata = LyricsMetadata.forProvider(LyricsProvider.AMLL, nowMs()).copy(
+                                    songId = candidate.id,
+                                    submitter = candidate.submitter?.takeIf { it.isNotBlank() },
+                                    submitterUrl = candidate.submitter
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.let { "https://github.com/${encodePathSegment(it)}" }
+                                )
                             )
                         )
                     }
@@ -410,7 +453,10 @@ class LyricsProviderClient(
             fallbackTitle = request.title,
             fallbackArtist = request.artist,
             fallbackDurationSec = request.durationSec
-        )
+        )?.let { parsed ->
+            // v2.2.9: 取得日時をメタデータに残す（meta.source はパーサー側で保持済み）。
+            parsed.copy(metadata = parsed.metadata.copy(fetchedAtMs = nowMs()))
+        }
         if (song == null) {
             steps += "JSON HTTP ${response.status} (歌詞なし)"
             return LyricsLookup.NotFound
@@ -465,6 +511,10 @@ class LyricsProviderClient(
             val entry = byId[candidate.id]
             var lyrics = entry?.lyrics
             var format = entry?.format.orEmpty()
+            // v2.2.9: 帰属表示（期限 2027-02-07）に使う曲ページ ID・投稿者名・投稿者キー。
+            var videoId = entry?.videoId
+            var submitterName = entry?.submitterName
+            var submitterKeyId = entry?.submitterKeyId
             if (lyrics == null) {
                 val response = get(LyricsApi.unisonLyricUrl(candidate.id), LyricsApi.UNISON_HEADERS)
                 if (response == null) {
@@ -483,18 +533,28 @@ class LyricsProviderClient(
                     }
 
                     else -> {
-                        val parsed = UnisonResponseParser.parseLyrics(response.body)
+                        val parsed = UnisonResponseParser.parseLyricsDetail(response.body)
                         if (parsed == null) {
                             steps += "候補$number: ${candidate.id} → 歌詞なし"
                             return@forEachIndexed
                         }
-                        lyrics = parsed.first
-                        format = parsed.second
+                        lyrics = parsed.lyrics
+                        format = parsed.format
+                        videoId = parsed.videoId ?: videoId
+                        submitterName = parsed.submitterName ?: submitterName
+                        submitterKeyId = parsed.submitterKeyId ?: submitterKeyId
                     }
                 }
             }
             val body = lyrics
-            val song = unisonSongOf(candidate, body, format)
+            val song = unisonSongOf(
+                candidate = candidate,
+                lyrics = body,
+                format = format,
+                videoId = videoId,
+                submitterName = submitterName,
+                submitterKeyId = submitterKeyId
+            )
             if (song == null) {
                 steps += "候補$number: ${candidate.id} → 歌詞なし ($format)"
             } else if (song.hasSynced) {
@@ -513,7 +573,14 @@ class LyricsProviderClient(
     }
 
     /** Unison の歌詞本文を形式に合わせて読む（TTML か LRC。それ以外はプレーンとして扱う）。 */
-    private fun unisonSongOf(candidate: LyricsCandidate, lyrics: String, format: String): LyricsSong? {
+    private fun unisonSongOf(
+        candidate: LyricsCandidate,
+        lyrics: String,
+        format: String,
+        videoId: String? = null,
+        submitterName: String? = null,
+        submitterKeyId: String? = null
+    ): LyricsSong? {
         val lower = format.lowercase(Locale.ROOT)
         val trimmed = lyrics.trimStart()
         val isTtml = lower == "ttml" || trimmed.startsWith("<tt")
@@ -523,6 +590,17 @@ class LyricsProviderClient(
             isLrc -> LrcParser.parse(lyrics)
             else -> emptyList()
         }
+        // v2.2.9: 規約の帰属表示に使う URL は、取れた値からだけ作る（取れなければ null のまま）。
+        val metadata = LyricsMetadata.forProvider(LyricsProvider.UNISON, nowMs()).copy(
+            songId = videoId?.takeIf { it.isNotBlank() } ?: candidate.id,
+            providerUrl = videoId?.takeIf { it.isNotBlank() }?.let {
+                "https://unison.betterlyrics.org/song/${encodePathSegment(it)}"
+            },
+            submitter = submitterName?.takeIf { it.isNotBlank() },
+            submitterUrl = submitterKeyId?.takeIf { it.isNotBlank() }?.let {
+                "https://unison.betterlyrics.org/curator/${encodePathSegment(it)}"
+            }
+        )
         if (isTtml || isLrc) {
             if (synced.none { !it.isInterlude }) return null
             return LyricsSong(
@@ -532,7 +610,8 @@ class LyricsProviderClient(
                 trackName = candidate.title,
                 artistName = candidate.artist,
                 durationSec = candidate.durationSec,
-                provider = LyricsProvider.UNISON
+                provider = LyricsProvider.UNISON,
+                metadata = metadata
             )
         }
         return LyricsSong(
@@ -542,9 +621,14 @@ class LyricsProviderClient(
             trackName = candidate.title,
             artistName = candidate.artist,
             durationSec = candidate.durationSec,
-            provider = LyricsProvider.UNISON
+            provider = LyricsProvider.UNISON,
+            metadata = metadata
         )
     }
+
+    /** URL の経路1つぶんを安全にエンコードする（ID に記号が混ざっても壊れない）。 */
+    private fun encodePathSegment(value: String): String =
+        java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     // ---------------------------------------------------------------- NetEase
 
@@ -601,11 +685,18 @@ class LyricsProviderClient(
                 }
 
                 else -> {
-                    val song = NeteaseResponseParser.parseLyric(
+                    val parsedSong = NeteaseResponseParser.parseLyric(
                         body = lyric.body,
                         trackName = candidate.title,
                         artistName = candidate.artist,
                         durationSec = candidate.durationSec
+                    )
+                    // v2.2.9: 曲 ID と取得日時をメタデータに残す。
+                    val song = parsedSong?.copy(
+                        metadata = parsedSong.metadata.copy(
+                            songId = candidate.id.takeIf { it.isNotBlank() },
+                            fetchedAtMs = parsedSong.metadata.fetchedAtMs ?: nowMs()
+                        )
                     )
                     when {
                         song == null -> steps += "候補$number: ${candidate.id} → 歌詞なし"
@@ -675,7 +766,7 @@ class LyricsProviderClient(
         // 1) 曲名・アーティスト・長さが一致する1曲を引く
         var direct: LyricsLookup? = null
         if (request.durationSec > 0) {
-            val response = get(LrclibUrls.getUrl(request), LyricsApi.LRCLIB_HEADERS)
+            val response = lrclibGet(LrclibUrls.getUrl(request), "取得", steps)
                 ?: return unavailable("取得", steps)
             val status = response.status
             if (status == HttpURLConnection.HTTP_OK) {
@@ -723,7 +814,7 @@ class LyricsProviderClient(
 
         // 2) 見つからない・同期歌詞が無い・ローマ字だけのときは、検索で近いものを探す
         //    （表記ゆれ・長さ違い・別アップロードで同期歌詞があることが多い）
-        val searchResponse = get(LrclibUrls.searchUrl(request), LyricsApi.LRCLIB_HEADERS)
+        val searchResponse = lrclibGet(LrclibUrls.searchUrl(request), "検索", steps)
             ?: run {
                 steps += failure("検索")
                 return direct ?: LyricsLookup.Unavailable
@@ -775,6 +866,24 @@ class LyricsProviderClient(
 
     // ---------------------------------------------------------------- helpers
 
+    /**
+     * v2.2.9: LRCLIB の GET。429/503 のときは `Retry-After` を守って1回だけ再試行する
+     * （待ち時間が [RetryAfter.MAX_WAIT_MS] を超えるときは待たずにそのまま返す）。
+     */
+    private fun lrclibGet(url: String, label: String, steps: MutableList<String>): LyricsHttpResponse? {
+        val first = get(url, LyricsApi.LRCLIB_HEADERS)
+        if (first == null || (first.status != 429 && first.status != 503)) return first
+        val parsed = RetryAfter.parseMs(first.header("Retry-After"), nowMs())
+        val waitMs = parsed ?: RetryAfter.DEFAULT_WAIT_MS
+        if (waitMs > RetryAfter.MAX_WAIT_MS) {
+            steps += "$label HTTP ${first.status}（Retry-After ${waitMs}ms は長いため再試行しない）"
+            return first
+        }
+        steps += "$label HTTP ${first.status}（Retry-After ${waitMs}ms 待って再試行）"
+        if (waitMs > 0L) sleepMs(waitMs)
+        return get(url, LyricsApi.LRCLIB_HEADERS)
+    }
+
     private fun attemptOf(
         provider: LyricsProvider,
         lookup: LyricsLookup,
@@ -789,6 +898,10 @@ class LyricsProviderClient(
         LyricsLookup.NotFound -> LyricsTraceStatus.NOT_FOUND
         LyricsLookup.Unavailable -> LyricsTraceStatus.UNAVAILABLE
     }
+
+    /** v2.2.9: メタデータに取得日時が無ければ付ける。 */
+    private fun LyricsSong.stampFetchedAt(now: Long): LyricsSong =
+        if (metadata.fetchedAtMs != null) this else copy(metadata = metadata.copy(fetchedAtMs = now))
 
     /** 通信エラーの1行（例外名があれば添える）。 */
     private fun failure(prefix: String): String {

@@ -17,7 +17,9 @@ data class LyricsSong(
     val trackName: String = "",
     val artistName: String = "",
     val durationSec: Int = 0,
-    val provider: LyricsProvider = LyricsProvider.LRCLIB
+    val provider: LyricsProvider = LyricsProvider.LRCLIB,
+    /** v2.2.9: 提供元・投稿者・利用条件の確認状態（既定は [provider] から作る）。 */
+    val metadata: LyricsMetadata = LyricsMetadata.forProvider(provider)
 ) {
     /** 画面に同期表示できる歌詞があるか。間奏（本文が空の行）だけの LRC は歌詞なしとして扱う。 */
     val hasSynced: Boolean get() = synced.any { !it.isInterlude }
@@ -25,10 +27,13 @@ data class LyricsSong(
     /** 歌詞がまったく無い（インスト曲など）か。 */
     val isEmpty: Boolean get() = synced.isEmpty() && plain.isNullOrBlank() && !instrumental
 
-    /** 画面に小さく添えるクレジット（`Lyrics by ...`）。 */
-    val attributionLabel: String get() = provider.attributionLabel
+    /**
+     * 画面に小さく添えるクレジット（`Lyrics by ...`）。
+     * v2.2.9: Unison は規約どおり投稿者名を添える（`Lyrics from Unison · submitted by <name>`）。
+     */
+    val attributionLabel: String get() = metadata.attributionText
 
-    /** そのクレジットを設定に関係なく必ず出すか（lrc.red）。 */
+    /** そのクレジットを設定に関係なく必ず出すか（lrc.red・Unison）。 */
     val attributionRequired: Boolean get() = provider.attributionRequired
 
 }
@@ -115,7 +120,11 @@ object LrclibResponseParser {
             instrumental = instrumental,
             trackName = json.optStringOrNull("trackName").orEmpty(),
             artistName = json.optStringOrNull("artistName").orEmpty(),
-            durationSec = json.optDouble("duration", 0.0).toInt()
+            durationSec = json.optDouble("duration", 0.0).toInt(),
+            // v2.2.9: レコード ID を保持（曲ページ URL の公式仕様は未確認なので providerUrl は null のまま）。
+            metadata = LyricsMetadata.forProvider(LyricsProvider.LRCLIB).copy(
+                songId = json.optLong("id", 0L).takeIf { it > 0L }?.toString()
+            )
         )
     }
 

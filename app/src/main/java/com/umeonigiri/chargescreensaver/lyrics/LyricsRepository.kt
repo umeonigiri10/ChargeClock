@@ -1,6 +1,7 @@
 package com.umeonigiri.chargescreensaver.lyrics
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -121,30 +122,42 @@ class LyricsRepository(
      * 呼び出し元のスレッドで動いていたため、画面から呼ぶとメインスレッドでディスクを読んでいた）。
      */
     suspend fun lookup(request: LyricsRequest): LyricsLookup = withContext(Dispatchers.IO) {
+        try {
+            lookupOnIo(request)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // v2.2.9: 想定外の実行時例外でもアプリを落とさず、曲の有無が分からない状態として扱う
+            //   （保存はしないので、次の再生で取り直す）。
+            LyricsLookup.Unavailable
+        }
+    }
+
+    private suspend fun lookupOnIo(request: LyricsRequest): LyricsLookup {
         // v2.2.6: 「自分のファイル」を手動選択したときは、ローカル歌詞だけを使う。
         if (request.manualProvider == LyricsProvider.LOCAL) {
             val hit = importedLookup(request) ?: LyricsLookup.NotFound
             LyricsDiagnostics.record(cacheEntryOf(request, hit))
-            return@withContext hit
+            return hit
         }
         // v2.2.6: 自動モードは従来どおり取り込み済みのローカル歌詞を最優先にする。
         // 外部提供元を手動選択したときはローカル歌詞を迂回し、選んだ提供元だけで取りに行く。
         if (request.manualProvider == null) {
             importedLookup(request)?.let { hit ->
                 LyricsDiagnostics.record(cacheEntryOf(request, hit))
-                return@withContext hit
+                return hit
             }
         }
         cachedBlocking(request)?.let { hit ->
             LyricsDiagnostics.record(cacheEntryOf(request, hit))
-            return@withContext hit
+            return hit
         }
         val deferred = synchronized(inFlight) {
             inFlight[request.cacheKey] ?: scope.async { fetchAndStore(request) }.also {
                 inFlight[request.cacheKey] = it
             }
         }
-        try {
+        return try {
             deferred.await()
         } finally {
             synchronized(inFlight) {
@@ -276,9 +289,16 @@ class LyricsRepository(
 
     /** 有効な提供元を優先順位どおりに試す（v1.6.0）。v1.8.6: 取り込み済みファイルを先に見る。 */
     private fun fetch(request: LyricsRequest): LyricsLookup {
-        val (result, entry) = LyricsDiagnosedLookup.resolve(request, client)
-        LyricsDiagnostics.record(entry)
-        return result
+        return try {
+            val (result, entry) = LyricsDiagnosedLookup.resolve(request, client)
+            LyricsDiagnostics.record(entry)
+            result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // v2.2.9: catch-all。想定外の実行時例外でも時計・音楽カードへ波及させない。
+            LyricsLookup.Unavailable
+        }
     }
 
     /** キャッシュから返したときの記録（通信していないので提供元の内訳は無い）。 */
@@ -307,5 +327,31 @@ class LyricsRepository(
 
     companion object {
         private const val MEMORY_CAPACITY = 16
+    }
+}
+
+/**
+ * v2.2.9: 歌詞キャッシュ（`cacheDir/lyrics` の曲ごとの JSON と提供元の確認状態）を管理する。
+ *
+ * 設定画面の「歌詞キャッシュを削除」から使う。取り込み済みの自分の歌詞ファイル
+ * （`filesDir/imported_lyrics`）はここでは消さない。
+ */
+object LyricsCacheFiles {
+    private const val DIR_NAME = "lyrics"
+
+    fun directory(context: Context): File = File(context.applicationContext.cacheDir, DIR_NAME)
+
+    /** キャッシュされているファイルの数（曲ごとの歌詞と提供元の確認状態の JSON）。 */
+    fun count(context: Context): Int {
+        val files = runCatching { directory(context).listFiles() }.getOrNull() ?: return 0
+        return files.count { it.isFile }
+    }
+
+    /** キャッシュを削除して、消したファイル数を返す。 */
+    fun clear(context: Context): Int {
+        val files = runCatching { directory(context).listFiles() }.getOrNull() ?: return 0
+        var deleted = 0
+        files.forEach { file -> if (file.isFile && runCatching { file.delete() }.getOrDefault(false)) deleted++ }
+        return deleted
     }
 }

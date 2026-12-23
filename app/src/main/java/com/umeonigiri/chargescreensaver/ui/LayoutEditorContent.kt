@@ -1761,7 +1761,8 @@ internal fun LayoutLyricsEditor(
         Text(
             text = "上から順に検索し、最初に同期歌詞が見つかった提供元を使います。" +
                 "左端の≡を長押しして上下に動かすと、順番を入れ替えられます。" +
-                "lrc.red の歌詞はクレジット表示が必須のため、OFFにしても必ず出ます。",
+                "lrc.red の歌詞はクレジット表示が必須のため、OFFにしても必ず出ます。" +
+                "QQ Music・NetEase・KuGou は非公式ルートで利用規約上のリスク要確認のため、既定OFFです（ONにすると自動で試します）。",
             color = colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             lineHeight = 16.sp

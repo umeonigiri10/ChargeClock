@@ -162,7 +162,9 @@ internal data class PlayerLyricsInfo(
     val loading: Boolean = false,
     val provider: LyricsProvider = LyricsProvider.LRCLIB,
     val attributionVisible: Boolean = false,
-    val attributionLabel: String = LyricsAttribution.LABEL
+    val attributionLabel: String = LyricsAttribution.LABEL,
+    /** v2.2.9: クレジット内のリンク（Unison の曲ページ・投稿者、lrc.red など）。 */
+    val attributionLinks: List<AttributionLink> = emptyList()
 ) {
     /** いま出せる歌詞があるか。 */
     val hasLines: Boolean get() = lines.isNotEmpty()

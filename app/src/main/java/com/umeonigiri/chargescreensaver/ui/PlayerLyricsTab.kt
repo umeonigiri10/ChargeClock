@@ -402,7 +402,8 @@ internal fun PlayerMiniHeader(
                     color = colors.onSurfaceFaint,
                     fontSize = 9.5.sp,
                     modifier = Modifier.padding(start = 8.dp),
-                    onClick = onAttributionClick
+                    onClick = onAttributionClick,
+                    links = lyrics.attributionLinks
                 )
             }
         }
@@ -527,7 +528,8 @@ internal fun PlayerSongInfo(
                             color = colors.onSurfaceFaint,
                             fontSize = 10.sp,
                             modifier = Modifier.padding(start = 8.dp),
-                            onClick = onAttributionClick
+                            onClick = onAttributionClick,
+                            links = lyrics.attributionLinks
                         )
                     }
                 }
