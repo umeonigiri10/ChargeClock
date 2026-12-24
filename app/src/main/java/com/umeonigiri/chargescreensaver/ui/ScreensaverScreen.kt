@@ -504,10 +504,14 @@ fun ScreensaverScreen(
     // v1.8.1: 音楽に合わせて動くアンビエント。
     //   ビジュアライザーの帯域を、表示のフレームに合わせて滑らかに追いかける（無音なら静止）。
     val visualizerLevels = visualizerMonitor.levels.collectAsState()
+    // v2.3.3: 曲切替直後にジャケットだけが遅れて届くあいだの一瞬の null で、テーマ・カード・
+    //   アンビエントの色が「ジャケット無し」の色へ動き出さないよう、色の計算には
+    //   取得待ちのあいだ直前のジャケットを使い続ける。
+    val colorSourceAlbumArt = rememberColorSourceAlbumArt(media.albumArt, media.albumArtPending)
     val mainAmbientVisible = AlbumAmbient.shouldShow(
         showMainAmbient = settings.showMainAmbient,
         mediaActive = media.isActive,
-        hasAlbumArt = media.albumArt != null
+        hasAlbumArt = colorSourceAlbumArt != null
     )
     val ambientPulse = rememberAmbientPulse(
         levels = visualizerLevels,
@@ -672,6 +676,40 @@ fun ScreensaverScreen(
     }
     val barTrackColor = if (settings.useMaterialYou) {
         colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+    } else {
+        Color.White.copy(alpha = 0.14f)
+    }
+    // v2.3.3: カード配色の最終出力を補間するための「遷移先」の色。
+    //   入力にフレームごとに動くアニメーション中の値を使うと、出力側の補間と二重になって
+    //   遅れるため、テーマの遷移先配色（[LocalTargetColorScheme]）から作った値を使う。
+    val targetColorScheme = LocalTargetColorScheme.current ?: colorScheme
+    val targetAccentColor = if (settings.useMaterialYou) {
+        targetColorScheme.primary.copy(alpha = baseAlpha)
+    } else {
+        primaryColor
+    }
+    val targetAccentContainerColor = if (settings.useMaterialYou) {
+        targetColorScheme.primaryContainer.copy(alpha = baseAlpha)
+    } else {
+        Color.White.copy(alpha = baseAlpha * 0.14f)
+    }
+    val targetOnAccentContainerColor = if (settings.useMaterialYou) {
+        targetColorScheme.onPrimaryContainer.copy(alpha = baseAlpha)
+    } else {
+        primaryColor
+    }
+    val targetSecondaryColor = if (settings.useMaterialYou) {
+        targetColorScheme.onSurfaceVariant.copy(alpha = baseAlpha)
+    } else {
+        Color.White.copy(alpha = baseAlpha * 0.72f)
+    }
+    val targetSubtleColor = if (settings.useMaterialYou) {
+        targetColorScheme.outlineVariant.copy(alpha = baseAlpha * 0.6f)
+    } else {
+        Color.White.copy(alpha = baseAlpha * 0.25f)
+    }
+    val targetBarTrackColor = if (settings.useMaterialYou) {
+        targetColorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
     } else {
         Color.White.copy(alpha = 0.14f)
     }
@@ -937,77 +975,78 @@ fun ScreensaverScreen(
     // v2.1.8: 画面全体の背景色。既定は純黒（これまでどおり）。
     val screenBackgroundColor = screenBackgroundColorOf(settings)
     // v2.1.8: ジャケット連動のカード背景用に、ジャケットの色は変わったときだけ取り出す。
-    // v2.3.2: 曲が変わるときは急に切り替わらず、テーマ配色と同じ速さでなめらかに補間する。
-    val cardAlbumTint = rememberAnimatedAlbumTint(media.albumArt)
+    // v2.3.3: 抽出色を補間してから規則を通すと、白黒⇄有彩や明暗の境界で最終色が飛ぶため、
+    //   規則を適用したあとの最終出力色（CardSurfaceColors）をそのまま補間する。
+    val cardAlbumTint = remember(colorSourceAlbumArt) { AlbumArtPalette.tintOf(colorSourceAlbumArt) }
     // v2.1.8: カード背景（統合・分割充電カード、ニュースカード、テロップ、通知カード）。
     //   標準（黒）のときは従来の計算結果をそのまま使い、既存レイアウトの見た目を変えない。
-    val cardColors = resolveCardSurfaceColors(
+    val cardColors = rememberAnimatedCardSurfaceColors(resolveCardSurfaceColors(
         settings = settings,
-        colorScheme = colorScheme,
+        colorScheme = targetColorScheme,
         albumTint = cardAlbumTint,
         baseAlpha = baseAlpha,
         legacyCardColor = if (settings.useMaterialYou) {
-            colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
+            targetColorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
         } else {
             Color.White.copy(alpha = 0.10f)
         },
         legacyChargingColor = if (settings.useMaterialYou) {
-            colorScheme.surfaceContainer.copy(alpha = 0.90f)
+            targetColorScheme.surfaceContainer.copy(alpha = 0.90f)
         } else {
             Color.White.copy(alpha = 0.08f)
         },
         legacyPillColor = if (settings.useMaterialYou) {
-            colorScheme.surfaceContainer.copy(alpha = 0.85f)
+            targetColorScheme.surfaceContainer.copy(alpha = 0.85f)
         } else {
             Color.Transparent
         },
         legacyPlaceholderColor = if (settings.useMaterialYou) {
-            colorScheme.surfaceContainer.copy(alpha = 0.9f)
+            targetColorScheme.surfaceContainer.copy(alpha = 0.9f)
         } else {
             Color.White.copy(alpha = 0.08f)
         },
         baseTitle = primaryColor,
-        baseSecondary = secondaryColor,
-        baseAccent = accentColor,
-        baseSubtle = subtleColor,
-        baseBarTrack = barTrackColor,
-        baseBadge = accentContainerColor,
-        baseOnBadge = onAccentContainerColor
-    )
+        baseSecondary = targetSecondaryColor,
+        baseAccent = targetAccentColor,
+        baseSubtle = targetSubtleColor,
+        baseBarTrack = targetBarTrackColor,
+        baseBadge = targetAccentContainerColor,
+        baseOnBadge = targetOnAccentContainerColor
+    ))
     // 横向き2列レイアウト用（標準のカードの不透明度が 0.92 とわずかに違うため別に解決する）。
-    val landscapeCardColors = resolveCardSurfaceColors(
+    val landscapeCardColors = rememberAnimatedCardSurfaceColors(resolveCardSurfaceColors(
         settings = settings,
-        colorScheme = colorScheme,
+        colorScheme = targetColorScheme,
         albumTint = cardAlbumTint,
         baseAlpha = baseAlpha,
         legacyCardColor = if (settings.useMaterialYou) {
-            colorScheme.surfaceContainer.copy(alpha = 0.92f)
+            targetColorScheme.surfaceContainer.copy(alpha = 0.92f)
         } else {
             Color.White.copy(alpha = 0.10f)
         },
         legacyChargingColor = if (settings.useMaterialYou) {
-            colorScheme.surfaceContainer.copy(alpha = 0.90f)
+            targetColorScheme.surfaceContainer.copy(alpha = 0.90f)
         } else {
             Color.White.copy(alpha = 0.08f)
         },
         legacyPillColor = if (settings.useMaterialYou) {
-            colorScheme.surfaceContainer.copy(alpha = 0.85f)
+            targetColorScheme.surfaceContainer.copy(alpha = 0.85f)
         } else {
             Color.Transparent
         },
         legacyPlaceholderColor = if (settings.useMaterialYou) {
-            colorScheme.surfaceContainer
+            targetColorScheme.surfaceContainer
         } else {
             Color.White.copy(alpha = 0.08f)
         },
         baseTitle = primaryColor,
-        baseSecondary = secondaryColor,
-        baseAccent = accentColor,
-        baseSubtle = subtleColor,
-        baseBarTrack = barTrackColor,
-        baseBadge = accentContainerColor,
-        baseOnBadge = onAccentContainerColor
-    )
+        baseSecondary = targetSecondaryColor,
+        baseAccent = targetAccentColor,
+        baseSubtle = targetSubtleColor,
+        baseBarTrack = targetBarTrackColor,
+        baseBadge = targetAccentContainerColor,
+        baseOnBadge = targetOnAccentContainerColor
+    ))
     val cardContainerColor = cardColors.container
     val chargingContainerColor = cardColors.chargingContainer
     val newsColors = NewsWidgetColors(
@@ -1236,7 +1275,7 @@ fun ScreensaverScreen(
         // v1.8.4: ON/OFFで急に色が消えないよう、常に置いたうえで `visible` で出し入れする
         //   （OFFにしたときはゆっくり黒へ戻る）。
         AlbumAmbientBackground(
-            albumArt = media.albumArt,
+            albumArt = colorSourceAlbumArt,
             baseAlpha = baseAlpha,
             modifier = Modifier.fillMaxSize(),
             visible = mainAmbientVisible,

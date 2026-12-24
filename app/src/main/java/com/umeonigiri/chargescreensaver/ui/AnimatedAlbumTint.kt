@@ -31,6 +31,12 @@ import androidx.compose.ui.graphics.toArgb
  *
  * [updateTransition] は最初のコンポーズでは現在の（＝最初から表示されている）
  * 色で始まるので、表示直後に色が流れ込むフラッシュは起きない。
+ *
+ * v2.3.3: カード配色（[CardSurfaceColors]）は、この抽出色を補間してから
+ * [resolveCardSurfaceColors] を通すのをやめ、最終出力色そのものを
+ * [rememberAnimatedCardSurfaceColors] で補間するようにした（中性色への分岐や
+ * 明暗の反転で最終色がジャンプしないようにするため）。ここはプレーヤーモードの
+ * M3E 配色のように、抽出した色をそのまま連続的に混ぜて使う場所で使う。
  */
 @Composable
 internal fun rememberAnimatedAlbumTint(albumArt: Bitmap?): AlbumArtPalette.Tint {
@@ -56,14 +62,40 @@ internal fun rememberAnimatedAlbumTint(target: AlbumArtPalette.Tint): AlbumArtPa
     val fourth by transition.animateColor(transitionSpec = { spec }, label = "albumTintFourth") {
         Color(it.fourthArgb ?: it.primaryArgb)
     }
-    // 白黒・ジャケット無しへ移るときは、色が中性色へ寄りきるまで「色あり」として扱い、
-    // カード背景が切り替わり途中で飛ばないようにする（落ち着いたら中性の判定に戻す）。
-    val settled = transition.currentState == transition.targetState
+    // v2.3.3: isNeutral は target の判定をそのまま返す。以前は遷移中だけ false に
+    //   していたが、遷移完了の瞬間に true へ変わるため、中性色へ移る切り替わりで
+    //   かえって最終色がジャンプする原因になっていた（カードは最終色を補間する
+    //   [rememberAnimatedCardSurfaceColors] へ移行済み）。
     return AlbumArtPalette.Tint(
         primaryArgb = primary.toArgb(),
         accentArgb = accent.toArgb(),
-        isNeutral = if (settled) target.isNeutral else false,
+        isNeutral = target.isNeutral,
         thirdArgb = third.toArgb(),
         fourthArgb = fourth.toArgb()
     )
+}
+
+/**
+ * v2.3.3: 曲切替の直後、ジャケット画像だけが遅れて届くことがある（曲名→ジャケットの
+ * 2段階でメタデータが届くアプリ）。その一瞬 [albumArt] が null に戻ると、テーマ・カード・
+ * アンビエントの色が「ジャケット無し」の色へ動き出してしまう。
+ *
+ * 取得を再試行中のあいだ（[pending]）は、色の計算に直前のジャケットを使い続け、
+ * 新しいジャケットが届いたら（または未取得が確定したら）そのまま次の色へつなぐ。
+ * 表示するジャケット画像そのものには使わない（画像は実際に届いてから出す）。
+ */
+@Composable
+internal fun rememberColorSourceAlbumArt(albumArt: Bitmap?, pending: Boolean): Bitmap? {
+    val holder = remember { ColorSourceArtHold() }
+    return holder.resolve(albumArt, pending)
+}
+
+/** [rememberColorSourceAlbumArt] の保持用（再コンポーズをまたいで直前の色ソースを覚える）。 */
+private class ColorSourceArtHold {
+    private var last: Bitmap? = null
+
+    fun resolve(albumArt: Bitmap?, pending: Boolean): Bitmap? {
+        if (!pending) last = albumArt
+        return if (pending) last else albumArt
+    }
 }

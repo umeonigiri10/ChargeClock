@@ -187,7 +187,8 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
                 ChargeClockTheme(
                     useMaterialYou = activeSettings.useMaterialYou,
                     materialYouSource = activeSettings.materialYouSource,
-                    albumArt = media.albumArt
+                    albumArt = media.albumArt,
+                    albumArtPending = media.albumArtPending
                 ) {
                     ScreensaverScreen(
                         initialSettings = settings,

@@ -230,6 +230,8 @@ object MediaSessionHolder {
         updateFromController(scheduleArtRetries = false)
         if (_state.value.albumArt == null) {
             postNextArtRetry()
+            // v2.3.3: 再試行を使い切ったら「ジャケット未取得」を確定させ、色の待機を終える。
+            if (!artRetryPending) updateFromController(scheduleArtRetries = false)
         } else {
             artRetryPending = false
         }
@@ -526,7 +528,11 @@ object MediaSessionHolder {
         if (controller == null) {
             albumArtCache.clear()
             cancelArtRetries()
-            _state.value = _state.value.copy(hasPermission = true, isActive = false)
+            _state.value = _state.value.copy(
+                hasPermission = true,
+                isActive = false,
+                albumArtPending = false
+            )
             // v1.8.2: セッションが消えたので、at Music の数えている分を締める。
             AtMusicMonitor.onMediaState(_state.value)
             return
@@ -583,7 +589,9 @@ object MediaSessionHolder {
             durationMs = duration,
             playbackSpeed = if (speed > 0f) speed else 1f,
             lastPositionUpdateElapsedMs = updateTime,
-            mediaId = mediaId
+            mediaId = mediaId,
+            // v2.3.3: ジャケットだけが遅れて届く曲切替のあいだ true（色を直前のジャケットのまま保つ）。
+            albumArtPending = art == null && artRetryPending && artRetryKey == artKey
         )
         // 同じ内容のときは流さない（2秒ごとのポーリングで再コンポーズさせない）
         if (next != _state.value) {

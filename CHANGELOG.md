@@ -3,6 +3,13 @@
 ChargeClock の主な変更履歴です。公開準備用のドラフトであり、日付・表現は公開前に整える必要があります。
 細かな内部変更・テストのみの変更は省略しています。完全な履歴は開発本家（Private）にあります。
 
+## v2.3.3
+
+- **カードの色切り替えアニメーションが効かない時がある不具合を根本修正**：v2.3.2 はジャケットの抽出色（`Tint`）を補間してからカード配色の規則（`resolveCardSurfaceColors`）を通していたため、次の切り替わりで最終的な色がジャンプしていました。①白黒・ジャケット無し ⇄ 有彩（`albumTintNeutral` で標準カードへ丸ごと分岐し、さらに遷移完了の瞬間に `isNeutral` が反転して飛ぶ）、②背景の明暗がしきい値をまたぐ瞬間（`isLight` で文字・アクセント・バッジが一括で明↔暗に反転）、③曲切替直後にジャケットだけが遅れて届くアプリで `albumArt` が一瞬 `null` になり標準カードへ戻ってしまう。規則を適用した**あとの最終出力色（`CardSurfaceColors` の全12色）**をそのまま 800ms（`dynamicColorFadeSpec`・FastOutSlowInEasing）で補間する `rememberAnimatedCardSurfaceColors` を追加し、画面のカード配色すべてをこれに通すようにしました。補間の入力にはテーマの遷移先配色（`LocalTargetColorScheme`）と生のジャケット抽出色を使い、二重に遅れないようにしています。
+- **ジャケット取得待ちの一瞬の null 対策**：`MediaInfoState.albumArtPending` を追加し、ジャケット画像の取得を再試行中のあいだは直前のジャケットを色の計算に使い続けるようにしました（テーマ・カード・プレーヤー・アンビエント共通）。
+- テーマ配色の補間対象に `surfaceDim`・`surfaceContainerLowest` を追加し、`rememberAnimatedAlbumTint` の `isNeutral` を遷移先基準に整理しました。
+- versionCode 166
+
 ## v2.3.2
 
 - **曲が変わるときのカラー変化をアニメーションで滑らかに**：曲が変わってジャケット由来の色が切り替わるとき、カード背景・テーマ配色・プレーヤー配色・文字・枠線・アンビエント背景がパッと切り替わらず、ひとつながりに溶け込むようにしました。テーマ配色（`ChargeClockTheme`）は主要色だけでなく `onSurface`・`onBackground`・`onSecondaryContainer`・`tertiaryContainer`・`surfaceContainerLow`／`surfaceContainerHighest`・`outline` などジャケットで変わる色をすべてアニメーションし、**800ms（ベース600ms × アプリ全体の0.75倍速）・FastOutSlowInEasing** にしています。テーマを通らない「ジャケット連動」のカード背景とプレーヤーモードの M3E 配色にも、共通の補間処理（`rememberAnimatedAlbumTint`）で同じ速さ・同じ曲線のアニメーションを適用しました。アンビエント背景の色の溶け込みも同じ仕様に揃えています。初回表示は現在色から始まるため、不要なフラッシュは起きません。

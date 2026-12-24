@@ -1,7 +1,7 @@
 # 歌詞提供元 全経路監査（LYRICS_AUDIT）
 
 - 監査日（確認日）：**2026-12-23**
-- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` の v2.2.10 を経て、**v2.3.2** の実装を反映済み）
+- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` の v2.2.10 を経て、**v2.3.3** の実装を反映済み）
 - 関連コード：`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/*.kt`、`ui/LyricsAttribution.kt`、`ui/LyricProviderSheet.kt`、`ui/LyricsPanel.kt`、`ui/PlayerSongTab.kt`、`ui/PlayerLyricsTab.kt`、`ui/MediaSection.kt`
 
 > **重要：この監査は法的助言ではありません。**

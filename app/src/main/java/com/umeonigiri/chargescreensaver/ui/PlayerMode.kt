@@ -463,7 +463,10 @@ internal fun PlayerMode(
     // v2.3.2: ジャケット抽出色は、曲が変わったときに急に切り替わらずなめらかに補間する。
     //   アンビエント背景は自分の中で色を補間する（[AlbumAmbientBackground]）ので、
     //   二重に遅れないようそこへは抽出したままの色を渡す。
-    val rawPalette = remember(media.albumArt) { AlbumArtPalette.tintOf(media.albumArt) }
+    // v2.3.3: ジャケットだけが遅れて届く曲切替の一瞬の null で色が揺れないよう、
+    //   取得待ちのあいだは直前のジャケットを色の計算に使う。
+    val colorSourceAlbumArt = rememberColorSourceAlbumArt(media.albumArt, media.albumArtPending)
+    val rawPalette = remember(colorSourceAlbumArt) { AlbumArtPalette.tintOf(colorSourceAlbumArt) }
     val palette = rememberAnimatedAlbumTint(rawPalette)
     val primaryTint = Color(palette.primaryArgb)
     val accentTint = Color(palette.accentArgb)

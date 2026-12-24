@@ -1,6 +1,9 @@
 package com.umeonigiri.chargescreensaver.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.umeonigiri.chargescreensaver.data.AppSettings
@@ -78,6 +81,60 @@ internal data class CardSurfaceColors(
             screenBackground = screenBackground
         )
     }
+}
+
+/**
+ * v2.3.3: カード配色 [target] の**最終出力色**をそのままなめらかに補間する。
+ *
+ * v2.3.2 ではジャケット抽出色（[AlbumArtPalette.Tint]）の段階で補間してから
+ * [resolveCardSurfaceColors] を通していたため、次の切り替わりで最終色が飛んでいた。
+ *  - 白黒・ジャケット無し ⇄ 有彩: `albumTintNeutral` によって標準カードへ丸ごと分岐が
+ *    切り替わり、遷移の始点・終点で色が瞬時にジャンプする
+ *  - 背景の明暗がしきい値をまたぐ瞬間: `isLight` によって文字・アクセント・バッジが
+ *    一括で明↔暗へ反転する
+ *  - カード背景モードごとのフォールバックの切り替わり
+ *  - 曲切替時にジャケットが一瞬 null になるケース
+ * どの判断が切り替わっても必ず滑らかになるよう、判断を済ませた**最終的な色**を
+ * [dynamicColorFadeSpec]（ベース600ms × 0.75倍速＝800ms・FastOutSlowInEasing）で
+ * 補間する。初回の [animateColorAsState] は現在の [target] から始まるので、
+ * 表示直後に色が流れ込むフラッシュは起きない。
+ */
+@Composable
+internal fun rememberAnimatedCardSurfaceColors(target: CardSurfaceColors): CardSurfaceColors {
+    val spec = dynamicColorFadeSpec()
+    val container by animateColorAsState(target.container, spec, label = "cardContainer")
+    val chargingContainer by animateColorAsState(
+        target.chargingContainer, spec, label = "cardChargingContainer"
+    )
+    val pillContainer by animateColorAsState(
+        target.pillContainer, spec, label = "cardPillContainer"
+    )
+    val placeholder by animateColorAsState(target.placeholder, spec, label = "cardPlaceholder")
+    val title by animateColorAsState(target.title, spec, label = "cardTitle")
+    val secondary by animateColorAsState(target.secondary, spec, label = "cardSecondary")
+    val accent by animateColorAsState(target.accent, spec, label = "cardAccent")
+    val subtle by animateColorAsState(target.subtle, spec, label = "cardSubtle")
+    val barTrack by animateColorAsState(target.barTrack, spec, label = "cardBarTrack")
+    val badge by animateColorAsState(target.badge, spec, label = "cardBadge")
+    val onBadge by animateColorAsState(target.onBadge, spec, label = "cardOnBadge")
+    val screenBackground by animateColorAsState(
+        target.screenBackground, spec, label = "cardScreenBackground"
+    )
+    return CardSurfaceColors(
+        container = container,
+        chargingContainer = chargingContainer,
+        pillContainer = pillContainer,
+        placeholder = placeholder,
+        title = title,
+        secondary = secondary,
+        accent = accent,
+        subtle = subtle,
+        barTrack = barTrack,
+        badge = badge,
+        onBadge = onBadge,
+        isLight = target.isLight,
+        screenBackground = screenBackground
+    )
 }
 
 /** v2.1.8: 画面全体の背景色（設定から解決）。 */

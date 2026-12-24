@@ -11,6 +11,8 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,15 @@ internal val ExpressiveShapes = Shapes(
 )
 
 /**
+ * v2.3.3: アニメーション前の（遷移先の）[ColorScheme]。
+ *
+ * カード配色は最終出力色を [rememberAnimatedCardSurfaceColors] で補間するため、
+ * その入力にはフレームごとに動くアニメーション後の配色ではなく、こちらの
+ * 遷移先の配色を使う（入力と出力の両方を動かすと二重に遅れてしまう）。
+ */
+internal val LocalTargetColorScheme = compositionLocalOf<ColorScheme?> { null }
+
+/**
  * アプリ全体のテーマ。
  *
  * v1.8.0: Material You の色を**再生中のアルバムジャケットから**作れるようにした。
@@ -73,14 +84,20 @@ fun ChargeClockTheme(
     materialYouSource: MaterialYouSource = MaterialYouSource.WALLPAPER,
     /** v1.8.0: 再生中のアルバムジャケット（ジャケット色ベースのときに使う）。 */
     albumArt: Bitmap? = null,
+    /** v2.3.3: 曲切替直後でジャケット画像だけがまだ届かず、再取得待ちのあいだ true。 */
+    albumArtPending: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
 
+    // v2.3.3: ジャケットだけが遅れて届く曲切替の一瞬の null で、配色が壁紙の色へ
+    //   動き出さないよう、取得待ちのあいだは直前のジャケットを色の計算に使う。
+    val colorAlbumArt = rememberColorSourceAlbumArt(albumArt, albumArtPending)
+
     // ジャケット色ベースの配色。ジャケットが変わったときだけ作り直す。
-    val jacketScheme = remember(materialYouSource, albumArt) {
+    val jacketScheme = remember(materialYouSource, colorAlbumArt) {
         if (materialYouSource == MaterialYouSource.ALBUM_ART) {
-            AlbumArtColorScheme.from(AlbumArtPalette.tintOf(albumArt))
+            AlbumArtColorScheme.from(AlbumArtPalette.tintOf(colorAlbumArt))
         } else {
             null
         }
@@ -102,12 +119,14 @@ fun ChargeClockTheme(
     // Material 3 1.5.0: Expressive テーマ。スイッチ・スライダー・ダイアログなどの
     // 既定の動きが MotionScheme.expressive() のバネ的なモーションになる。
     // アプリ全体の動きは slowerMotion() で速度0.75倍（所要時間4/3倍）に調整している。
-    MaterialExpressiveTheme(
-        colorScheme = scheme,
-        motionScheme = MotionScheme.expressive().slowerMotion(),
-        shapes = ExpressiveShapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalTargetColorScheme provides baseScheme) {
+        MaterialExpressiveTheme(
+            colorScheme = scheme,
+            motionScheme = MotionScheme.expressive().slowerMotion(),
+            shapes = ExpressiveShapes,
+            content = content
+        )
+    }
 }
 
 /**
@@ -174,6 +193,12 @@ private fun rememberAnimatedColorScheme(target: ColorScheme): ColorScheme {
     val surfaceBright by animateColorAsState(
         target.surfaceBright, spec, label = "themeSurfaceBright"
     )
+    val surfaceDim by animateColorAsState(
+        target.surfaceDim, spec, label = "themeSurfaceDim"
+    )
+    val surfaceContainerLowest by animateColorAsState(
+        target.surfaceContainerLowest, spec, label = "themeSurfaceContainerLowest"
+    )
     val surfaceContainerLow by animateColorAsState(
         target.surfaceContainerLow, spec, label = "themeSurfaceContainerLow"
     )
@@ -210,6 +235,8 @@ private fun rememberAnimatedColorScheme(target: ColorScheme): ColorScheme {
         outline = outline,
         outlineVariant = outlineVariant,
         surfaceBright = surfaceBright,
+        surfaceDim = surfaceDim,
+        surfaceContainerLowest = surfaceContainerLowest,
         surfaceContainerLow = surfaceContainerLow,
         surfaceContainer = surfaceContainer,
         surfaceContainerHigh = surfaceContainerHigh,

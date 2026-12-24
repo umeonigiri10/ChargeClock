@@ -66,7 +66,12 @@ data class MediaInfoState(
     val playbackSpeed: Float = 1f,
     val lastPositionUpdateElapsedMs: Long = 0L,
     /** v2.2.6: MediaSession の安定した mediaId（METADATA_KEY_MEDIA_ID。無ければ空）。曲の識別に使う。 */
-    val mediaId: String = ""
+    val mediaId: String = "",
+    /**
+     * v2.3.3: 曲名だけが先に届き、ジャケット画像はまだ届いていない（取得を再試行中）のあいだ true。
+     * 色の計算では、このあいだ直前のジャケットの色を使い続けて、一瞬の null で色が揺れないようにする。
+     */
+    val albumArtPending: Boolean = false
 ) {
     fun currentPositionMs(nowElapsedMs: Long = SystemClock.elapsedRealtime()): Long {
         // v1.6.11: 曲の長さが分からない通知（duration が 0）でも 0 に決め打ちしない。
