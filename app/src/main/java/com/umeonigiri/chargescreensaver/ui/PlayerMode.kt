@@ -460,7 +460,11 @@ internal fun PlayerMode(
     var notificationSlotNaturalHeightPx by remember { mutableIntStateOf(0) }
 
     val positionMs = media.currentPositionMs(positionTickMs)
-    val palette = remember(media.albumArt) { AlbumArtPalette.tintOf(media.albumArt) }
+    // v2.3.2: ジャケット抽出色は、曲が変わったときに急に切り替わらずなめらかに補間する。
+    //   アンビエント背景は自分の中で色を補間する（[AlbumAmbientBackground]）ので、
+    //   二重に遅れないようそこへは抽出したままの色を渡す。
+    val rawPalette = remember(media.albumArt) { AlbumArtPalette.tintOf(media.albumArt) }
+    val palette = rememberAnimatedAlbumTint(rawPalette)
     val primaryTint = Color(palette.primaryArgb)
     val accentTint = Color(palette.accentArgb)
     val dim = baseAlpha.coerceIn(0.3f, 1f)
@@ -579,7 +583,7 @@ internal fun PlayerMode(
         // ① アンビエントグラデーション（ジャケットの主色＋アクセント色を黒に溶かす）
         //   v1.8.0: 通常画面と共通の [AlbumAmbientBackground] に切り出した。
         AlbumAmbientBackground(
-            tint = palette,
+            tint = rawPalette,
             baseAlpha = dim,
             modifier = Modifier.fillMaxSize(),
             strength = settings.ambientStrength,

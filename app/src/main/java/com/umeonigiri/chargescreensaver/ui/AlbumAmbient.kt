@@ -2,6 +2,7 @@ package com.umeonigiri.chargescreensaver.ui
 
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -108,8 +109,15 @@ internal object AlbumAmbientColor {
 /** アンビエントの出し入れにかける時間（0.75倍速のアプリ全体に合わせる）。 */
 private const val AMBIENT_FADE_MS = 600
 
-/** 曲が変わったときに、ジャケットの色を溶け込ませる時間（v1.8.4）。 */
-private const val AMBIENT_TINT_MS = 900
+/**
+ * 曲が変わったときに、ジャケットの色を溶け込ませるアニメーション仕様（v1.8.4 / v2.3.2）。
+ *
+ * v2.3.2: 以前は900msベース（0.75倍で1200ms）だったが、テーマ配色・カード背景・
+ * プレーヤー配色と同じ [dynamicColorFadeSpec]（600msベース＝0.75倍で800ms・
+ * FastOutSlowInEasing）に揃え、画面の色がひとつながりに変わるようにした。
+ */
+private val AMBIENT_TINT_SPEC: TweenSpec<Color>
+    get() = dynamicColorFadeSpec()
 
 /**
  * ジャケットから取り出した主色・アクセント色を、AMOLED の黒に溶かしたアンビエント背景。
@@ -173,22 +181,22 @@ internal fun AlbumAmbientBackground(
     //   色が動いているあいだの再コンポーズ（＝画面全体の組み直し）は起きない。
     val primary = animateColorAsState(
         targetValue = Color(tint.primaryArgb),
-        animationSpec = tween(durationMillis = AMBIENT_TINT_MS.motionMillis()),
+        animationSpec = AMBIENT_TINT_SPEC,
         label = "ambientPrimaryTint"
     )
     val accent = animateColorAsState(
         targetValue = Color(tint.accentArgb),
-        animationSpec = tween(durationMillis = AMBIENT_TINT_MS.motionMillis()),
+        animationSpec = AMBIENT_TINT_SPEC,
         label = "ambientAccentTint"
     )
     val third = animateColorAsState(
         targetValue = thirdTint,
-        animationSpec = tween(durationMillis = AMBIENT_TINT_MS.motionMillis()),
+        animationSpec = AMBIENT_TINT_SPEC,
         label = "ambientThirdTint"
     )
     val fourth = animateColorAsState(
         targetValue = fourthTint,
-        animationSpec = tween(durationMillis = AMBIENT_TINT_MS.motionMillis()),
+        animationSpec = AMBIENT_TINT_SPEC,
         label = "ambientFourthTint"
     )
     // 設定のON/OFFや曲の切り替えで急に色が点いたり消えたりしないよう、ゆっくり出し入れする。

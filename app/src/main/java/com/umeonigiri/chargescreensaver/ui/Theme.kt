@@ -3,7 +3,6 @@ package com.umeonigiri.chargescreensaver.ui
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -49,9 +48,6 @@ internal val ExpressiveShapes = Shapes(
     extraLarge = RoundedCornerShape(36.dp)
 )
 
-/** 曲が変わったときのテーマ色の切り替え時間（0.75倍速のアプリ全体に合わせた控えめな長さ）。 */
-private const val THEME_COLOR_FADE_MS = 520
-
 /**
  * アプリ全体のテーマ。
  *
@@ -62,9 +58,13 @@ private const val THEME_COLOR_FADE_MS = 520
  *    （[AlbumArtColorScheme.from] が null を返す）。
  *  - [materialYouSource] が [MaterialYouSource.WALLPAPER] なら従来どおり壁紙ベース。
  *
- * 曲が変わって配色が変わるときは、主要な色を [animateColorAsState] でつないで
- * ふわっと切り替わるようにしている（ジャケットが変わった瞬間に画面がパッと
- * 別の色にならない）。
+ * 曲が変わって配色が変わるときは、ジャケット由来で変わる色をすべて
+ * [animateColorAsState] でつないで、ひとつながりに滑らかに切り替わるようにしている
+ * （v2.3.2: 依頼「カードとかの色、曲が変わると色も変わるけどその変わりが急すぎるから
+ * アニメーションで滑らかに色変化するようにして」。対象の色を主要色だけから
+ * `onSurface`・`onSecondaryContainer`・`tertiaryContainer` など全配色へ広げ、
+ * 時間も 520ms → [dynamicColorFadeSpec]（ベース600ms × 0.75倍速＝800ms、
+ * FastOutSlowInEasing）に伸ばした。初回表示は現在色から始まるのでフラッシュしない）。
  */
 @Composable
 fun ChargeClockTheme(
@@ -111,12 +111,19 @@ fun ChargeClockTheme(
 }
 
 /**
- * 配色の切り替えをなめらかにする。画面でよく見える色だけをアニメーションさせ、
- * 残り（背景の黒など）はそのまま使う。
+ * 配色の切り替えをなめらかにする（v2.3.2）。
+ *
+ * ジャケットの色から作る配色（[AlbumArtColorScheme]）は、主色・コンテナ色だけでなく
+ * 文字色（`onSurface` / `onBackground`）・面の色（`surfaceContainer*`）・線（`outline`）まで
+ * 色相が変わる。画面で使うものを漏らすと、その部分だけがパッと切り替わってしまうため、
+ * ジャケット由来で変わりうる色をひととおりアニメーションさせる。
+ * 黒のままの背景・`scrim` と、ジャケットで変わらない `error` 系はそのまま使う。
+ * 初回の [animateColorAsState] は現在の [target] の色から始まるので、表示直後に
+ * 色が流れ込むようなフラッシュは起きない。
  */
 @Composable
 private fun rememberAnimatedColorScheme(target: ColorScheme): ColorScheme {
-    val spec = tween<Color>(durationMillis = THEME_COLOR_FADE_MS)
+    val spec = dynamicColorFadeSpec()
     val primary by animateColorAsState(target.primary, spec, label = "themePrimary")
     val onPrimary by animateColorAsState(target.onPrimary, spec, label = "themeOnPrimary")
     val primaryContainer by animateColorAsState(
@@ -125,13 +132,50 @@ private fun rememberAnimatedColorScheme(target: ColorScheme): ColorScheme {
     val onPrimaryContainer by animateColorAsState(
         target.onPrimaryContainer, spec, label = "themeOnPrimaryContainer"
     )
+    val inversePrimary by animateColorAsState(
+        target.inversePrimary, spec, label = "themeInversePrimary"
+    )
     val secondary by animateColorAsState(target.secondary, spec, label = "themeSecondary")
+    val onSecondary by animateColorAsState(target.onSecondary, spec, label = "themeOnSecondary")
     val secondaryContainer by animateColorAsState(
         target.secondaryContainer, spec, label = "themeSecondaryContainer"
     )
+    val onSecondaryContainer by animateColorAsState(
+        target.onSecondaryContainer, spec, label = "themeOnSecondaryContainer"
+    )
     val tertiary by animateColorAsState(target.tertiary, spec, label = "themeTertiary")
+    val onTertiary by animateColorAsState(target.onTertiary, spec, label = "themeOnTertiary")
+    val tertiaryContainer by animateColorAsState(
+        target.tertiaryContainer, spec, label = "themeTertiaryContainer"
+    )
+    val onTertiaryContainer by animateColorAsState(
+        target.onTertiaryContainer, spec, label = "themeOnTertiaryContainer"
+    )
+    val onBackground by animateColorAsState(
+        target.onBackground, spec, label = "themeOnBackground"
+    )
+    val onSurface by animateColorAsState(target.onSurface, spec, label = "themeOnSurface")
+    val surfaceVariant by animateColorAsState(
+        target.surfaceVariant, spec, label = "themeSurfaceVariant"
+    )
     val onSurfaceVariant by animateColorAsState(
         target.onSurfaceVariant, spec, label = "themeOnSurfaceVariant"
+    )
+    val inverseSurface by animateColorAsState(
+        target.inverseSurface, spec, label = "themeInverseSurface"
+    )
+    val inverseOnSurface by animateColorAsState(
+        target.inverseOnSurface, spec, label = "themeInverseOnSurface"
+    )
+    val outline by animateColorAsState(target.outline, spec, label = "themeOutline")
+    val outlineVariant by animateColorAsState(
+        target.outlineVariant, spec, label = "themeOutlineVariant"
+    )
+    val surfaceBright by animateColorAsState(
+        target.surfaceBright, spec, label = "themeSurfaceBright"
+    )
+    val surfaceContainerLow by animateColorAsState(
+        target.surfaceContainerLow, spec, label = "themeSurfaceContainerLow"
     )
     val surfaceContainer by animateColorAsState(
         target.surfaceContainer, spec, label = "themeSurfaceContainer"
@@ -139,20 +183,36 @@ private fun rememberAnimatedColorScheme(target: ColorScheme): ColorScheme {
     val surfaceContainerHigh by animateColorAsState(
         target.surfaceContainerHigh, spec, label = "themeSurfaceContainerHigh"
     )
-    val outlineVariant by animateColorAsState(
-        target.outlineVariant, spec, label = "themeOutlineVariant"
+    val surfaceContainerHighest by animateColorAsState(
+        target.surfaceContainerHighest, spec, label = "themeSurfaceContainerHighest"
     )
     return target.copy(
         primary = primary,
         onPrimary = onPrimary,
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,
+        inversePrimary = inversePrimary,
         secondary = secondary,
+        onSecondary = onSecondary,
         secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
         tertiary = tertiary,
+        onTertiary = onTertiary,
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = onTertiaryContainer,
+        onBackground = onBackground,
+        onSurface = onSurface,
+        surfaceVariant = surfaceVariant,
         onSurfaceVariant = onSurfaceVariant,
+        surfaceTint = primary,
+        inverseSurface = inverseSurface,
+        inverseOnSurface = inverseOnSurface,
+        outline = outline,
+        outlineVariant = outlineVariant,
+        surfaceBright = surfaceBright,
+        surfaceContainerLow = surfaceContainerLow,
         surfaceContainer = surfaceContainer,
         surfaceContainerHigh = surfaceContainerHigh,
-        outlineVariant = outlineVariant
+        surfaceContainerHighest = surfaceContainerHighest
     )
 }

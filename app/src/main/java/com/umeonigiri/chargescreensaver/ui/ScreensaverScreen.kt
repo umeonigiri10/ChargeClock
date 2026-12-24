@@ -937,7 +937,8 @@ fun ScreensaverScreen(
     // v2.1.8: 画面全体の背景色。既定は純黒（これまでどおり）。
     val screenBackgroundColor = screenBackgroundColorOf(settings)
     // v2.1.8: ジャケット連動のカード背景用に、ジャケットの色は変わったときだけ取り出す。
-    val cardAlbumTint = remember(media.albumArt) { AlbumArtPalette.tintOf(media.albumArt) }
+    // v2.3.2: 曲が変わるときは急に切り替わらず、テーマ配色と同じ速さでなめらかに補間する。
+    val cardAlbumTint = rememberAnimatedAlbumTint(media.albumArt)
     // v2.1.8: カード背景（統合・分割充電カード、ニュースカード、テロップ、通知カード）。
     //   標準（黒）のときは従来の計算結果をそのまま使い、既存レイアウトの見た目を変えない。
     val cardColors = resolveCardSurfaceColors(

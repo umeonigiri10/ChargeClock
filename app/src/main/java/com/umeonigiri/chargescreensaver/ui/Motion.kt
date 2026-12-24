@@ -1,11 +1,13 @@
 package com.umeonigiri.chargescreensaver.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.MotionScheme
+import androidx.compose.ui.graphics.Color
 import kotlin.math.roundToInt
 
 /**
@@ -20,6 +22,25 @@ private const val MOTION_TIME_FACTOR = 1f / MOTION_SPEED_SCALE
 
 /** ミリ秒指定の所要時間を、速度0.75倍の所要時間へ変換する。 */
 fun Int.motionMillis(): Int = (this * MOTION_TIME_FACTOR).roundToInt()
+
+/**
+ * 曲が変わったときの「ジャケット由来の色」の切り替え時間のベース（v2.3.2）。
+ *
+ * 依頼：「カードとかの色、曲が変わると色も変わるけどその変わりが急すぎるから
+ * アニメーションで滑らかに色変化するようにして」。
+ *
+ * ベース 600ms → 0.75倍速で 800ms。テーマ配色（[rememberAnimatedColorScheme]）・
+ * ジャケット色（[rememberAnimatedAlbumTint]）・カード背景・プレーヤー配色・
+ * アンビエント背景で**同じ長さ・同じ曲線**を使い、画面のあちこちがバラバラに
+ * 変わらず、ひとつながりに溶け合うようにする。
+ */
+const val DYNAMIC_COLOR_FADE_BASE_MS = 600
+
+/** ジャケット由来の色を切り替えるアニメーション仕様（0.75倍速・FastOutSlowInEasing）。 */
+fun dynamicColorFadeSpec(): TweenSpec<Color> = tween(
+    durationMillis = DYNAMIC_COLOR_FADE_BASE_MS.motionMillis(),
+    easing = FastOutSlowInEasing
+)
 
 /**
  * バネの剛性を速度0.75倍へ変換する。
