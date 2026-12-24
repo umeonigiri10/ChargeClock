@@ -343,4 +343,86 @@ class LyricsProviderClientTest {
         assertEquals(LyricsTraceStatus.NOT_FOUND, attempt.status)
         assertTrue(attempt.steps.toString(), attempt.steps.any { it.contains("ローマ字のみのため不採用（邦楽）") })
     }
+
+    // ------------------------------------------------------------ 翻訳混在の歌詞（v2.3.4）
+
+    private val bilingualSynced = listOf(
+        "[00:01.37] テスト用に作った仮歌詞",
+        "[00:01.37] Đây là bài hát thử nghiệm",
+        "[00:04.04] サンプル 仮の歌詞です",
+        "[00:04.04] Nếu xuyên qua, ta sẽ tiến gần hơn",
+        "[00:06.68] 光のしずくが落ちてくる",
+        "[00:06.68] Nhắm mắt lại và chạm vào",
+        "[00:09.42] 遠い空の向こうまで",
+        "[00:09.42] Cùng hình dạng, cùng nhiệt độ cơ thể",
+        "[00:14.65] 今日も一歩ずつ歩いていく",
+        "[00:14.65] Tôi thì không được, còn kẻ kia thì ổn sao?"
+    ).joinToString("\\n")
+
+    private val pureSynced = listOf(
+        "[00:01.07] テスト用に作った仮歌詞",
+        "[00:03.84] サンプル 仮の歌詞です",
+        "[00:06.56] 光のしずくが落ちてくる",
+        "[00:09.16] 遠い空の向こうまで",
+        "[00:14.41] 今日も一歩ずつ歩いていく",
+        "[00:16.80] 風がそっと頬をなでる",
+        "[00:19.94] 明日はもっと晴れるかな",
+        "[00:22.62] 小さな声で歌ってみる"
+    ).joinToString("\\n")
+
+    @Test
+    fun `lrclib rejects a bilingual get hit and takes the pure japanese candidate from search`() {
+        // /api/get がベトナム語訳併記の候補を返しても、/api/search に純日本語の候補があればそちらを選ぶ。
+        val getBody = """{"id":100001,"trackName":"仮歌のテスト","artistName":"テスト歌手","duration":227.0,"instrumental":false,"plainLyrics":null,"syncedLyrics":"$bilingualSynced"}"""
+        val searchBody = """[
+            {"id":100001,"trackName":"仮歌のテスト","artistName":"テスト歌手","duration":227.0,"instrumental":false,"plainLyrics":null,"syncedLyrics":"$bilingualSynced"},
+            {"id":100002,"trackName":"仮歌のテスト","artistName":"テスト歌手","duration":227.67,"instrumental":false,"plainLyrics":null,"syncedLyrics":"$pureSynced"}
+        ]""".trimIndent()
+        val http = FakeHttp { url ->
+            when {
+                url.startsWith("https://lrclib.net/api/get") -> LyricsHttpResponse(200, getBody)
+                url.startsWith("https://lrclib.net/api/search") -> LyricsHttpResponse(200, searchBody)
+                else -> null
+            }
+        }
+
+        val attempt = LyricsProviderClient(http).attempt(
+            LyricsProvider.LRCLIB,
+            LyricsRequest.of("仮歌のテスト", "テスト歌手", 227_000L)
+        )
+        val song = (attempt.lookup as LyricsLookup.Found).song
+
+        assertEquals("テスト用に作った仮歌詞", song.synced[0].text)
+        assertTrue(song.synced.none { it.text.contains("Đây") })
+        assertEquals(LyricsTraceStatus.ADOPTED, attempt.status)
+        val steps = attempt.steps.toString()
+        assertTrue(steps, attempt.steps.any { it.contains("翻訳混在のため日本語行のみ採用") })
+        assertTrue(steps, attempt.steps.any { it.contains("翻訳混在 1件を除外") })
+        assertTrue(steps, attempt.steps.any { it.contains("検索で採用") })
+    }
+
+    @Test
+    fun `lrclib extracts the japanese lines when only a bilingual candidate exists`() {
+        val searchBody = """[
+            {"id":100001,"trackName":"仮歌のテスト","artistName":"テスト歌手","duration":227.0,"instrumental":false,"plainLyrics":null,"syncedLyrics":"$bilingualSynced"}
+        ]""".trimIndent()
+        val http = FakeHttp { url ->
+            when {
+                url.startsWith("https://lrclib.net/api/get") -> LyricsHttpResponse(404, null)
+                url.startsWith("https://lrclib.net/api/search") -> LyricsHttpResponse(200, searchBody)
+                else -> null
+            }
+        }
+
+        val attempt = LyricsProviderClient(http).attempt(
+            LyricsProvider.LRCLIB,
+            LyricsRequest.of("仮歌のテスト", "テスト歌手", 227_000L)
+        )
+        val song = (attempt.lookup as LyricsLookup.Found).song
+
+        assertEquals(5, song.synced.size)
+        assertFalse(song.synced.any { it.text.contains("Đây") })
+        assertEquals("テスト用に作った仮歌詞", song.synced[0].text)
+        assertTrue(attempt.steps.toString(), attempt.steps.any { it.contains("翻訳混在の外国語行を除外して採用 1件") })
+    }
 }

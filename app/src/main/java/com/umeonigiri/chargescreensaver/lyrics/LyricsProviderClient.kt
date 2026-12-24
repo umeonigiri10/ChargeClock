@@ -698,6 +698,8 @@ class LyricsProviderClient(
      * インスト曲ではないのに本文へかなを含まない歌詞は不採用にし、次の提供元へ回す。
      * LRCLIB は [fetchLrclib] の中で先に処理しているため、ここでは
      * LRC.RED・AMLL・Better Lyrics・Unison・lrcmux の取りこぼしを防ぐ最後の関門になる。
+     * v2.3.4: 翻訳併記（バイリンガル）の歌詞は、日本語行だけを抜き出せるときは
+     * それを採用する（日本語1行ごとにベトナム語訳等が混じる表示を防ぐ）。
      */
     private fun gateByLanguage(
         lookup: LyricsLookup,
@@ -707,6 +709,15 @@ class LyricsProviderClient(
         val song = (lookup as? LyricsLookup.Found)?.song ?: return lookup
         val locale = LyricsLanguageFilter.localeOf(request.title, request.artist)
         if (!LyricsLanguageFilter.rejects(song, locale)) return lookup
+        if (locale == LyricsLanguageFilter.SongLocale.JAPANESE_TITLE &&
+            LyricsLanguageFilter.isTranslationMixed(song)
+        ) {
+            val cleaned = LyricsLanguageFilter.stripTranslationLines(song)
+            if (cleaned != null) {
+                steps += "翻訳混在の外国語行を除外して採用（邦楽）"
+                return LyricsLookup.Found(cleaned)
+            }
+        }
         steps += "${LyricsLanguageFilter.rejectionReason(song)}のため不採用（邦楽）"
         return LyricsLookup.NotFound
     }
@@ -740,7 +751,19 @@ class LyricsProviderClient(
                             "プレーン歌詞"
                         }
                         val reason = LyricsLanguageFilter.rejectionReason(song)
-                        steps += "取得 HTTP 200 ($body・${reason}のため不採用)"
+                        // v2.3.4: 翻訳併記でも日本語行だけを抜き出せれば、検索の控え（direct）に残す。
+                        //   純日本語の候補が検索で見つかればそちらを優先し、無ければこれを使う。
+                        val cleaned = if (locale == LyricsLanguageFilter.SongLocale.JAPANESE_TITLE) {
+                            LyricsLanguageFilter.stripTranslationLines(song)
+                        } else {
+                            null
+                        }
+                        if (cleaned != null) {
+                            steps += "取得 HTTP 200 ($body・${reason}のため日本語行のみ採用)"
+                            direct = LyricsLookup.Found(cleaned)
+                        } else {
+                            steps += "取得 HTTP 200 ($body・${reason}のため不採用)"
+                        }
                     }
 
                     song.hasSynced && LyricsLanguageFilter.wantsJapaneseAlternative(song, locale) -> {
@@ -806,6 +829,9 @@ class LyricsProviderClient(
         }
         filtered.reason?.let { reason ->
             steps += "$reason ${filtered.dropped}件を除外"
+        }
+        if (filtered.cleaned > 0) {
+            steps += "翻訳混在の外国語行を除外して採用 ${filtered.cleaned}件"
         }
         val found = LrclibResponseParser.choose(filtered.songs, request.durationSec * 1000L)
         if (found == null) {

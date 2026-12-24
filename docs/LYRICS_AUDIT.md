@@ -1,7 +1,7 @@
 # 歌詞提供元 全経路監査（LYRICS_AUDIT）
 
 - 監査日（確認日）：**2026-12-23**
-- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` の v2.2.10 を経て、**v2.3.3** の実装を反映済み）
+- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` の v2.2.10 を経て、**v2.3.4** の実装を反映済み）
 - 関連コード：`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/*.kt`、`ui/LyricsAttribution.kt`、`ui/LyricProviderSheet.kt`、`ui/LyricsPanel.kt`、`ui/PlayerSongTab.kt`、`ui/PlayerLyricsTab.kt`、`ui/MediaSection.kt`
 
 > **重要：この監査は法的助言ではありません。**
@@ -295,7 +295,7 @@
 2. **リクエスト先と取得コード**
    - 直接取得：`https://lrclib.net/api/get?track_name=<曲名>&artist_name=<アーティスト>&duration=<秒>`（`LrclibUrls.getUrl`）
    - 検索：`https://lrclib.net/api/search?track_name=<曲名>&artist_name=<アーティスト>`（`LrclibUrls.searchUrl`）
-   - コード：`LyricsProviderClient.fetchLrclib` / `LrclibResponseParser.parseTrack`・`parseSongs` / `LrcParser.parse` / `LyricsfileParser.parse`（単語同期 YAML）/ `LyricsLanguageFilter`（邦楽のローマ字のみ歌詞を除外）
+   - コード：`LyricsProviderClient.fetchLrclib` / `LrclibResponseParser.parseTrack`・`parseSongs` / `LrcParser.parse` / `LyricsfileParser.parse`（単語同期 YAML）/ `LyricsLanguageFilter`（邦楽のローマ字のみ歌詞・翻訳併記の外国語行を除外）
    - ヘッダー：`Accept: application/json`。UA は連絡先なしの `ChargeClock/<version> (<PROJECT_URL>)`（アプリ名・版・プロジェクトリンクで API 要件を満たす）。
 3. **データ形式**：JSON。`plainLyrics`（プレーン）、`syncedLyrics`（**LRC** 行同期）、`lyricsfile`（**Lyricsfile YAML Draft 1.0**、`lines[].words` の単語同期があれば優先）、`hasWordSync`、`instrumental`、`duration` など。
 4. **クレジット情報の取得可否**：API は曲レコードの `id` を返すが、現状 `LyricsSong` に保存していない。投稿者名などのフィールドは API に存在しない（誰が投稿したかは返らない）。`siteUrl = https://lrclib.net` の定数のみ。**クレジット表示の義務は確認した文書に記載なし**（アプリは `Lyrics by LRCLIB` を表示）。
