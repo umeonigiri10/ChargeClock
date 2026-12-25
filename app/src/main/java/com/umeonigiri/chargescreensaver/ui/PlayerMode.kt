@@ -673,11 +673,13 @@ internal fun PlayerMode(
                     )
                     // 歌詞タブの大ジャケット（通知なし時）の固定サイズ。通知でミニヘッダーへ
                     //   切り替わるあいだも退場側を毎フレーム縮めないので、scaleOut / fade が素直に動く。
-                    // v2.3.5: 歌詞クレジットは曲名・歌手名の横へ移ったが、大ジャケットの大きさ・
-                    //   位置は v2.3.4 のまま（クレジット行ぶんの高さ予約は残す）。
-                    val wideLyricsInfoBlockDp = PlayerModeStyle.SONG_INFO_HEIGHT_DP +
-                        PlayerModeStyle.ART_TO_TITLE_GAP_DP +
-                        PlayerModeStyle.LYRICS_CREDIT_BLOCK_DP
+                    // v2.3.8: 依頼「アーティスト名と操作バーに空白があるからそこうめてジャケットを
+                    //   大きくしてほしい」。v2.2.10〜v2.3.7 は曲名・歌手名の下に使わなくなった
+                    //   クレジット行（30dp）の高さを予約し続けていたため、その分が丸ごと空白になり、
+                    //   大ジャケットの一辺がその高さぶん小さくなっていた。
+                    //   クレジットを歌詞の上へ移した v2.3.8 では予約を廃止し、空いた高さを
+                    //   大ジャケットへ回す（[PlayerModeStyle.WIDE_LYRICS_INFO_BLOCK_DP]）。
+                    val wideLyricsInfoBlockDp = PlayerModeStyle.WIDE_LYRICS_INFO_BLOCK_DP
                     val wideLyricsBigArtSizeDp = OrientationLayout.playerArtSizeDp(
                         paneWidthDp = wideLeftPaneWidthDp,
                         paneHeightDp = (wideTabAreaHeightDp -
@@ -814,9 +816,9 @@ internal fun PlayerMode(
                                                         val branchShared = if (showCompact == compact) shared else null
                                                         if (showCompact) {
                                                             // 通知があるとき：ミニジャケット＋曲名カード（従来のレイアウト）
+                                                            // v2.3.8: 提供元クレジットは右ペインの歌詞の上へ移した。
                                                             PlayerMiniHeader(
                                                                 media = media,
-                                                                lyrics = lyrics,
                                                                 artFilter = artFilter,
                                                                 colors = colors,
                                                                 baseAlpha = dim,
@@ -826,7 +828,6 @@ internal fun PlayerMode(
                                                                 jacketFlight = jacketFlight,
                                                                 artAlpha = artAlpha,
                                                                 sharedBoundsTransform = wideArtBoundsTransform,
-                                                                onAttributionClick = { onAttributionClick(lyrics.provider) },
                                                                 modifier = Modifier.fillMaxWidth()
                                                             )
                                                         } else {
@@ -889,15 +890,8 @@ internal fun PlayerMode(
                                                                     }
                                                                     Spacer(modifier = Modifier.height(PlayerModeStyle.ART_TO_TITLE_GAP_DP.dp))
                                                                     // ② v2.3.5: 曲名・歌手名の固定枠（ジャケットの移動に影響されない）。
-                                                                    //   歌詞拡大モードの2行クレジット（上＝投稿者、下＝提供元）は
-                                                                    //   曲名・アーティスト名の横（右側）に置く（依頼「歌詞拡大時は
-                                                                    //   曲名とアーティスト名の横に置いて」）。
-                                                                    //   曲名・歌手名は weight(1f)、クレジットは中身の幅だけ（上限は行の約 36%）に
-                                                                    //   するので、長い投稿者名でも曲名・アーティスト名を潰さず、
-                                                                    //   クレジットの2行も見切れない。
-                                                                    //   v2.3.7: 依頼「誰が提供してくれたのかが切れてる」への対応。
-                                                                    //   固定 36% をやめ、曲名・歌手名の自然幅を実測して余白をクレジットへ
-                                                                    //   回す（曲名が短いときは残りいっぱい、長いときは行幅の約 58% まで）。
+                                                                    // v2.3.8: 提供元クレジットを右ペインの「歌詞の上」へ移したので、
+                                                                    //   曲名・歌手名が左ペインの幅いっぱいを使える（折り返しなし・Ellipsis は維持）。
                                                                     Row(
                                                                         modifier = Modifier
                                                                             .fillMaxWidth()
@@ -905,22 +899,6 @@ internal fun PlayerMode(
                                                                             .testTag("playerLyricsWideInfoSlot"),
                                                                         verticalAlignment = Alignment.CenterVertically
                                                                     ) {
-                                                                        val wideCreditMaxWidth = rememberCreditMaxWidthDp(
-                                                                            available = wideLeftPaneWidthDp.dp,
-                                                                            titleNaturalPx = rememberTitleBlockNaturalWidthPx(
-                                                                                title = media.title,
-                                                                                titleFontSizeSp = PlayerModeStyle.TITLE_FONT_SIZE_SP,
-                                                                                titleFontWeight = FontWeight.Bold,
-                                                                                artist = media.artist,
-                                                                                artistFontSizeSp = PlayerModeStyle.ARTIST_FONT_SIZE_SP,
-                                                                                titleLetterSpacingSp = -0.4f,
-                                                                                // 曲名は TextStyle(letterSpacing = …) を直接渡している
-                                                                                titleUsesBaseStyle = false,
-                                                                                // PlayerSongInfo の左右 padding 4dp×2 ＋ 計測誤差の余裕
-                                                                                extraWidth = 10.dp
-                                                                            ),
-                                                                            maxFraction = PlayerModeStyle.LYRICS_CREDIT_MAX_FRACTION
-                                                                        )
                                                                         PlayerSongInfo(
                                                                             media = media,
                                                                             trackKey = wideTrackKey,
@@ -943,21 +921,6 @@ internal fun PlayerMode(
                                                                                     boundsTransform = wideArtBoundsTransform
                                                                                 )
                                                                         )
-                                                                        if (lyrics.attributionVisible) {
-                                                                            LyricsAttributionStack(
-                                                                                credit = lyrics.effectiveCreditStack,
-                                                                                color = colors.onSurfaceFaint,
-                                                                                fontSize = 10.sp,
-                                                                                // v2.3.7: widthIn を外側にして、左右 padding 込みの
-                                                                                //   合計幅を wideCreditMaxWidth に収める。
-                                                                                modifier = Modifier
-                                                                                    .widthIn(max = wideCreditMaxWidth)
-                                                                                    .padding(start = 8.dp, end = 4.dp)
-                                                                                    .testTag("playerLyricsWideCreditSlot"),
-                                                                                horizontalAlignment = Alignment.End,
-                                                                                onClick = { onAttributionClick(lyrics.provider) }
-                                                                            )
-                                                                        }
                                                                     }
                                                                 }
                                                             }
@@ -1126,39 +1089,70 @@ internal fun PlayerMode(
                                             //   「左揃えはキープしたい」。右ペインの中央に歌詞ブロック（幅 86%）を
                                             //   置き、ブロックの中では行頭も文字も左揃え（TextAlign.Start）を保つ。
                                             //   ブロック自体を中央寄りにすることで、右側だけが大きく空くのを防ぐ。
-                                            Box(
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                PlayerLyricsViewport(
-                                                    lyrics = lyrics,
-                                                    currentIndex = wideWindow.index,
-                                                    lyricWindow = wideWindow,
-                                                    media = media,
-                                                    lyricPosition = wideLyricPosition,
-                                                    timingOffsetMs = timingOffsetMs,
-                                                    showInterludeDots = settings.showInterludeDots,
-                                                    colors = colors,
-                                                    baseAlpha = dim,
-                                                    haptics = wideHaptics,
-                                                    onSeekTo = onSeekTo,
-                                                    onBackToSong = { tab = PlayerTab.SONG },
+                                            // v2.3.8: 依頼「歌詞の提供元は歌詞の上に置くように」。左ペインの曲名横から
+                                            //   外し、右ペインの歌詞一覧の上（歌詞ブロックと同じ幅 86% の右端揃え）に置く。
+                                            //   タップで提供元切り替えシートが開く動作はそのまま。
+                                            Column(modifier = Modifier.fillMaxSize()) {
+                                                if (lyrics.attributionVisible) {
+                                                    Box(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        contentAlignment = Alignment.TopCenter
+                                                    ) {
+                                                        LyricsAttributionStack(
+                                                            credit = lyrics.effectiveCreditStack,
+                                                            color = colors.onSurfaceFaint,
+                                                            fontSize = 10.sp,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth(
+                                                                    PlayerModeStyle
+                                                                        .PLAYER_LYRICS_WIDE_BLOCK_WIDTH_FRACTION
+                                                                )
+                                                                .padding(
+                                                                    bottom = PlayerModeStyle
+                                                                        .LYRICS_CREDIT_BELOW_GAP_DP.dp
+                                                                )
+                                                                .testTag("playerLyricsWideCreditSlot"),
+                                                            horizontalAlignment = Alignment.End,
+                                                            onClick = { onAttributionClick(lyrics.provider) }
+                                                        )
+                                                    }
+                                                }
+                                                Box(
                                                     modifier = Modifier
-                                                        .fillMaxHeight()
-                                                        .fillMaxWidth(
-                                                            PlayerModeStyle
-                                                                .PLAYER_LYRICS_WIDE_BLOCK_WIDTH_FRACTION
-                                                        ),
-                                                    // v2.3.1: ここに付いていた testTag("playerLyricsWideBlock") は、
-                                                    //   PlayerLyricsViewport 自身の testTag("playerLyricsView") と
-                                                    //   同じノードで重なって後者を隠していたため外した
-                                                    //   （参照しているテスト・本番コードはなく、縦横で playerLyricsView に統一）。
-                                                    fontScalePercent = PlayerModeStyle
-                                                        .wideLyricsScalePercent(
-                                                            settings.playerLyricsScalePercent
-                                                        ),
-                                                    centerFitContent = true
-                                                )
+                                                        .fillMaxWidth()
+                                                        .weight(1f),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    PlayerLyricsViewport(
+                                                        lyrics = lyrics,
+                                                        currentIndex = wideWindow.index,
+                                                        lyricWindow = wideWindow,
+                                                        media = media,
+                                                        lyricPosition = wideLyricPosition,
+                                                        timingOffsetMs = timingOffsetMs,
+                                                        showInterludeDots = settings.showInterludeDots,
+                                                        colors = colors,
+                                                        baseAlpha = dim,
+                                                        haptics = wideHaptics,
+                                                        onSeekTo = onSeekTo,
+                                                        onBackToSong = { tab = PlayerTab.SONG },
+                                                        modifier = Modifier
+                                                            .fillMaxHeight()
+                                                            .fillMaxWidth(
+                                                                PlayerModeStyle
+                                                                    .PLAYER_LYRICS_WIDE_BLOCK_WIDTH_FRACTION
+                                                            ),
+                                                        // v2.3.1: ここに付いていた testTag("playerLyricsWideBlock") は、
+                                                        //   PlayerLyricsViewport 自身の testTag("playerLyricsView") と
+                                                        //   同じノードで重なって後者を隠していたため外した
+                                                        //   （参照しているテスト・本番コードはなく、縦横で playerLyricsView に統一）。
+                                                        fontScalePercent = PlayerModeStyle
+                                                            .wideLyricsScalePercent(
+                                                                settings.playerLyricsScalePercent
+                                                            ),
+                                                        centerFitContent = true
+                                                    )
+                                                }
                                             }
                                         }
                                     }

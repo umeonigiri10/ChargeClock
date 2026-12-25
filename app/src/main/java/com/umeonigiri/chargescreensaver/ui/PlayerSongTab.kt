@@ -1,5 +1,6 @@
 package com.umeonigiri.chargescreensaver.ui
 
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -78,6 +79,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -101,6 +103,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -666,15 +670,19 @@ internal fun PlayerArtCard(
             reportDrag()
         }
     }
-    val shape = RoundedCornerShape(PlayerModeStyle.ART_CORNER_DP.dp)
+    val artShape = RoundedCornerShape(PlayerModeStyle.ART_CORNER_DP.dp)
     // v1.9.3: 横にスライドしているあいだ、ジャケットをすりガラスのように曇らせる。
     //   依頼：「ジャケット横スライド時の『すりガラス風』曇り表現」。
     //   指の移動量（しきい値を1とした比）にぼかしと白い霞みを連動させ、
     //   離して中央へ戻ればスッと晴れ、そのまま送り出せば曇ったまま飛んでいく。
-    //   dragX は毎フレーム書き換わるので、この1枚の描き直しだけで済む。
-    val glass = PlayerGlass.progress(dragX, thresholdPx)
-    val glassBlurDp = PlayerGlass.blurDp(glass)
-    val glassVeil = PlayerGlass.veilAlpha(glass)
+    // v2.3.8: 曇りの濃さは **描画フェーズでだけ** 読む（再コンポーズを無くす）。
+    //   以前は dragX をコンポーズ中に読んで blur 半径と霞み層を毎フレーム作り直していたため、
+    //   指を動かして戻るスプリングのあいだ PlayerArtCard 全体が毎フレーム組み直され、
+    //   Modifier.blur（レイヤー）も毎フレーム張り替わってカクついていた。
+    //   霞み層の有無だけは 0 → 非0 の切り替わり時だけ組み直せばよいので derivedStateOf で見る。
+    val showGlassVeil by remember(thresholdPx) {
+        derivedStateOf { PlayerGlass.progress(dragX, thresholdPx) > 0f }
+    }
     Box(
         modifier = Modifier
             // v2.1.15: 縦が詰まっても縦横比が潰れないよう、必ず正方形に収める。
@@ -689,12 +697,12 @@ internal fun PlayerArtCard(
             }
             .shadow(
                 elevation = PlayerModeStyle.ART_SHADOW_DP.dp,
-                shape = shape,
+                shape = artShape,
                 clip = false,
                 ambientColor = Color.Black,
                 spotColor = Color.Black
             )
-            .clip(shape)
+            .clip(artShape)
             .background(colors.surfaceContainerHigh)
             .testTag("playerArt")
             // v2.1.19: タップで曲タブへ戻る（歌詞タブの大ジャケットのみ）。
@@ -756,13 +764,24 @@ internal fun PlayerArtCard(
     ) {
         // 中身（ジャケット）だけをぼかす。枠の角丸は保ったままにして、
         //   曇りで四隅がにじまないようにする。
+        // v2.3.8: `Modifier.blur(radius, BlurredEdgeTreatment(shape))` と同じ設定（角丸で
+        //   クリップ＋BlurEffect(TileMode.Clamp)）を graphicsLayer の中で毎フレームの
+        //   dragX から直接決める。再コンポーズも Modifier の張り替えも起きない。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .blur(
-                    radius = glassBlurDp.dp,
-                    edgeTreatment = BlurredEdgeTreatment(shape)
-                )
+                .graphicsLayer {
+                    val blurPx = PlayerGlass
+                        .blurDp(PlayerGlass.progress(dragX, thresholdPx))
+                        .dp.toPx()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0.01f) {
+                        clip = true
+                        shape = artShape
+                        renderEffect = BlurEffect(blurPx, blurPx, TileMode.Clamp)
+                    } else {
+                        renderEffect = null
+                    }
+                }
         ) {
             if (image != null) {
                 Image(
@@ -786,11 +805,15 @@ internal fun PlayerArtCard(
         //   ジャケットの周りのアンビエントも黒にきらめきいくので、霞みも黒のほうが
         //   ジャケットが暗がりに光のしずく見えて、到着側（プレーヤーの黒地）となじむ。
         //   ぼかしの外側に置く。
-        if (glassVeil > 0f) {
+        // v2.3.8: 濃さは graphicsLayer の中で描画のたびに読む（再コンポーズしない）。
+        if (showGlassVeil) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = glassVeil))
+                    .graphicsLayer {
+                        alpha = PlayerGlass.veilAlpha(PlayerGlass.progress(dragX, thresholdPx))
+                    }
+                    .background(Color.Black)
                     .testTag("playerArtGlass")
             )
         }

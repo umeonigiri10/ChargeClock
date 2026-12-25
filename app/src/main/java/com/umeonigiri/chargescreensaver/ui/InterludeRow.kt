@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -61,7 +60,10 @@ internal fun InterludeRow(
 
     // 区間が分かるとき：再生位置の進みに合わせて濃くする。
     // 250ms ごとの更新をそのまま見せるとカクつくので、短いアニメーションでならす。
-    val smoothed by animateFloatAsState(
+    // v2.3.8: アニメーションの値は **描画フェーズ（Canvas の中）でだけ** 読む。
+    //   以前は `by animateFloatAsState` / `by animateFloat` でコンポーズ中に読んでいたため、
+    //   間奏の「・・・」が出ているあいだ中（数秒間）、毎フレーム再コンポーズが走っていた。
+    val smoothed = animateFloatAsState(
         targetValue = progress ?: 0f,
         animationSpec = tween(durationMillis = 260, easing = LinearEasing),
         label = "interludeProgress"
@@ -71,12 +73,12 @@ internal fun InterludeRow(
     // 控えめな濃さのまま止めておく。焼き付き防止にもなる。
     val restingAlpha = InterludeDots.RESTING_ALPHA
 
-    val breath = if (!animated) {
-        0f
+    val breathState = if (!animated) {
+        null
     } else {
         // 区間が分からないときだけ、ゆっくりした明滅。
         val fallback = rememberInfiniteTransition(label = "interludeFallback")
-        val value by fallback.animateFloat(
+        fallback.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -85,17 +87,16 @@ internal fun InterludeRow(
             ),
             label = "interludeBreath"
         )
-        value
     }
 
-    val pulsePhase = if (!animated) {
-        0f
+    val pulseState = if (!animated) {
+        null
     } else {
         // v1.3.5: 3つのドットを小さく拡大縮小する。
         // v1.3.7: 位相のずれをなくし、3つが同じタイミングで同時に拡大縮小するようにした。
         // 1周期2.6秒（0.75倍で約3.5秒）のゆっくりした波で、息をするように動く。
         val pulse = rememberInfiniteTransition(label = "interludePulse")
-        val value by pulse.animateFloat(
+        pulse.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -104,7 +105,6 @@ internal fun InterludeRow(
             ),
             label = "interludePulsePhase"
         )
-        value
     }
 
     Box(
@@ -119,6 +119,10 @@ internal fun InterludeRow(
                 height = LyricsMetrics.INTERLUDE_DOTS_HEIGHT * scale
             )
         ) {
+            // v2.3.8: 描画のたびに読む（再コンポーズは起きない）。
+            val smoothedNow = smoothed.value
+            val breath = breathState?.value ?: 0f
+            val pulsePhase = pulseState?.value ?: 0f
             val radius = LyricsMetrics.INTERLUDE_DOT_RADIUS_DP.dp.toPx() * scale
             val gap = LyricsMetrics.INTERLUDE_DOT_GAP_DP.dp.toPx() * scale
             val step = radius * 2f + gap
@@ -129,7 +133,7 @@ internal fun InterludeRow(
                     !animated -> restingAlpha
                     progress != null -> InterludeDots.alphaOf(
                         index = index,
-                        progress = smoothed,
+                        progress = smoothedNow,
                         minAlpha = LyricsMetrics.INTERLUDE_DOT_MIN_ALPHA,
                         maxAlpha = LyricsMetrics.INTERLUDE_DOT_MAX_ALPHA
                     )

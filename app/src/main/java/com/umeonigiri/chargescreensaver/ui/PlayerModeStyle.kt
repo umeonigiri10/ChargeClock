@@ -249,14 +249,28 @@ internal object PlayerModeStyle {
     const val SONG_INFO_TITLE_LINE_DP = 34f
 
     /**
-     * 歌詞拡大モード（横向きの歌詞タブ）で、場合によって曲名・歌手名の下に使っていた
+     * 歌詞拡大モード（横向きの歌詞タブ）の左ペインで、曲名・歌手名の下に空けていた
      * 2行クレジットの高さ（dp・v2.2.10）。
      *
-     * 上段＝投稿者（`submitted by 名前`）、下段＝提供元（`Lyrics from Unison`）の2行ぶん。
-     * v2.3.5 でクレジットは曲名・歌手名の横（右側）へ移ったが、大ジャケットの大きさ・位置が
-     * v2.3.4 から変わらないよう、高さの予約としてはそのまま残している。
+     * v2.3.8: 提供元クレジットを右ペインの「歌詞の上」へ移したため、左ペインの高さ予約は
+     * 廃止した（[WIDE_LYRICS_INFO_BLOCK_DP] を使う）。定数は旧版との比較用に残す。
      */
     const val LYRICS_CREDIT_BLOCK_DP = 30f
+
+    /**
+     * 横向き・歌詞拡大モード（通知なし）の左ペインで、大ジャケットの下に積む曲情報の高さ（dp・v2.3.8）。
+     *
+     * ジャケットと曲名のあいだ（[ART_TO_TITLE_GAP_DP]）＋曲名・歌手名の塊（[SONG_INFO_HEIGHT_DP]）。
+     * クレジットを歌詞の上へ移したので [LYRICS_CREDIT_BLOCK_DP] の予約は含めない。
+     * 空いた高さ（従来 30dp）はそのまま大ジャケットに回る。
+     */
+    const val WIDE_LYRICS_INFO_BLOCK_DP = ART_TO_TITLE_GAP_DP + SONG_INFO_HEIGHT_DP
+
+    /**
+     * v2.3.8: 横向き・歌詞拡大モードの右ペインで、歌詞の上に置いた提供元クレジットと
+     * 歌詞エリアのあいだ（dp）。
+     */
+    const val LYRICS_CREDIT_BELOW_GAP_DP = 2f
 
     /**
      * 歌詞拡大モード（縦・横の歌詞タブ）で、曲名・歌手名の横に置く2行クレジットの横幅の上限（v2.3.5）。
@@ -272,6 +286,10 @@ internal object PlayerModeStyle {
      * 曲名・歌手名が短いときは残りいっぱい・長いときは行幅の 58% までをクレジットに許す。
      */
     const val LYRICS_CREDIT_MAX_FRACTION = 0.58f
+
+    // v2.3.8: 提供元クレジットを歌詞の上へ移したため、曲名・歌手名の横で使っていた
+    //   [LYRICS_CREDIT_MAX_FRACTION] は現在の画面では使っていない（[PlayerCreditLayout] と
+    //   そのテストは残している）。
 
     /** 曲名・歌手名と、その右横のビジュアライザーのあいだ（dp・v1.9.13）。 */
     const val TITLE_TO_VISUALIZER_GAP_DP = 10f

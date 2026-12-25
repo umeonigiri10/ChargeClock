@@ -394,20 +394,24 @@ internal fun DrawScope.drawSweptLyric(
 
     // v1.9.32: いま動いているロングトーンの文節ごとに、文字ごとのバネの盛り上がり・
     //   追加の持ち上がり・グローを計算する。重なっている文節は全部合成する。
-    val toneRisesList = if (tones.isEmpty()) emptyList() else tones.map { span ->
+    // v2.3.8: ロングトーンが 1 つも無いフレーム（普通の歌のほとんど）では配列を作らない。
+    //   以前は毎フレーム（1行の文字数ぶんの）FloatArray と BooleanArray を 3 つずつ確保し、
+    //   文字を走査していた。描くたびの確保を減らして GC によるカクつきを抑える。
+    val hasTones = tones.isNotEmpty()
+    val toneRisesList = if (!hasTones) emptyList() else tones.map { span ->
         span to LyricLongTone.charRises(span, positionMs, liftPx, longToneExtraPx, revealedChars)
     }
-    val extraArr = FloatArray(textLength)
-    val glowArr = FloatArray(textLength)
-    val toneMovingArr = BooleanArray(textLength)
+    val extraArr = if (hasTones) FloatArray(textLength) else null
+    val toneMovingArr = if (hasTones) BooleanArray(textLength) else null
     toneRisesList.forEach { (_, rises) ->
+        val extra = extraArr ?: return@forEach
+        val moving = toneMovingArr ?: return@forEach
         rises.forEach { rise ->
             val first = rise.chars.first.coerceIn(0, textLength - 1)
             val last = rise.chars.last.coerceIn(0, textLength - 1)
             for (i in first..last) {
-                if (rise.extraPx > extraArr[i]) extraArr[i] = rise.extraPx
-                if (rise.glow > glowArr[i]) glowArr[i] = rise.glow
-                if (rise.moving) toneMovingArr[i] = true
+                if (rise.extraPx > extra[i]) extra[i] = rise.extraPx
+                if (rise.moving) moving[i] = true
             }
         }
     }
@@ -440,8 +444,10 @@ internal fun DrawScope.drawSweptLyric(
             }
         }
         var lineExtraMax = 0f
-        for (i in lineStart until minOf(lineEnd, textLength)) {
-            if (extraArr[i] > lineExtraMax) lineExtraMax = extraArr[i]
+        if (extraArr != null) {
+            for (i in lineStart until minOf(lineEnd, textLength)) {
+                if (extraArr[i] > lineExtraMax) lineExtraMax = extraArr[i]
+            }
         }
         // 複数行のときは、描いている行の外へ文字が出ないよう上下を切る。
         // 浮いた字の頭が切れないよう、上は浮き上がり量ぶん広げる。
@@ -484,8 +490,9 @@ internal fun DrawScope.drawSweptLyric(
                     } else {
                         LyricRise.riseFraction(charIndex, revealedChars)
                     }
-                    raiseArr[k] = liftPx * normalProgress + extraArr[idx]
-                    movingArr[k] = (normalProgress > 0f && normalProgress < 1f) || toneMovingArr[idx]
+                    raiseArr[k] = liftPx * normalProgress + (extraArr?.get(idx) ?: 0f)
+                    movingArr[k] = (normalProgress > 0f && normalProgress < 1f) ||
+                        (toneMovingArr?.get(idx) == true)
                 }
                 var k = 0
                 while (k < count) {

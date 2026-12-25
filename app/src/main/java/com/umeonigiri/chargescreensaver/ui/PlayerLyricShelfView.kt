@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.LocalTextStyle
@@ -511,6 +512,9 @@ internal fun PlayerLyricShelfView(
                         line = line,
                         currentIndex = currentIndex,
                         heightDp = rowHeightsDp[offset],
+                        // v2.3.8: 計測に使った幅（px）をそのまま描く側へ渡す（1px のズレで
+                        //   折り返し行数が変わって 3 行目が切れるのを防ぐ）。
+                        textMeasureWidthPx = measureWidthPx,
                         mainContentHeightDp = if (line?.hasWordTiming == true && index == currentIndex) {
                             metric.drawnHeightDp
                         } else {
@@ -776,6 +780,11 @@ private fun PlayerLyricRow(
     line: LyricLine?,
     currentIndex: Int,
     heightDp: Float,
+    /**
+     * v2.3.8: 行の計測に使った文字の幅（px）。描く側の [Text] もこの幅ちょうどで組む
+     * （計測と描画で幅が 1px ずれると、折り返しの境目で行数が変わって 3 行目が切れることがある）。
+     */
+    textMeasureWidthPx: Int,
     /** メインの歌詞の帯の高さ（dp。単語同期の SweptLyricRow か通常の Text かで決まる）。 */
     mainContentHeightDp: Float,
     slide: Animatable<Float, AnimationVector1D>,
@@ -931,12 +940,14 @@ private fun PlayerLyricRow(
             ) {
                 // 歌詞と「・・・」は `when` で入れ替えず重ねて濃さを補間する（v1.7.4）。
                 // v1.9.15: 帯の高さを中身に合わせて固定し、文字が消えてもドットの位置が飛ばない。
+                // v2.3.8: 計測高さちょうどの `height` だと、dp→px の丸めで 1px 足りないときに
+                //   3行目の下端が切れることがあるので、下限だけ決める（文字は自然の高さで揃う）。
                 InterludeCrossfade(
                     showText = showsText,
                     showDots = showsDots,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(mainContentHeightDp.dp),
+                        .heightIn(min = mainContentHeightDp.dp),
                     text = {
                         // メインの歌詞（カラオケ行・通常の行）。
                         if (line != null && line.hasWordTiming && isCurrent) {
@@ -981,9 +992,10 @@ private fun PlayerLyricRow(
                                 maxLines = LyricsMetrics.CURRENT_MAX_LINES,
                                 overflow = TextOverflow.Ellipsis,
                                 // v1.7.5: カラオケ行（`SweptLyricRow`）と同じ左右の余白で折り返す。
+                                // v2.3.8: padding の四捨五入で計測と幅がずれないよう、計測と同じ px 幅で組む。
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = LyricRowFit.SIDE_GUTTER_DP.dp)
+                                    .lyricExactWidth(textMeasureWidthPx)
                             )
                         }
                     },
@@ -1033,7 +1045,7 @@ private fun PlayerLyricRow(
                                     overflow = TextOverflow.Clip,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = LyricRowFit.SIDE_GUTTER_DP.dp)
+                                        .lyricExactWidth(textMeasureWidthPx)
                                 )
                             }
                         }

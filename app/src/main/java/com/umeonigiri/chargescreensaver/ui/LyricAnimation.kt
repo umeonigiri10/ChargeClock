@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -420,6 +421,26 @@ internal object LyricRowFit {
     /** 横方向の切れ目（px）。 */
     data class Bounds(val left: Float, val right: Float) {
         val isEmpty: Boolean get() = right <= left
+    }
+}
+
+/**
+ * v2.3.8: 描く文字の幅を、計測（[TextMeasurer.measure]）に使った幅 [widthPx] と
+ * 1px も違わないように固定する Modifier。
+ *
+ * これまでは `padding(horizontal = 6.dp)` で左右を空けていたが、Compose は dp→px を
+ * 1辺ごとに四捨五入するため、画面の密度によっては描く幅が計測より 1px 狭くなることがあった
+ * （AQUOS R10 のような密度では 6dp = 16.5px → 17px×2、計測は floor(33px)=… と食い違う）。
+ * 1px 狭いと、折り返しの境目にある歌詞が計測より 1 行多く描かれ、3行目が枠の高さから
+ * 切れてしまう。計測と同じ px 幅で文字を組み、中央に置くことで、計測した行数・高さと
+ * 描画の行数・高さを完全に一致させる。
+ */
+internal fun Modifier.lyricExactWidth(widthPx: Int): Modifier = layout { measurable, constraints ->
+    val w = widthPx.coerceIn(0, constraints.maxWidth)
+    val placeable = measurable.measure(Constraints.fixedWidth(w))
+    val h = placeable.height.coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(constraints.maxWidth, h) {
+        placeable.place((constraints.maxWidth - w) / 2, 0)
     }
 }
 
