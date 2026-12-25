@@ -42,8 +42,11 @@ internal object MediaBandStyle {
      *
      * クレジットは中身の幅だけを占め、行幅のこの割合を超えるときは Ellipsis で切り詰める。
      * 歌手名（weight(1f)）に残り半分以上の幅を残し、長い名前でも潰れないようにする。
+     * v2.3.7: 0.45 → 0.58。歌手名が短いときに右側の余白があるのにクレジットが切れることが
+     * ないよう、歌手名に残す幅を 42% 以上に緩めた（`Lyrics by 〜` のラベルは短いので
+     * 通常の幅では自然幅のまま収まる）。
      */
-    const val ARTIST_CREDIT_MAX_FRACTION = 0.45f
+    const val ARTIST_CREDIT_MAX_FRACTION = 0.58f
 
     /** 曲名・歌手名とシークバー行のあいだ（dp）。 */
     const val LINES_TO_SEEK_GAP_DP = 8f

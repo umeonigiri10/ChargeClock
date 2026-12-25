@@ -10,9 +10,13 @@ import kotlin.math.max
  *
  * 実機（AQUOS R10 / 360dp幅）で現在行が「…」で切れていたため、
  *  - 現在行 18sp → 15sp、前後行 12sp → 11sp
- *  - 現在行は `maxLines = 2` で折り返し（省略記号で切らない）
+ *  - 現在行は `maxLines = 3` で折り返し（省略記号で切らない）
  *  - 左右の余白を 10dp ずつ詰めて1行の文字数を増やす
- * に変えた。行の高さは最小値だけ決め、2行になるときは伸びる。
+ * に変えた。行の高さは最小値だけ決め、行数が増えるときだけ伸びる（v2.3.7）。
+ *
+ * v2.3.7: 依頼「あと2行で収まってない歌詞があるからその場合は3行でも表示していいよ」。
+ * 2行に収まらない歌詞を切らずに3行まで見せるため、現在行の最大行数を 2 → 3 にした。
+ * 1〜2行で収まる行の高さは実測のままなので、普通の歌詞の間隔はこれまでと変わらない。
  */
 internal object LyricsMetrics {
 
@@ -22,8 +26,11 @@ internal object LyricsMetrics {
     /** 現在行の行間。2行になっても詰まって見えない幅。 */
     const val CURRENT_LINE_HEIGHT_SP = 19f
 
-    /** 現在行の最大行数（省略せず折り返す）。 */
-    const val CURRENT_MAX_LINES = 2
+    /**
+     * 現在行の最大行数（省略せず折り返す）。
+     * v2.3.7: 2 → 3。2行に収まらない歌詞は3行まで表示する。
+     */
+    const val CURRENT_MAX_LINES = 3
 
     /** 前後行の文字サイズ（v1.3.0 は 12sp）。 */
     const val NEIGHBOR_FONT_SIZE_SP = 11f
@@ -176,13 +183,13 @@ internal object LyricsMetrics {
         return (widthDp / fontSizeSp).toInt()
     }
 
-    /** 1行の表示で読める全角文字数の目安（現在行は2行まで折り返す）。 */
+    /** 1行の表示で読める全角文字数の目安（現在行は `CURRENT_MAX_LINES` 行まで折り返す）。 */
     fun visibleChars(widthDp: Float, size: LyricsFontSize = LyricsFontSize.MEDIUM): Int {
         val perLine = charsPerLine(widthDp, currentFontSizeSp(size))
         return if (perLine == 0) 0 else perLine * CURRENT_MAX_LINES
     }
 
-    /** 現在行の高さ（dp）。1行なら最小値、2行なら行間×2。 */
+    /** 現在行の高さ（dp）。1行なら最小値、2行・3行なら行間×行数。 */
     fun currentRowHeightDp(
         maxLines: Int = CURRENT_MAX_LINES,
         size: LyricsFontSize = LyricsFontSize.MEDIUM

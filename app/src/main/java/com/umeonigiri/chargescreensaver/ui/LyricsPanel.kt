@@ -297,7 +297,7 @@ internal fun LyricsLoadingRow(
  *
  * v1.3.1: 現在行が長いと末尾が「…」で切れていたため、
  *  - 文字を 18sp → 15sp（前後行 12sp → 11sp）に下げ、
- *  - 現在行は `maxLines = 2` で折り返して全文を読めるようにした。
+ *  - 現在行は折り返して全文を読めるようにした（v2.3.7 から `maxLines = 3`）。
  * 寸法は [LyricsMetrics] にまとめてある。
  *
  * v1.6.11: 左右の余白を詰めて広げたパネル幅（+20dp）は、実機では表示領域から
@@ -919,15 +919,16 @@ internal fun BackgroundVocalLine(
     }
 }
 
-/** 背景ボーカルの1区間に出す行数の上限（メインの行を押し出さないため）。 */
-internal const val BACKGROUND_MAX_LINES = 2
+/** 背景ボーカルの1区間に出す行数の上限（メインの行を押し出さないため）。v2.3.7: 2 → 3。 */
+internal const val BACKGROUND_MAX_LINES = 3
 
 /**
  * 歌詞の1行。
  *
  * 前後の行は1行・固定の高さで、切り替わっても全体が上下しないようにする。
- * 現在行は `maxLines = 2` まで折り返し、2行になるときだけ高さが伸びる
+ * 現在行は `maxLines = 3` まで折り返し、行数が増えるときだけ高さが伸びる
  * （[minRowHeight] は最小値なので、1行のときは今までどおりの高さに収まる）。
+ * v2.3.7: 2行に収まらない歌詞を3行まで見せるため `CURRENT_MAX_LINES = 3`。
  */
 @Composable
 internal fun LyricRow(

@@ -9,7 +9,8 @@ import org.junit.Test
  * v1.3.1: 歌詞パネルの寸法。
  *
  * 実機で現在行の末尾が「…」で切れていたため、文字を少し小さくし、左右の余白を詰め、
- * 2行までの折り返しで全文が読めるようにしたことを確かめる。
+ * 折り返しで全文が読めるようにしたことを確かめる。
+ * v2.3.7: 2行に収まらない歌詞を3行まで表示する（CURRENT_MAX_LINES = 3）。
  */
 class LyricsMetricsTest {
 
@@ -30,21 +31,22 @@ class LyricsMetricsTest {
     }
 
     @Test
-    fun `現在行は2行まで折り返し前後行は1行`() {
-        assertEquals(2, LyricsMetrics.CURRENT_MAX_LINES)
+    fun `現在行は3行まで折り返し前後行は1行`() {
+        // v2.3.7: 依頼「あと2行で収まってない歌詞があるからその場合は3行でも表示していいよ」
+        assertEquals(3, LyricsMetrics.CURRENT_MAX_LINES)
         assertEquals(1, LyricsMetrics.NEIGHBOR_MAX_LINES)
     }
 
     @Test
     fun `1行の文字数が増えて省略されにくくなる`() {
-        // 文字が入る幅 300dp ÷ 15sp ≒ 20文字／行、2行で40文字まで読める
+        // 文字が入る幅 300dp ÷ 15sp ≒ 20文字／行、3行で60文字まで読める
         // （v1.6.11 で端の文字が切れないよう左右に余白を取ったぶん、v1.3.1 の22文字から減った）
         assertEquals(20, LyricsMetrics.charsPerLine(panelWidthDp))
-        assertEquals(40, LyricsMetrics.visibleChars(panelWidthDp))
+        assertEquals(60, LyricsMetrics.visibleChars(panelWidthDp))
         // v1.3.0 相当（18sp・1行）は16文字で切れていた
         assertEquals(16, LyricsMetrics.charsPerLine(panelWidthDp, 18f))
-        // v1.3.0 の 18文字より多い（2行に折り返せば十分読める）
-        assertTrue(LyricsMetrics.visibleChars(panelWidthDp) >= 40)
+        // v1.3.0 の 18文字より多い（折り返せば十分読める）
+        assertTrue(LyricsMetrics.visibleChars(panelWidthDp) >= 60)
     }
 
     @Test
@@ -59,14 +61,22 @@ class LyricsMetricsTest {
     }
 
     @Test
-    fun `2行になるときは行の高さが伸びる`() {
+    fun `行数が増えるときだけ行の高さが伸びる`() {
+        // 1行のときは最小の高さのまま（普通の歌詞の間隔を広げない）
         assertEquals(LyricsMetrics.CURRENT_MIN_ROW_HEIGHT.value, LyricsMetrics.currentRowHeightDp(1), 0f)
         assertEquals(
             LyricsMetrics.CURRENT_LINE_HEIGHT_SP * 2f,
             LyricsMetrics.currentRowHeightDp(2),
             0f
         )
+        // v2.3.7: 3行のときは行間×3まで伸びる
+        assertEquals(
+            LyricsMetrics.CURRENT_LINE_HEIGHT_SP * 3f,
+            LyricsMetrics.currentRowHeightDp(3),
+            0f
+        )
         assertTrue(LyricsMetrics.currentRowHeightDp(2) > LyricsMetrics.currentRowHeightDp(1))
+        assertTrue(LyricsMetrics.currentRowHeightDp(3) > LyricsMetrics.currentRowHeightDp(2))
     }
 
     @Test

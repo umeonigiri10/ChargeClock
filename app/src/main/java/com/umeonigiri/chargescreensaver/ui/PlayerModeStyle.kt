@@ -265,8 +265,13 @@ internal object PlayerModeStyle {
      * クレジット側は `widthIn(max = ...)` で中身の幅だけ（上限は行の約 36%）にする。
      * これで投稿者名が長くても曲名・アーティスト名を潰さず、クレジットの2行
      * （submitted by ／ Lyrics from）も見切れない。
+     *
+     * v2.3.7: 0.36 → 0.58。依頼「誰が提供してくれたのかが切れてる」への対応。
+     * 36% の固定上限では曲名・歌手名が短くても余白があるのにクレジットが省略されていた。
+     * 実際の上限は `LyricsCreditWidth.maxWidthPx` が曲名・歌手名の実測幅とこの割合から決め、
+     * 曲名・歌手名が短いときは残りいっぱい・長いときは行幅の 58% までをクレジットに許す。
      */
-    const val LYRICS_CREDIT_MAX_FRACTION = 0.36f
+    const val LYRICS_CREDIT_MAX_FRACTION = 0.58f
 
     /** 曲名・歌手名と、その右横のビジュアライザーのあいだ（dp・v1.9.13）。 */
     const val TITLE_TO_VISUALIZER_GAP_DP = 10f

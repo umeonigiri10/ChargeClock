@@ -378,8 +378,10 @@ internal fun ScreensaverWidgetCard(
         //   枠の幅でより多くの行に折り返せるようにする（切れにくくする）。
         val lyricGrow = ((cardScaleForWidget * linkScaleForWidget) /
             widthRatioForWidget.coerceAtLeast(0.05f)).coerceAtLeast(1f)
+        // v2.3.7: 基本の最大行数は LyricsMetrics.CURRENT_MAX_LINES（2 → 3）。
         val lyricCurrentMaxLines = if (lyricGrow > 1.15f) {
-            (2f * lyricGrow).roundToInt().coerceIn(2, 8)
+            (LyricsMetrics.CURRENT_MAX_LINES.toFloat() * lyricGrow).roundToInt()
+                .coerceIn(LyricsMetrics.CURRENT_MAX_LINES, 8)
         } else {
             LyricsMetrics.CURRENT_MAX_LINES
         }

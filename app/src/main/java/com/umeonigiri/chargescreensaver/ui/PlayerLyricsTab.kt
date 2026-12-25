@@ -309,8 +309,25 @@ internal fun PlayerMiniHeader(
     ) {
         // v2.3.5: 曲名・歌手名の横（右側）に置く2行クレジットの横幅の上限を行の約 36% に抑え、
         //   曲名・アーティスト名（weight 1f）が潰れないようにする。
+        // v2.3.7: 依頼「誰が提供してくれたのかが切れてる」への対応。固定 36% をやめ、
+        //   ミニジャケットと間隔を除いた曲名・歌手名エリアの幅から、曲名・歌手名の自然幅を
+        //   実測して余白をクレジットへ回す（短い曲名なら残りいっぱい、長いときは約 58% まで）。
         BoxWithConstraints {
-            val creditMaxWidth = (maxWidth - 20.dp) * PlayerModeStyle.LYRICS_CREDIT_MAX_FRACTION
+            val textAreaWidth = (maxWidth - 20.dp - PlayerModeStyle.MINI_ART_DP.dp - 12.dp)
+                .coerceAtLeast(0.dp)
+            val creditMaxWidth = rememberCreditMaxWidthDp(
+                available = textAreaWidth,
+                titleNaturalPx = rememberTitleBlockNaturalWidthPx(
+                    title = media.title,
+                    titleFontSizeSp = 15f,
+                    titleFontWeight = FontWeight.SemiBold,
+                    artist = media.artist,
+                    artistFontSizeSp = 11.5f,
+                    // 計測誤差の余裕
+                    extraWidth = 2.dp
+                ),
+                maxFraction = PlayerModeStyle.LYRICS_CREDIT_MAX_FRACTION
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -413,9 +430,11 @@ internal fun PlayerMiniHeader(
                         credit = lyrics.effectiveCreditStack,
                         color = colors.onSurfaceFaint,
                         fontSize = 9.5.sp,
+                        // v2.3.7: widthIn を外側にして、左 padding 込みの合計幅を
+                        //   creditMaxWidth に収める。
                         modifier = Modifier
-                            .padding(start = 8.dp)
                             .widthIn(max = creditMaxWidth)
+                            .padding(start = 8.dp)
                             .testTag("playerLyricsCredit"),
                         horizontalAlignment = Alignment.End,
                         onClick = onAttributionClick

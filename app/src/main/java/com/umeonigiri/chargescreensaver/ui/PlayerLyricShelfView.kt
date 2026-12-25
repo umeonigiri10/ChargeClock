@@ -545,8 +545,8 @@ internal fun PlayerLyricShelfView(
     }
 }
 
-/** 背景ボーカルの1区間に出す行数の上限（メインの行を押し出さないため）。 */
-private const val BACKGROUND_ROW_MAX_LINES = 2
+/** 背景ボーカルの1区間に出す行数の上限（メインの行を押し出さないため）。v2.3.7: 2 → 3。 */
+private const val BACKGROUND_ROW_MAX_LINES = 3
 
 /** 背景ボーカルのタイミングが無い行の進みの目安。 */
 private val NO_BG_FRACTIONS = FloatArray(0)

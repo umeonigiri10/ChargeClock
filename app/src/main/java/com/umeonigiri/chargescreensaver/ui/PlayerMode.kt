@@ -895,6 +895,9 @@ internal fun PlayerMode(
                                                                     //   曲名・歌手名は weight(1f)、クレジットは中身の幅だけ（上限は行の約 36%）に
                                                                     //   するので、長い投稿者名でも曲名・アーティスト名を潰さず、
                                                                     //   クレジットの2行も見切れない。
+                                                                    //   v2.3.7: 依頼「誰が提供してくれたのかが切れてる」への対応。
+                                                                    //   固定 36% をやめ、曲名・歌手名の自然幅を実測して余白をクレジットへ
+                                                                    //   回す（曲名が短いときは残りいっぱい、長いときは行幅の約 58% まで）。
                                                                     Row(
                                                                         modifier = Modifier
                                                                             .fillMaxWidth()
@@ -902,6 +905,22 @@ internal fun PlayerMode(
                                                                             .testTag("playerLyricsWideInfoSlot"),
                                                                         verticalAlignment = Alignment.CenterVertically
                                                                     ) {
+                                                                        val wideCreditMaxWidth = rememberCreditMaxWidthDp(
+                                                                            available = wideLeftPaneWidthDp.dp,
+                                                                            titleNaturalPx = rememberTitleBlockNaturalWidthPx(
+                                                                                title = media.title,
+                                                                                titleFontSizeSp = PlayerModeStyle.TITLE_FONT_SIZE_SP,
+                                                                                titleFontWeight = FontWeight.Bold,
+                                                                                artist = media.artist,
+                                                                                artistFontSizeSp = PlayerModeStyle.ARTIST_FONT_SIZE_SP,
+                                                                                titleLetterSpacingSp = -0.4f,
+                                                                                // 曲名は TextStyle(letterSpacing = …) を直接渡している
+                                                                                titleUsesBaseStyle = false,
+                                                                                // PlayerSongInfo の左右 padding 4dp×2 ＋ 計測誤差の余裕
+                                                                                extraWidth = 10.dp
+                                                                            ),
+                                                                            maxFraction = PlayerModeStyle.LYRICS_CREDIT_MAX_FRACTION
+                                                                        )
                                                                         PlayerSongInfo(
                                                                             media = media,
                                                                             trackKey = wideTrackKey,
@@ -929,12 +948,11 @@ internal fun PlayerMode(
                                                                                 credit = lyrics.effectiveCreditStack,
                                                                                 color = colors.onSurfaceFaint,
                                                                                 fontSize = 10.sp,
+                                                                                // v2.3.7: widthIn を外側にして、左右 padding 込みの
+                                                                                //   合計幅を wideCreditMaxWidth に収める。
                                                                                 modifier = Modifier
+                                                                                    .widthIn(max = wideCreditMaxWidth)
                                                                                     .padding(start = 8.dp, end = 4.dp)
-                                                                                    .widthIn(
-                                                                                        max = (wideLeftPaneWidthDp *
-                                                                                            PlayerModeStyle.LYRICS_CREDIT_MAX_FRACTION).dp
-                                                                                    )
                                                                                     .testTag("playerLyricsWideCreditSlot"),
                                                                                 horizontalAlignment = Alignment.End,
                                                                                 onClick = { onAttributionClick(lyrics.provider) }
