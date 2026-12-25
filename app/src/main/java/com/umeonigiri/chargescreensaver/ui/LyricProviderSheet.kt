@@ -3,6 +3,9 @@ package com.umeonigiri.chargescreensaver.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +14,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,11 +42,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +68,31 @@ import androidx.compose.material.icons.rounded.Check
 import com.umeonigiri.chargescreensaver.lyrics.LyricProviderAvailability
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
 import com.umeonigiri.chargescreensaver.lyrics.LyricsUiState
+import kotlinx.coroutines.launch
+
+/**
+ * 提供元シートの下スワイプ閉じの基準（v2.3.6）。
+ *
+ * つまみ（上部のバー）を下にドラッグすると、シート全体が指に追従して下がる。
+ * 離した位置がこの距離以上か、下向きの速度がしきい値以上なら、そのまま下へ
+ * スライドアウトして閉じる（[LyricProviderSheet] の onDismiss）。
+ * しきい値未満なら元の位置へスプリングで戻る。
+ */
+internal object LyricProviderSheetStyle {
+    /** これ以上下に引いて離したら閉じる距離（dp）。 */
+    const val DISMISS_DISTANCE_DP = 88f
+
+    /** これ以上の速さ（dp/秒）で下へ振り切ったら距離に関係なく閉じる。 */
+    const val DISMISS_FLING_VELOCITY_DP_PER_S = 900f
+
+    /** 下へスライドアウトして閉じる時間（ms・アプリ全体の0.75倍速を掛ける）。 */
+    const val DISMISS_BASE_MS = 180
+
+    /** しきい値未満で指を離したとき元の位置へ戻るスプリングの硬さ（M3 標準）。 */
+    const val RETURN_STIFFNESS = Spring.StiffnessMediumLow
+
+    fun dismissMillis(): Int = DISMISS_BASE_MS.motionMillis()
+}
 
 /**
  * 歌詞提供元の切り替えシート（v2.2.5）。
@@ -100,12 +141,32 @@ internal fun LyricProviderSheet(
         exit = fadeOut(tween(140)) + slideOutVertically(tween(200)) { it / 3 },
         modifier = modifier
     ) {
+        // v2.3.6: つまみ（上部のバー）を下にスライドすると、シート全体が指に追従して下がり、
+        //   しきい値を超えて離すと下へスライドアウトして閉じる（依頼「歌詞の提供元出してる時に
+        //   バーを下にスライドしたら下に消えるようにしてほしい」）。
+        //   ドラッグ中はシートを translationY で動かし、幕も同じ割合で薄くする。
+        val scope = rememberCoroutineScope()
+        var sheetHeightPx by remember { mutableIntStateOf(0) }
+        var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+        var dismissing by remember { mutableStateOf(false) }
+        LaunchedEffect(visible) {
+            if (visible) {
+                dragOffsetPx = 0f
+                dismissing = false
+            }
+        }
+        val dragProgress = if (sheetHeightPx > 0) {
+            (dragOffsetPx / sheetHeightPx).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             // 幕：タップで閉じる。背後の画面（終了タップや再生操作）へは通さない。
+            //   下スワイプ中はシートの下がり具合に合わせて薄くする（v2.3.6）。
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(Color.Black.copy(alpha = 0.52f))
+                    .background(Color.Black.copy(alpha = 0.52f * (1f - dragProgress)))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -120,6 +181,53 @@ internal fun LyricProviderSheet(
             ) {
                 val listMaxHeight = (maxHeight * 0.56f).coerceAtLeast(180.dp)
                 val colors = MaterialTheme.colorScheme
+                val density = LocalDensity.current
+                val dismissDistancePx = with(density) {
+                    LyricProviderSheetStyle.DISMISS_DISTANCE_DP.dp.toPx()
+                }
+                val dismissVelocityPx = with(density) {
+                    LyricProviderSheetStyle.DISMISS_FLING_VELOCITY_DP_PER_S.dp.toPx()
+                }
+                // 指を離したときの処理：しきい値以上なら下へスライドアウトして閉じる、
+                //   未満なら元の位置へ戻す。
+                fun settleDrag(velocity: Float) {
+                    if (dismissing) return
+                    val dragged = dragOffsetPx
+                    val shouldDismiss = dragged >= dismissDistancePx || velocity >= dismissVelocityPx
+                    if (shouldDismiss) {
+                        dismissing = true
+                        val target = sheetHeightPx.coerceAtLeast(1).toFloat()
+                        scope.launch {
+                            animate(
+                                initialValue = dragged,
+                                targetValue = target,
+                                animationSpec = tween(
+                                    durationMillis = LyricProviderSheetStyle.dismissMillis()
+                                ),
+                                block = { value, _ -> dragOffsetPx = value }
+                            )
+                            onDismiss()
+                        }
+                    } else if (dragged > 0f) {
+                        scope.launch {
+                            animate(
+                                initialValue = dragged,
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = LyricProviderSheetStyle.RETURN_STIFFNESS
+                                ),
+                                block = { value, _ -> dragOffsetPx = value }
+                            )
+                        }
+                    }
+                }
+                val sheetDragState = rememberDraggableState { delta ->
+                    if (!dismissing) {
+                        // 下方向（正）だけに追従し、上へは引っ張らない。
+                        dragOffsetPx = (dragOffsetPx + delta).coerceAtLeast(0f)
+                    }
+                }
                 Surface(
                     color = colors.surfaceContainerHigh,
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -128,25 +236,47 @@ internal fun LyricProviderSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("lyricProviderSheet")
+                        .onSizeChanged { sheetHeightPx = it.height }
+                        .graphicsLayer { translationY = dragOffsetPx }
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .padding(top = 10.dp, bottom = 18.dp)
+                            .padding(top = 0.dp, bottom = 18.dp)
                     ) {
-                        // つまみ
+                        // 上部（つまみ・タイトル・曲名・状態・出典リンク）は下スワイプで閉じる領域。
+                        //   一覧（スクロール）より上の独立した領域に draggable を付けているので、
+                        //   一覧のスクロールとは競合せず、つまみ部分ではいつでもドラッグできる。
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .draggable(
+                                    state = sheetDragState,
+                                    orientation = Orientation.Vertical,
+                                    onDragStopped = { velocity -> settleDrag(velocity) }
+                                )
+                                .testTag("lyricProviderDragArea")
+                        ) {
+                        // つまみ（見た目は細いバー。触りやすいよう、上下に余白を取った 24dp の領域）
                         Box(
                             modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .width(36.dp)
-                                .height(4.dp)
-                                .background(
-                                    colors.onSurfaceVariant.copy(alpha = 0.45f),
-                                    RoundedCornerShape(50)
-                                )
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
+                                .fillMaxWidth()
+                                .height(24.dp)
+                                .testTag("lyricProviderHandle"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(36.dp)
+                                    .height(4.dp)
+                                    .background(
+                                        colors.onSurfaceVariant.copy(alpha = 0.45f),
+                                        RoundedCornerShape(50)
+                                    )
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "歌詞の提供元",
                             color = colors.onSurface,
@@ -183,6 +313,7 @@ internal fun LyricProviderSheet(
                                 attributionText = readySong.metadata.attributionText,
                                 links = LyricsAttribution.sheetLinksFor(readySong)
                             )
+                        }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Column(

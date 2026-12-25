@@ -37,6 +37,14 @@ internal object MediaBandStyle {
      */
     const val ARTIST_ATTRIBUTION_GAP_DP = 6f
 
+    /**
+     * 歌手名と同じ行の右端に置く提供元クレジットの横幅の上限（行の幅に対する割合）。v2.3.6
+     *
+     * クレジットは中身の幅だけを占め、行幅のこの割合を超えるときは Ellipsis で切り詰める。
+     * 歌手名（weight(1f)）に残り半分以上の幅を残し、長い名前でも潰れないようにする。
+     */
+    const val ARTIST_CREDIT_MAX_FRACTION = 0.45f
+
     /** 曲名・歌手名とシークバー行のあいだ（dp）。 */
     const val LINES_TO_SEEK_GAP_DP = 8f
 

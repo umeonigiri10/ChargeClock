@@ -368,6 +368,8 @@ internal fun LyricsAttributionText(
     fontSize: TextUnit = LyricsAttribution.FONT_SIZE_SP.sp,
     modifier: Modifier = Modifier,
     textAlign: TextAlign? = null,
+    /** v2.3.6: 幅の上限に当たったときの末の見せ方（既定は従来の Clip）。 */
+    overflow: TextOverflow = TextOverflow.Clip,
     onClick: (() -> Unit)? = null,
     /** v2.2.9: クレジット内の一部をインラインリンクとしてタップできるようにする。 */
     links: List<AttributionLink> = emptyList()
@@ -404,7 +406,7 @@ internal fun LyricsAttributionText(
             textAlign = textAlign,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Clip,
+            overflow = overflow,
             modifier = if (textAlign != null) Modifier.fillMaxWidth() else Modifier
         )
     }

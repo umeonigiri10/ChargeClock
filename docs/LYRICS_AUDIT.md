@@ -1,7 +1,7 @@
 # 歌詞提供元 全経路監査（LYRICS_AUDIT）
 
 - 監査日（確認日）：**2026-12-23**
-- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` の v2.2.10 を経て、**v2.3.5** の実装を反映済み）
+- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` の v2.2.10 を経て、**v2.3.6** の実装を反映済み）
 - 関連コード：`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/*.kt`、`ui/LyricsAttribution.kt`、`ui/LyricProviderSheet.kt`、`ui/LyricsPanel.kt`、`ui/PlayerSongTab.kt`、`ui/PlayerLyricsTab.kt`、`ui/MediaSection.kt`
 
 > **重要：この監査は法的助言ではありません。**
@@ -84,7 +84,7 @@
 - **QQ Music / NetEase / KuGou を完全削除**：ユーザーの依頼（「完全アウトやないか　消しといてくれ」）を受け、v2.2.9 で既定 OFF にしていた3提供元をコードから削除した。`LyricsProvider` の enum 定数（`QQ_MUSIC` / `NETEASE` / `KUGOU`）、`LyricsProviderClient` の取得メソッド、`NeteaseResponseParser`・`QrcParser`・`YrcParser.kt`、`LyricsApi` の URL・ヘッダー、シートの選択肢、設定・診断の文言を削除。残る通信提供元は `LRC_RED` / `AMLL` / `BETTER_LYRICS` / `UNISON` / `LRCLIB` / `LRCMUX` の6つ（＋ `LOCAL`）。`DEFAULT_ORDER` = `ALL_ORDER` = `SELECTABLE_ORDER`（6件、`OPT_IN_PROVIDERS` は廃止）。
 - **後方互換**：`LyricsProviderSettings.parseEnabled` / `parseOrder` は知らない名前を無視して読み飛ばすため、旧設定（`lyricsEnabledProvidersV2` / `lyricsEnabledProviders` / レイアウトの `lyricsEnabledProviders`）に削除済みの名前が残っていてもクラッシュしない。旧歌詞キャッシュは `parseProviderOrNull` で削除済み提供元の名前を `null` として扱い、別の提供元として誤表示せず読み捨てる。`provider_availability.json` の削除済み提供元の行も読み込み時に無視する。
 - **lrcmux は維持**：lrcmux 自体は削除しない（応答の `meta.source` が `kugou` などを示す場合はあるが、そのまま lrcmux の歌詞として扱う）。
-- **歌詞拡大モードの2行クレジット**（UI）：プレーヤーの歌詞タブ（横画面の大ジャケット表示・ミニヘッダー、縦画面のミニヘッダー）で、クレジットを **上段＝`submitted by 投稿者`、下段＝`Lyrics from 提供元`** の2行で表示する `LyricsAttributionStack` を追加（`LyricsAttribution.creditStackFor`）。投稿者が分からない提供元は下段のみ。インラインリンク（投稿者 → プロフィール、提供元 → 曲ページ/サイト）、タップで提供元切り替えシートを開く導線、24dp タッチ領域、編集モード・プレビュー時のタップ保護は維持。横画面の歌詞拡大モードでは `LYRICS_CREDIT_BLOCK_DP`（30dp）の別行に置き、アーティスト名がクレジットに押されて途中で切れる不具合を解消した（`PlayerSongInfo` からインラインクレジットを分離）。 v2.3.5 では配置を見直し、歌詞拡大モード（縦・横）のクレジットを曲名・アーティスト名の横（右側）に置くようにした（曲名・歌手名側は `weight(1f)` で残りいっぱい、クレジット側は `widthIn(max = 行幅の約36%)` で中身の幅だけ（右端揃え）。横画面の大ジャケットの大きさ・位置は v2.3.4 のまま `LYRICS_CREDIT_BLOCK_DP` の高さ予約を維持）。通常画面では操作ボタンの上（シークバー行の上に独立した行）、ジャケット拡大時（曲タブ）は従来どおりビジュライザーの下。
+- **歌詞拡大モードの2行クレジット**（UI）：プレーヤーの歌詞タブ（横画面の大ジャケット表示・ミニヘッダー、縦画面のミニヘッダー）で、クレジットを **上段＝`submitted by 投稿者`、下段＝`Lyrics from 提供元`** の2行で表示する `LyricsAttributionStack` を追加（`LyricsAttribution.creditStackFor`）。投稿者が分からない提供元は下段のみ。インラインリンク（投稿者 → プロフィール、提供元 → 曲ページ/サイト）、タップで提供元切り替えシートを開く導線、24dp タッチ領域、編集モード・プレビュー時のタップ保護は維持。横画面の歌詞拡大モードでは `LYRICS_CREDIT_BLOCK_DP`（30dp）の別行に置き、アーティスト名がクレジットに押されて途中で切れる不具合を解消した（`PlayerSongInfo` からインラインクレジットを分離）。 v2.3.5 では配置を見直し、歌詞拡大モード（縦・横）のクレジットを曲名・アーティスト名の横（右側）に置くようにした（曲名・歌手名側は `weight(1f)` で残りいっぱい、クレジット側は `widthIn(max = 行幅の約36%)` で中身の幅だけ（右端揃え）。横画面の大ジャケットの大きさ・位置は v2.3.4 のまま `LYRICS_CREDIT_BLOCK_DP` の高さ予約を維持）。通常画面ではアーティスト名と同じ行の右端（v2.3.6、`weight(1f)` の歌手名＋中身幅・上限45%のクレジット）、ジャケット拡大時（曲タブ）は従来どおりビジュライザーの下。
 - テスト・lint・実機確認はユーザー方針により省略（`:app:compileDebugKotlin` と `assembleRelease` / `assembleDebug` の成功と署名一致を確認）。
 
 ### 0-8. v2.3.0 での対応結果（2026-12-24）

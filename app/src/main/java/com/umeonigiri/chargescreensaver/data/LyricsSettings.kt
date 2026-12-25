@@ -105,8 +105,8 @@ object LyricsSizeScale {
  * 歌詞の行を邪魔しない、という声から選べるようにした。
  */
 enum class LyricsAttributionPosition(val label: String, val description: String) {
-    /** 音楽を表示する部分（通常画面）。v2.3.5 から操作ボタンの上。 */
-    MEDIA_TOP_RIGHT("音楽の右上", "通常画面の操作ボタンの上に小さく添えます"),
+    /** 音楽を表示する部分（通常画面）。v2.3.6 からアーティスト名と同じ行の右端。 */
+    MEDIA_TOP_RIGHT("音楽の右上", "通常画面のアーティスト名の横に小さく添えます"),
 
     /** 歌詞パネルの下（v1.4.6 までの位置）。 */
     LYRICS_BOTTOM("歌詞の下", "歌詞の一番下に小さく添えます"),

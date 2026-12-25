@@ -78,6 +78,7 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -435,30 +436,60 @@ internal fun MediaSection(
                             velocity = MediaMarquee.velocity
                         )
                 )
-                // 2行目: 歌手名（左）
-                // v2.2.5: 提供元のクレジット（Lyrics by 〜）は下のビジュアライザーの直下（右揃え）へ移した。
-                if (media.artist.isNotBlank()) {
+                // 2行目: 歌手名（左）＋提供元クレジット（右端）。
+                // v2.3.6: 提供元のクレジット（Lyrics by 〜）を歌手名と同じ行の右端へ戻した。
+                //   依頼「これ同じ行に置いて欲しいんだけど／アーティスト名の下に空白はいらない」。
+                //   クレジットは独立した行（最小タッチ領域 24dp の高さ）を持たなくなり、
+                //   歌手名の下に空いていた空白行が消える。
+                //   歌手名は weight(1f) で残りいっぱい（長い名前はマーキー）、クレジットは
+                //   中身の幅だけ（上限は行幅の45%）・Ellipsis に抑えて歌手名を潰さない。
+                //   この行はシークバー・操作ボタン行とは別の Column 側なので、
+                //   クレジットがシークバーや操作ボタンの幅を奪うことはない。
+                //   歌手名が空のときもクレジットは右端に出す。
+                if (media.artist.isNotBlank() || showAttribution) {
                     Spacer(modifier = Modifier.height(MediaBandStyle.TITLE_ARTIST_GAP_DP.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = media.artist,
-                            color = secondaryColor,
-                            fontSize = MediaBandStyle.ARTIST_FONT_SIZE_SP.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            modifier = Modifier
-                                .weight(1f)
-                                .basicMarquee(
-                                    iterations = MediaMarquee.ITERATIONS,
-                                    repeatDelayMillis = MediaMarquee.REPEAT_DELAY_MS,
-                                    initialDelayMillis = MediaMarquee.INITIAL_DELAY_MS,
-                                    velocity = MediaMarquee.velocity
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val creditMaxWidth = maxWidth * MediaBandStyle.ARTIST_CREDIT_MAX_FRACTION
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (media.artist.isNotBlank()) {
+                                Text(
+                                    text = media.artist,
+                                    color = secondaryColor,
+                                    fontSize = MediaBandStyle.ARTIST_FONT_SIZE_SP.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .basicMarquee(
+                                            iterations = MediaMarquee.ITERATIONS,
+                                            repeatDelayMillis = MediaMarquee.REPEAT_DELAY_MS,
+                                            initialDelayMillis = MediaMarquee.INITIAL_DELAY_MS,
+                                            velocity = MediaMarquee.velocity
+                                        )
                                 )
-                        )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                            if (showAttribution) {
+                                Spacer(modifier = Modifier.width(MediaBandStyle.ARTIST_ATTRIBUTION_GAP_DP.dp))
+                                LyricsAttributionText(
+                                    text = attributionLabel,
+                                    color = secondaryColor.copy(
+                                        alpha = secondaryColor.alpha * LyricsAttribution.ALPHA
+                                    ),
+                                    modifier = Modifier
+                                        .widthIn(max = creditMaxWidth)
+                                        .testTag("clockAttribution"),
+                                    overflow = TextOverflow.Ellipsis,
+                                    onClick = onAttributionClick,
+                                    links = attributionLinks
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -534,32 +565,9 @@ internal fun MediaSection(
                 val visualizerWidth = MediaBandStyle.visualizerWidthDp(contentWidthDp).dp
                 val visualizerBars = MediaBandStyle.visualizerBarCount(contentWidthDp)
 
-                // v2.2.8: 操作バー（経過時間・シークバー・全体時間・ビジュアライザー・操作ボタン）と
-                //   提供元クレジットを縦に並べる。v2.2.5でクレジットをRowの内側に置いたせいで
-                //   fillMaxWidth() が1行目の横幅を奪い、シークバーと時間が潰れていた。
-                Column(modifier = Modifier.fillMaxWidth()) {
-                // v2.3.5: 提供元のクレジット（Lyrics by 〜）は「操作ボタンの上」へ移した。
-                //   依頼「通常画面では操作ボタンの上」。v2.2.8 の再発防止のため、シークバー行の
-                //   Row の内側には入れず、Row の上に独立した行として置く（横幅を奪わないので
-                //   シークバーも操作ボタンも潰れない。縦画面・横画面・サイズ変更時も同じ）。
-                //   右揃えで右端は操作ボタン列の右端（＝行の右端）に合わせる。
-                //   タップすると提供元の切り替えシートを開く。
-                if (showAttribution) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        LyricsAttributionText(
-                            text = attributionLabel,
-                            color = secondaryColor.copy(
-                                alpha = secondaryColor.alpha * LyricsAttribution.ALPHA
-                            ),
-                            modifier = Modifier.testTag("clockAttribution"),
-                            onClick = onAttributionClick,
-                            links = attributionLinks
-                        )
-                    }
-                }
+                // v2.2.8: 操作バー（経過時間・シークバー・全体時間・ビジュアライザー・操作ボタン）。
+                // v2.3.6: 提供元クレジット（Lyrics by 〜）は歌手名と同じ行へ移したので、ここは
+                //   操作バーの1行だけ（v2.3.5 の独立したクレジット行は撤去し、空白行を無くした）。
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -808,7 +816,6 @@ internal fun MediaSection(
                             )
                         }
                     }
-                }
                 }
                 }
             }
