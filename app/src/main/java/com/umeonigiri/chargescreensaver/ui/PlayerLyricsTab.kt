@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -306,108 +307,120 @@ internal fun PlayerMiniHeader(
         shape = RoundedCornerShape(PlayerModeStyle.MINI_HEADER_CORNER_DP.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
+        // v2.3.5: 曲名・歌手名の横（右側）に置く2行クレジットの横幅の上限を行の約 36% に抑え、
+        //   曲名・アーティスト名（weight 1f）が潰れないようにする。
+        BoxWithConstraints {
+            val creditMaxWidth = (maxWidth - 20.dp) * PlayerModeStyle.LYRICS_CREDIT_MAX_FRACTION
+            Row(
                 modifier = Modifier
-                    // v1.9.1: 曲タブの大ジャケットから、そのまま縮んでここへ来る
-                    .playerSharedBounds(
-                        key = PlayerSharedKeys.ART,
-                        shared = shared,
-                        resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
-                        boundsTransform = sharedBoundsTransform
-                    )
-                    .size(PlayerModeStyle.MINI_ART_DP.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surfaceContainerHigh)
-                    // v1.9.6: 開閉の移動中は実物を隠す（位置は確保したまま）。
-                    .alpha(artAlpha)
-                    .jacketFlightSite(
-                        flight = jacketFlight,
-                        role = JacketSiteRole.PLAYER,
-                        cornerRatio = 10f / PlayerModeStyle.MINI_ART_DP
-                    )
-                    // v1.7.7: タップでジャケット拡大（曲タブ）へ戻る。
-                    //   押したことが分かるよう、他の操作と同じハプティクスを鳴らす。
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        haptics.click()
-                        onArtClick()
-                    }
-                    .testTag("playerMiniArt"),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (artImage != null) {
-                    Image(
-                        bitmap = artImage,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        colorFilter = artFilter,
-                        modifier = Modifier.fillMaxSize()
+                Box(
+                    modifier = Modifier
+                        // v1.9.1: 曲タブの大ジャケットから、そのまま縮んでここへ来る
+                        .playerSharedBounds(
+                            key = PlayerSharedKeys.ART,
+                            shared = shared,
+                            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
+                            boundsTransform = sharedBoundsTransform
+                        )
+                        .size(PlayerModeStyle.MINI_ART_DP.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceContainerHigh)
+                        // v1.9.6: 開閉の移動中は実物を隠す（位置は確保したまま）。
+                        .alpha(artAlpha)
+                        .jacketFlightSite(
+                            flight = jacketFlight,
+                            role = JacketSiteRole.PLAYER,
+                            cornerRatio = 10f / PlayerModeStyle.MINI_ART_DP
+                        )
+                        // v1.7.7: タップでジャケット拡大（曲タブ）へ戻る。
+                        //   押したことが分かるよう、他の操作と同じハプティクスを鳴らす。
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            haptics.click()
+                            onArtClick()
+                        }
+                        .testTag("playerMiniArt"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (artImage != null) {
+                        Image(
+                            bitmap = artImage,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            colorFilter = artFilter,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = AppIcons.MusicNote,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        // v1.9.1: 曲タブの曲名・歌手名から、そのままここへ動く
+                        // v2.1.23: 横画面ではジャケットと同じ boundsTransform で移動させる。
+                        .playerSharedBounds(
+                            key = PlayerSharedKeys.INFO,
+                            shared = shared,
+                            // v1.9.4: 文字は Fit の縮尺で動かす。以前の幅いっぱいの縮尺（FillWidth）は、
+                            //   移動の途中で文字が枠からはみ出し、プレーヤー側の文字と2重に重なって
+                            //   見えた。Fit なら字の形も縦横比も崩れず、枠からはみ出さない。
+                            //   ※ 組み直し（RemeasureToBounds）は枠と文字の大きさが互いに影響して
+                            //     組み立てが止まらなくなる（実測）ので使わない。
+                            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.Center
+                            ),
+                            boundsTransform = sharedBoundsTransform
+                        )
+                ) {
+                    Text(
+                        text = media.title,
+                        color = colors.onSurface,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                } else {
-                    Icon(
-                        imageVector = AppIcons.MusicNote,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
+                    Text(
+                        text = media.artist,
+                        color = colors.onSurfaceVariant,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    // v1.9.1: 曲タブの曲名・歌手名から、そのままここへ動く
-                    // v2.1.23: 横画面ではジャケットと同じ boundsTransform で移動させる。
-                    .playerSharedBounds(
-                        key = PlayerSharedKeys.INFO,
-                        shared = shared,
-                        // v1.9.4: 文字は Fit の縮尺で動かす。以前の幅いっぱいの縮尺（FillWidth）は、
-                        //   移動の途中で文字が枠からはみ出し、プレーヤー側の文字と2重に重なって
-                        //   見えた。Fit なら字の形も縦横比も崩れず、枠からはみ出さない。
-                        //   ※ 組み直し（RemeasureToBounds）は枠と文字の大きさが互いに影響して
-                        //     組み立てが止まらなくなる（実測）ので使わない。
-                        resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
-                            contentScale = ContentScale.Fit,
-                            alignment = Alignment.Center
-                        ),
-                        boundsTransform = sharedBoundsTransform
+                if (lyrics.attributionVisible) {
+                    // v2.2.10: 歌詞拡大モードの2行クレジット（上＝投稿者、下＝提供元）。
+                    //   依頼「歌詞拡大モード中は歌詞提供元の上に提供者を書くようにしよう」。
+                    // v2.3.5: 曲名・アーティスト名の横（右側）に置く。曲名・歌手名側は weight(1f) で
+                    //   残りいっぱいを使い、クレジットは中身の幅だけ（上限は行の約 36%）。
+                    //   長い投稿者名でも曲名・アーティスト名を潰さず、2行とも maxLines=1 + Ellipsis で
+                    //   不自然に切れず、タップで提供元の切り替えシートを開く（最小タッチ領域を確保）。
+                    LyricsAttributionStack(
+                        credit = lyrics.effectiveCreditStack,
+                        color = colors.onSurfaceFaint,
+                        fontSize = 9.5.sp,
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .widthIn(max = creditMaxWidth)
+                            .testTag("playerLyricsCredit"),
+                        horizontalAlignment = Alignment.End,
+                        onClick = onAttributionClick
                     )
-            ) {
-                Text(
-                    text = media.title,
-                    color = colors.onSurface,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = media.artist,
-                    color = colors.onSurfaceVariant,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (lyrics.attributionVisible) {
-                // v2.2.10: 歌詞拡大モードの2行クレジット（上＝投稿者、下＝提供元）。
-                //   依頼「歌詞拡大モード中は歌詞提供元の上に提供者を書くようにしよう」。
-                //   幅は中身に合わせるので、左の曲名・歌手名の幅を奪わない。
-                //   タップで提供元の切り替えシートを開く（最小タッチ領域を確保）。
-                LyricsAttributionStack(
-                    credit = lyrics.effectiveCreditStack,
-                    color = colors.onSurfaceFaint,
-                    fontSize = 9.5.sp,
-                    modifier = Modifier.padding(start = 8.dp),
-                    horizontalAlignment = Alignment.End,
-                    onClick = onAttributionClick
-                )
+                }
             }
         }
     }

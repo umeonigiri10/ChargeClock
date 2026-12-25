@@ -534,10 +534,32 @@ internal fun MediaSection(
                 val visualizerWidth = MediaBandStyle.visualizerWidthDp(contentWidthDp).dp
                 val visualizerBars = MediaBandStyle.visualizerBarCount(contentWidthDp)
 
-                // v2.2.8: 1行目の操作バー（経過時間・シークバー・全体時間・ビジュアライザー・操作ボタン）と
-                //   2行目の提供元クレジットを縦に並べる。v2.2.5でクレジットをRowの内側に置いたせいで
+                // v2.2.8: 操作バー（経過時間・シークバー・全体時間・ビジュアライザー・操作ボタン）と
+                //   提供元クレジットを縦に並べる。v2.2.5でクレジットをRowの内側に置いたせいで
                 //   fillMaxWidth() が1行目の横幅を奪い、シークバーと時間が潰れていた。
                 Column(modifier = Modifier.fillMaxWidth()) {
+                // v2.3.5: 提供元のクレジット（Lyrics by 〜）は「操作ボタンの上」へ移した。
+                //   依頼「通常画面では操作ボタンの上」。v2.2.8 の再発防止のため、シークバー行の
+                //   Row の内側には入れず、Row の上に独立した行として置く（横幅を奪わないので
+                //   シークバーも操作ボタンも潰れない。縦画面・横画面・サイズ変更時も同じ）。
+                //   右揃えで右端は操作ボタン列の右端（＝行の右端）に合わせる。
+                //   タップすると提供元の切り替えシートを開く。
+                if (showAttribution) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        LyricsAttributionText(
+                            text = attributionLabel,
+                            color = secondaryColor.copy(
+                                alpha = secondaryColor.alpha * LyricsAttribution.ALPHA
+                            ),
+                            modifier = Modifier.testTag("clockAttribution"),
+                            onClick = onAttributionClick,
+                            links = attributionLinks
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -787,32 +809,6 @@ internal fun MediaSection(
                         }
                     }
                 }
-                }
-
-                // v2.2.5: 提供元のクレジット（Lyrics by 〜）をビジュアライザーのすぐ下に右揃えで置く。
-                //   右端はビジュアライザーの右端に合わせる（操作ボタン群のぶんを空ける）。
-                //   タップすると提供元の切り替えシートを開く。
-                if (showAttribution) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        LyricsAttributionText(
-                            text = attributionLabel,
-                            color = secondaryColor.copy(
-                                alpha = secondaryColor.alpha * LyricsAttribution.ALPHA
-                            ),
-                            modifier = Modifier.padding(
-                                end = (if (showVisualizer) {
-                                    MediaBandStyle.CONTROLS_GAP_DP + MediaBandStyle.CONTROLS_WIDTH_DP
-                                } else {
-                                    0f
-                                }).dp
-                            ),
-                            onClick = onAttributionClick,
-                            links = attributionLinks
-                        )
-                    }
                 }
                 }
             }
