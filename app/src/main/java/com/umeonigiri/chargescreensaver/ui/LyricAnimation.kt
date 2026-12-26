@@ -14,8 +14,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -26,6 +28,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -789,8 +793,8 @@ internal object LyricLift {
  *     歌唱終了時刻（[CharSpan.endMs]）から [FALL_MS] かけて余弦カーブで通常の
  *     歌い終わった高さ（`liftPx`。追加の持ち上がりは 0）へ戻る。まだ歌っている文字は
  *     頂点（`peak`）を維持し、グローも同じ進み `p` で 0 へ弱まる。
- *  5. **グローの周囲への漏れを防止**：グローは（v2.3.13 で廃止）当時、その文字だけを
- *     組んだ組を描くようにしていた。隣の文字が別の高さで動いていても、
+ *  5. **グローの周囲への漏れを防止**：グローは [LongToneSegment.charGlows] の
+ *     **その文字だけを組んだ組**を描くようにした。隣の文字が別の高さで動いていても、
  *     その文字の光の中に隣の文字が混ざらない。
  *
  * v1.9.32（2026-12-18「歌詞のやつなんか違うんだよね」「Apple Music のそこら辺を詳しく調査し、
@@ -833,11 +837,6 @@ internal object LyricLift {
  */
 internal object LyricLongTone {
 
-    // v2.3.13: 依頼「追加で明るくしてる光を無くしてほしいだけ」により、歌詞の追加発光
-    //   （グロー）は廃止した（glowStrength は常に 0、描画もしない）。下のグローに関する
-    //   定数・関数の説明は v1.9.21〜v2.3.12 の経緯として残す。文字の持ち上がり（追加リフト・
-    //   バネ）は従来どおり。
-
     /**
      * ロングトーンとみなす、1つの単語（日本語は文節の中の単語）の最短の長さ（ms）。
      *
@@ -852,8 +851,6 @@ internal object LyricLongTone {
     const val MIN_DURATION_MS = 1_000L
 
     /**
-     * v2.3.13: グローは廃止した（[glowStrength] は常に 0 を返す。下の説明は v2.0.8 当時のもの）。
-     *
      * v2.0.8（依頼「薄く光るやつ、一律で3秒以上の歌詞だけ光るようにして」）：
      * **グロー（薄く光る演出）を出す最短の長さ（ms）**。
      *
@@ -969,12 +966,14 @@ internal object LyricLongTone {
      * 言語・文字種を問わず、**継続時間が [GLOW_MIN_DURATION_MS]（3秒）未満のときは 0**（光らない）。
      * 3秒以上なら 1（最大の濃さ）。以前は 1.0〜1.5秒で 0→1 に上げていたため、2秒台の語でも
      * 光ってしまっていた。グローの濃さは `GLOW_ALPHA × glowStrength × glowKeyframe`。
+     *
+     * v2.3.14（依頼「歌ってる間の光は欲しい」）：v2.3.13 で 0 固定にしていたグローを元の
+     * 仕様（3秒以上で光る）へ戻した。歌い終わったあとは [LyricGlowFade] が
+     * `glowScale` を 0 へ落とすので、歌唱終了後に光が残ることはない。
      */
     fun glowStrength(durationMs: Long): Float {
-        // v2.3.13: 依頼「追加で明るくしてる光を無くしてほしいだけ」により、歌詞の
-        //   追加発光（グロー）は廃止した。長さに関わらず常に 0（光らせない）。
-        //   v2.0.8 の「3秒以上だけ光る」しきい値は歴史的な説明として下に残す。
-        return 0f
+        if (durationMs < GLOW_MIN_DURATION_MS) return 0f
+        return 1f
     }
 
     /**
@@ -1621,8 +1620,10 @@ internal object LyricLongTone {
      *  - `envelope = springProgress(t, response) * (1 - springProgress(t - hold, response))`
      *    （`t <= 0` または `t >= spanDuration` は 0）
      *  - 追加リフト：`extraPx = extraPx * emphasis * envelope`
-     *  - グロー：`glowStrength * glowKeyframe(t / spanDuration)`（`u` は 0..1 に収める）。
+     *  - グロー：`glowStrength * glowKeyframe(t / spanDuration) * glowScale`（`u` は 0..1 に収める）。
      *    v2.0.8: `glowStrength` は span の長さが 3秒未満なら 0（光らせない）
+     *    v2.3.14: [glowScale] は歌唱終了後にグローの強さだけを 0 へ戻す倍率（1f..0f、
+     *    [LyricGlowFade.glowScale]）。既定の 1f は減光なし。
      *  - 通常 rise の進みは各文字の [CharSpan.startMs] からバネ物理で計算し、
      *    `raisePx = liftPx * normalProgress + extraPx`
      */
@@ -1634,7 +1635,10 @@ internal object LyricLongTone {
         revealedChars: Float,
         // v2.3.9: 呼び側（SweptLyricRow）が行ごとに1回だけ作って覚えておく文字単位の並び。
         //   渡されないときは従来どおりここで作る。
-        items: List<CharSpan> = animationChars(span)
+        items: List<CharSpan> = animationChars(span),
+        // v2.3.14: 歌唱終了後にグローの強さ（alpha / strength）だけを 0 へ戻す倍率
+        //   （1f = そのまま、0f = 完全に消えた）。文字の持ち上がり・文字色には掛けない。
+        glowScale: Float = 1f
     ): List<CharRise> {
         if (items.isEmpty()) return emptyList()
         val out = ArrayList<CharRise>(items.size)
@@ -1645,6 +1649,7 @@ internal object LyricLongTone {
         val count = items.size.coerceAtLeast(1)
         val emphasis = span.intensity.coerceIn(0f, 1f)
         val glowRamp = glowStrength(spanDurationMs).coerceIn(0f, 1f)
+        val glowScaleSafe = if (glowScale.isFinite()) glowScale.coerceIn(0f, 1f) else 1f
         val hold = 2f * durationSec / count
         val response = min(3f, durationSec)
         val spanDurationSec = maxOf(hold + response * 2f, 3f)
@@ -1672,10 +1677,10 @@ internal object LyricLongTone {
             //   邪魔しないよう、その文字の歌唱開始時刻 item.startMs と、色付けの進み
             //   revealedChars の両方が届いてから点ける。
             val sung = positionMs >= item.startMs && revealedChars > item.startChar.toFloat()
-            val glow = if (!sung || t <= 0f || t >= spanDurationSec) {
+            val glow = if (!sung || t <= 0f || t >= spanDurationSec || glowScaleSafe <= 0f) {
                 0f
             } else {
-                glowRamp * glowKeyframe((t / spanDurationSec).coerceIn(0f, 1f))
+                glowRamp * glowKeyframe((t / spanDurationSec).coerceIn(0f, 1f)) * glowScaleSafe
             }
             val moving = (normalProgress > 0f && normalProgress < 1f) ||
                 (t > 0f && t < spanDurationSec)
@@ -1776,11 +1781,139 @@ internal object LyricLongTone {
 }
 
 /**
- * v2.3.13: 依頼「追加で明るくしてる光を無くしてほしいだけ」により、ロングトーンの
- * 追加発光（グロー）は廃止した。以前ここにあったグロー用の組（`LongToneSegment`・
- * `LongToneCharGlow`・`longToneSegments`）と描画（`drawLongToneGlow`）は削除済み。
- * 文字の持ち上がり（追加リフト・バネ）は従来どおり残している。
+ * v1.9.22: ロングトーンのグロー用に、その範囲の文字を1文字ずつ組み直したもの。
+ *
+ * v1.9.21 の不具合（依頼「『だけで』の『で』が上がってるけど、横の『け』も上がってしまってる」
+ * ／「光も『で』だけではなく全体の文にかかっている」）を受けて、グローはロングトーンの
+ * 文字だけを切り出した組から描くようにした（隣の文字の影が混ざらない）。
+ *
+ * v1.9.33: **文字本体は親の [TextLayoutResult]（行全体の組）で描くようになった**ので、
+ * ここが持つのはグロー用の [charGlows] と、切る余白・範囲だけになった。
+ * 文字本体を切り出した組（ローカル座標 0..segWidth）で描くと `lyricSweepBrush` の
+ * グラデーション座標がズレて、その文節全体がいきなり真っ白になっていた。
+ *
+ * @param line この範囲がある行（行の組の行番号）
+ * @param startChar 行の中の開始文字（テキスト全体の添字）
+ * @param endChar 終了文字（後ろは含まない）
+ * @param charGlows 1文字ずつ「その文字だけ・文字は透明・影（ぼかし）だけ」で組んだグローの組（v1.9.31）
+ * @param glowMarginPx グローを切るときに上下へ広げる余白（px）。ぼかしの広さに連動する（v1.9.26）
  */
+internal class LongToneSegment(
+    val line: Int,
+    val startChar: Int,
+    val endChar: Int,
+    val charGlows: List<LongToneCharGlow>,
+    val glowMarginPx: Float = 0f
+)
+
+/**
+ * v1.9.31: 1文字ぶんのグローの組。
+ *
+ * v1.9.24〜v1.9.30 は文節全体のグローの組を描いて文字の箱で切っていたため、
+ * 文字ごとに高さが違うとき、隣の文字の影が切り抜きの中に入り込むことがあった。
+ * ここでは **その文字だけ** を透明・影だけで組んでおき、その文字の高さ（raisePx）で
+ * 置く。中に隣の文字が1文字も入っていないので、光が隣へ漏れない。
+ *
+ * @param startChar 行の中でのこの文字の開始添字
+ * @param endChar 終了添字（後ろは含まない）
+ * @param layout この文字だけのグローの組（文字は透明・影だけ）
+ * @param originXPx 行の箱の中での、この文字の左端（px）
+ * @param rightXPx 行の箱の中での、この文字の右端（px。切り抜きの幅に使う）
+ * @param topOffsetY この組の上端から行のベースラインまでの距離（組の上端から出す Y の調整）
+ */
+internal class LongToneCharGlow(
+    val startChar: Int,
+    val endChar: Int,
+    val layout: TextLayoutResult,
+    val originXPx: Float,
+    val rightXPx: Float,
+    val topOffsetY: Float
+)
+
+/**
+ * v1.9.22: [tones]（ロングトーンの文字範囲）を、行ごとに「その文字だけのグローの組」にする。
+ *
+ * 1つのロングトーンが行をまたぐことはほとんど無いが、あっても行ごとに切って組む
+ * （1つの組は必ず1行＝位置の対応が崩れない）。
+ * v1.9.33: 文字本体は親の組で描くので、ここではグロー用の1文字ずつの組だけを作る。
+ */
+internal fun longToneSegments(
+    measurer: TextMeasurer,
+    text: String,
+    layout: TextLayoutResult,
+    style: TextStyle,
+    tones: List<LyricLongTone.Span>,
+    glowColor: Color,
+    // v1.9.26: グローのぼかしは長さに応じて変わるので、dp→px の変換だけ受け取る。
+    dpToPx: (Float) -> Float = { it }
+): List<LongToneSegment> {
+    if (tones.isEmpty() || layout.lineCount == 0 || text.isEmpty()) return emptyList()
+    val out = ArrayList<LongToneSegment>(2)
+    val segmentStyle = style.copy(textAlign = TextAlign.Left)
+    tones.forEach { tone ->
+        // v1.9.26: この文節の強さから、グローのぼかしと、切るときの余白を決める。
+        val blurPx = dpToPx(LyricLongTone.glowBlurDp(tone.intensity))
+        val marginPx = blurPx * LyricLongTone.GLOW_MARGIN_RATIO
+        for (line in 0 until layout.lineCount) {
+            val lineStart = layout.getLineStart(line)
+            val lineEnd = layout.getLineEnd(line, visibleEnd = false)
+            if (lineEnd <= lineStart) continue
+            val start = maxOf(tone.startChar, lineStart)
+            val end = minOf(tone.endChar, lineEnd)
+            if (end <= start || end > text.length) continue
+            val segmentText = text.substring(start, end)
+            if (segmentText.isBlank()) continue
+            val lineLeft = layout.getLineLeft(line)
+            val lineRight = layout.getLineRight(line)
+            val baselineY = layout.getLineBaseline(line)
+            // v1.9.31: グローは「文字は透明・影だけ」の組を **1文字ずつ** 作る。
+            //   影の色に濃さ（GLOW_ALPHA）を入れてある。文字の色は透明なので、グローの組を
+            //   描いても文字本体は二重に描かれない。1文字ずつの組なので、隣の文字が別の
+            //   高さで動いていても、この文字の光に隣の文字が混ざらない。
+            val glowStyle = segmentStyle.copy(
+                color = Color.Transparent,
+                shadow = Shadow(
+                    color = glowColor,
+                    offset = Offset.Zero,
+                    blurRadius = blurPx
+                )
+            )
+            val charGlows = ArrayList<LongToneCharGlow>(segmentText.length)
+            var charCursor = start
+            WordHighlight.graphemeUnits(segmentText).forEach { unitText ->
+                val charBegin = charCursor
+                val charEnd = (charCursor + unitText.length).coerceAtMost(end)
+                charCursor = charEnd
+                if (charEnd <= charBegin || unitText.isBlank()) return@forEach
+                val glowChar = measurer.measure(
+                    text = AnnotatedString(unitText),
+                    style = glowStyle,
+                    overflow = TextOverflow.Clip,
+                    softWrap = false,
+                    maxLines = 1,
+                    constraints = Constraints()
+                )
+                if (glowChar.lineCount == 0) return@forEach
+                charGlows += LongToneCharGlow(
+                    startChar = charBegin,
+                    endChar = charEnd,
+                    layout = glowChar,
+                    originXPx = charX(layout, charBegin, line, lineLeft, lineRight),
+                    rightXPx = charX(layout, charEnd, line, lineLeft, lineRight),
+                    topOffsetY = baselineY - glowChar.getLineBaseline(0)
+                )
+            }
+            out += LongToneSegment(
+                line = line,
+                startChar = start,
+                endChar = end,
+                charGlows = charGlows,
+                glowMarginPx = marginPx
+            )
+        }
+    }
+    return out
+}
 
 /**
  * v1.8.3: 浮き上がりの最中だけ使う「小数 Y で置ける」描画。
