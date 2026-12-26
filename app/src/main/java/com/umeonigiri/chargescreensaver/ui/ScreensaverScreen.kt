@@ -65,20 +65,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -1426,11 +1432,26 @@ fun ScreensaverScreen(
                     //   （最低限の安全域は safeDrawingPadding とキャンバス側の小さな余白だけにする）。
                     //   それ以外のレイアウトは従来どおりの余白のまま。
                     val freeCanvasActive = layout.preset == LayoutPreset.CUSTOM && layout.freePlacement
+                    // v2.1.11: Custom＋自由配置のキャンバスでは、パーツを画面の上端・下端近くまで
+                    //   置けるよう、通常画面の上下余白（上36dp・下16dp）を掛けない
+                    //   （最低限の安全域は safeDrawingPadding とキャンバス側の小さな余白だけにする）。
+                    // v2.3.11: さらに自由配置では上端の安全域（パンチホール用のインセット 約31dp）を外し、
+                    //   一番上のカードの枠を画面の上端近くまで置けるようにした（実機報告「上の方の枠が
+                    //   合ってない感じ スペースが空いてる」＝時計カードの上に約31dpの黒い空きが出ていた）。
+                    //   左右・下の安全域（横向きのパンチホール・ジェスチャーバー）は従来どおり残す。
+                    //   通常のプリセット（Dashboard 等）はこれまでどおり safeDrawing 全体を守る。
+                    val contentInsets = if (freeCanvasActive) {
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                        )
+                    } else {
+                        WindowInsets.safeDrawing
+                    }
                     // v1.9.4: 通常画面の余白はここで掛ける（プレーヤーモードには掛けない）。
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
-                            .safeDrawingPadding()
+                            .windowInsetsPadding(contentInsets)
                             .padding(
                                 start = 24.dp,
                                 end = 24.dp,
@@ -2058,10 +2079,23 @@ fun ScreensaverScreen(
                 visible = showOverlayControls || layoutEditMode,
                 enter = fadeIn(tween(200.motionMillis())),
                 exit = fadeOut(tween(300.motionMillis())),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .safeDrawingPadding()
-                    .padding(start = 24.dp, top = 36.dp)
+                modifier = if (layoutEditMode) {
+                    // v2.3.11: 編集モードの上部バーは、キャンバス（カード）の左右端・上端と同じ位置に
+                    //   揃えて置く（時計カード等の枠と一直線になり「枠が合ってない」印象をなくす）。
+                    //   自由配置キャンバスは上端の安全域を外しているので、バーも上端は 4dp だけ空ける
+                    //   （左右の安全域は残す）。
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                        )
+                        .padding(start = 24.dp, end = 24.dp, top = 4.dp)
+                } else {
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .safeDrawingPadding()
+                        .padding(start = 24.dp, top = 36.dp)
+                }
             ) {
                 // v2.3.10: 配置編集モード中は、上部の操作バーを不透明寄りのスモーク色の
                 //   フローティングピル（角丸＋薄い縁取り）に載せる。以前は透明なボタン列を
@@ -2074,20 +2108,13 @@ fun ScreensaverScreen(
                 } else {
                     Color.White.copy(alpha = 0.75f)
                 }
-                val barShape = RoundedCornerShape(28.dp)
-                val barModifier = if (layoutEditMode) {
-                    Modifier
-                        .background(Color(0xFF1B1B1F).copy(alpha = 0.94f), barShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), barShape)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                } else {
-                    Modifier
-                }
-                Row(
-                    modifier = barModifier,
-                    horizontalArrangement = Arrangement.spacedBy(if (layoutEditMode) 6.dp else 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                // v2.3.11: 縦画面（幅360dp前後）では ✓・元に戻す・スナップ・合体・？使い方・＋・⚙・× が
+                //   1行に収まらず、右端の歯車が潰れて×が画面外に切れていた（実機報告
+                //   「上の方の枠が合ってない感じ スペースが空いてる」）。
+                //   ボタンをリストに貯め、編集モードでは幅に合わせて自動で折り返す FlowRow に並べる
+                //   （横画面など幅が足りるときは1行、縦画面では2段）。個々のボタンは縮めず、
+                //   44dp のタップ領域を保証するので、どのボタンも潰れず切れず押せる。
+                val barItems = buildList<@Composable () -> Unit> {
                     if (layoutEditAvailable && activeDefinition.kind == LayoutEntryKind.SAVED &&
                         !activeDefinition.isUserPreset && !activeResolution.scheduled
                     ) {
@@ -2095,119 +2122,176 @@ fun ScreensaverScreen(
                         // v2.1.4: 保存済みレイアウトならプリセットベースでも鉛筆ボタンを表示し、
                         //   押したときに自然に Custom 配置へ切り替えて編集に入れるようにした
                         //   （組み込みプリセットの閲覧プレビューは onUpdateLayout が null なので出ない）。
-                        IconButton(onClick = {
-                            if (layoutEditMode) {
-                                layoutEditMode = false
-                                editingLayoutId = null
-                                layoutUndoSnapshot = null
-                                showOverlayControls = true
-                            } else if (canEditLayout) {
-                                layoutEditMode = true
-                                editingLayoutId = activeDefinition.id
-                                layoutEditGuideDismissed = false
-                                layoutEditGuideForceShow = false
-                                layoutEditGuideNeverShow = LayoutEditGuideStore.isNeverShow(context)
-                                showOverlayControls = true
-                            } else {
-                                layoutUndoSnapshot = null
-                                pendingLayoutEdit = true
-                                showOverlayControls = true
-                                updateLayout?.invoke { current ->
-                                    LayoutConfig.enterCustomEditing(
-                                        current = current,
-                                        showClock = settings.showClock,
-                                        showDate = settings.showDate,
-                                        showBattery = settings.showBattery,
-                                        showChargeEstimate = settings.showChargeEstimate,
-                                        showTemperature = settings.showTemperature,
-                                        showPowerWatt = settings.showPowerWatt,
-                                        showVoltage = settings.showVoltage,
-                                        showChargeSpeed = settings.showChargeSpeed,
-                                        showMedia = settings.showMedia,
-                                        showLyrics = settings.showLyrics
-                                    )
-                                }
-                            }
-                        },
-    shapes = IconButtonDefaults.shapes()
-) {
-                            Icon(
-                                imageVector = if (layoutEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
-                                contentDescription = if (layoutEditMode) {
-                                    "レイアウト編集を完了"
-                                } else {
-                                    "レイアウトを編集"
+                        add {
+                            IconButton(
+                                onClick = {
+                                    if (layoutEditMode) {
+                                        layoutEditMode = false
+                                        editingLayoutId = null
+                                        layoutUndoSnapshot = null
+                                        showOverlayControls = true
+                                    } else if (canEditLayout) {
+                                        layoutEditMode = true
+                                        editingLayoutId = activeDefinition.id
+                                        layoutEditGuideDismissed = false
+                                        layoutEditGuideForceShow = false
+                                        layoutEditGuideNeverShow = LayoutEditGuideStore.isNeverShow(context)
+                                        showOverlayControls = true
+                                    } else {
+                                        layoutUndoSnapshot = null
+                                        pendingLayoutEdit = true
+                                        showOverlayControls = true
+                                        updateLayout?.invoke { current ->
+                                            LayoutConfig.enterCustomEditing(
+                                                current = current,
+                                                showClock = settings.showClock,
+                                                showDate = settings.showDate,
+                                                showBattery = settings.showBattery,
+                                                showChargeEstimate = settings.showChargeEstimate,
+                                                showTemperature = settings.showTemperature,
+                                                showPowerWatt = settings.showPowerWatt,
+                                                showVoltage = settings.showVoltage,
+                                                showChargeSpeed = settings.showChargeSpeed,
+                                                showMedia = settings.showMedia,
+                                                showLyrics = settings.showLyrics
+                                            )
+                                        }
+                                    }
                                 },
-                                tint = if (layoutEditMode) accentColor else barContentColor
-                            )
+                                shapes = IconButtonDefaults.shapes(),
+                                modifier = if (layoutEditMode) Modifier.size(44.dp) else Modifier
+                            ) {
+                                Icon(
+                                    imageVector = if (layoutEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                    contentDescription = if (layoutEditMode) {
+                                        "レイアウト編集を完了"
+                                    } else {
+                                        "レイアウトを編集"
+                                    },
+                                    tint = if (layoutEditMode) accentColor else barContentColor
+                                )
+                            }
                         }
                     }
                     if (layoutEditMode && canEditLayout && undoLayoutEdit != null) {
-                        EditTopPill(text = "元に戻す", onClick = undoLayoutEdit)
+                        add { EditTopPill(text = "元に戻す", onClick = undoLayoutEdit, compact = true) }
                     }
                     if (layoutEditMode && canEditLayout && toggleSnapEnabled != null) {
-                        EditTopPill(
-                            text = if (layout.snapEnabled) "スナップ ON" else "スナップ OFF",
-                            active = layout.snapEnabled,
-                            onClick = toggleSnapEnabled
-                        )
+                        add {
+                            EditTopPill(
+                                text = if (layout.snapEnabled) "スナップ ON" else "スナップ OFF",
+                                active = layout.snapEnabled,
+                                onClick = toggleSnapEnabled,
+                                compact = true
+                            )
+                        }
                     }
                     // v2.1.17: 「カードを重ねて合体（スタック）」の ON/OFF（編集モード上部バー）。
                     if (layoutEditMode && canEditLayout && toggleStackEnabled != null) {
-                        EditTopPill(
-                            text = if (layout.stackEnabled) "合体 ON" else "合体 OFF",
-                            active = layout.stackEnabled,
-                            onClick = toggleStackEnabled
-                        )
+                        add {
+                            EditTopPill(
+                                text = if (layout.stackEnabled) "合体 ON" else "合体 OFF",
+                                active = layout.stackEnabled,
+                                onClick = toggleStackEnabled,
+                                compact = true
+                            )
+                        }
                     }
                     // v2.1.17: 「次回から表示しない」を選んだ後でも、その回だけ説明カードを再表示する。
                     if (layoutEditMode && canEditLayout) {
-                        EditTopPill(
-                            text = "？使い方",
-                            onClick = {
-                                layoutEditGuideDismissed = false
-                                layoutEditGuideForceShow = true
-                                layoutEditGuideDialogOpen = false
-                            }
-                        )
+                        add {
+                            EditTopPill(
+                                text = "？使い方",
+                                onClick = {
+                                    layoutEditGuideDismissed = false
+                                    layoutEditGuideForceShow = true
+                                    layoutEditGuideDialogOpen = false
+                                },
+                                compact = true
+                            )
+                        }
                     }
                     // v2.1.1: 非表示のパーツを追加する「＋」ボタン（編集モード上部バー）。
                     if (layoutEditMode && canEditLayout && onAddLayoutWidget != null) {
-                        IconButton(onClick = { addWidgetDialogOpen = true }, shapes = IconButtonDefaults.shapes()) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "非表示のパーツを追加",
-                                tint = accentColor
-                            )
+                        add {
+                            IconButton(
+                                onClick = { addWidgetDialogOpen = true },
+                                shapes = IconButtonDefaults.shapes(),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "非表示のパーツを追加",
+                                    tint = accentColor
+                                )
+                            }
                         }
                     }
                     // v2.0.9: 自動切替でいま出ているレイアウトをさりげなく表示する。
                     val activeScheduleBand = activeResolution.band
                     if (activeResolution.scheduled && activeScheduleBand != null) {
-                        EditTopPill(
-                            text = "自動切替: ${activeDefinition.name}（${LayoutTimeBandRules.rangeText(activeScheduleBand)}）",
-                            active = true
-                        )
+                        add {
+                            EditTopPill(
+                                text = "自動切替: ${activeDefinition.name}（${LayoutTimeBandRules.rangeText(activeScheduleBand)}）",
+                                active = true,
+                                compact = layoutEditMode
+                            )
+                        }
                     } else if (layoutEditMode &&
                         layoutPlan.scheduleEnabled && layoutPlan.bands.isNotEmpty()
                     ) {
-                        EditTopPill(text = "編集中: 自動切替を一時停止", active = false)
+                        add { EditTopPill(text = "編集中: 自動切替を一時停止", active = false, compact = true) }
                     }
-                    IconButton(onClick = onOpenSettings, shapes = IconButtonDefaults.shapes()) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "設定",
-                            tint = barContentColor
-                        )
-                    }
-                    if (isPreview) {
-                        IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
+                    add {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            shapes = IconButtonDefaults.shapes(),
+                            modifier = if (layoutEditMode) Modifier.size(44.dp) else Modifier
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "終了",
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "設定",
                                 tint = barContentColor
                             )
                         }
+                    }
+                    if (isPreview) {
+                        add {
+                            IconButton(
+                                onClick = onClose,
+                                shapes = IconButtonDefaults.shapes(),
+                                modifier = if (layoutEditMode) Modifier.size(44.dp) else Modifier
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "終了",
+                                    tint = barContentColor
+                                )
+                            }
+                        }
+                    }
+                }
+                if (layoutEditMode) {
+                    val barShape = RoundedCornerShape(26.dp)
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 44.dp) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF1B1B1F).copy(alpha = 0.97f), barShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), barShape)
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            barItems.forEach { item -> item() }
+                        }
+                    }
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        barItems.forEach { item -> item() }
                     }
                 }
             }

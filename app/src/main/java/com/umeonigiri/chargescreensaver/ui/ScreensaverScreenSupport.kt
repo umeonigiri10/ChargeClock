@@ -75,7 +75,12 @@ internal data class WidgetFrameParams(
 internal fun EditTopPill(
     text: String,
     active: Boolean = false,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    /**
+     * v2.3.11: 狭い縦画面の編集バー用に左右の余白を詰める（12dp → 9dp）。
+     * 文字サイズ・タップしやすさ（最小44dp）は変えない。
+     */
+    compact: Boolean = false
 ) {
     // v2.3.10: 配置編集モードの上部バーを濃いスモーク色のフローティングピルにしたことに合わせ、
     //   ピルの地色・縁取り・文字の太さを上げて、背面のカード文字と重なってもはっきり読めるようにした。
@@ -93,7 +98,12 @@ internal fun EditTopPill(
             color = Color.White,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(
+                horizontal = if (compact) 9.dp else 12.dp,
+                vertical = if (compact) 5.dp else 6.dp
+            )
         )
     }
     if (onClick != null) {

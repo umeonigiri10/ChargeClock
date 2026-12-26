@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -41,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -136,6 +139,7 @@ internal fun rememberPanelDragModifier(
  * v2.1.13: 折りたたみ・展開を滑らかにアニメーションし、グリップ（折りたたみ中は左側の空き部分）
  * をドラッグしてパネル自体を画面内の好きな位置へ動かせる。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WidgetQuickPanel(
     widget: EffectiveWidget,
@@ -173,8 +177,6 @@ internal fun WidgetQuickPanel(
     val id = widget.id
     val cfg = widget.config
     val canChangeConfig = enabled && onUpdateWidget != null
-    val scrollRow = rememberScrollState()
-    val scrollRow2 = rememberScrollState()
     val cornerRadius by animateDpAsState(
         targetValue = if (minimized) 26.dp else 18.dp,
         animationSpec = tween(240.motionMillis()),
@@ -194,7 +196,9 @@ internal fun WidgetQuickPanel(
     }
 
     Surface(
-        color = Color.Black.copy(alpha = 0.86f),
+        // v2.3.11: 不透明寄りの地色（98%）。背後にあるスタック切替チップ（1 ニュースカード等）と
+        //   重なっても、パネルの文字が透けて読みにくくならないようにする。
+        color = Color(0xFF131317).copy(alpha = 0.98f),
         shape = RoundedCornerShape(cornerRadius),
         // v2.1.13: パネルの余白をタップしても下のカードを選択してしまわないよう受け止める。
         // v2.1.14: テスト用のタグを付ける（見た目・操作は不変）。
@@ -267,23 +271,31 @@ internal fun WidgetQuickPanel(
                     )
                 }
             } else {
+                // v2.3.11: 縦画面の狭い幅でも文字切れ・ボタンのバラけ・背後チップとの重なりが起きないよう、
+                //   展開パネルを作り直した。
+                //   - ヘッダー行に「グリップ・カード名・スタック位置・折りたたむ▼」をまとめ、本文の幅を潰さない。
+                //   - サイズ調整軸と操作チップは固定幅の横スクロールではなく FlowRow で折り返す
+                //     （ラベルが途中で切れない・どのボタンも潰れない）。
+                //   - 地色は不透明寄り（98%）にして、背後にあるスタック切替チップと重なっても読めるようにする。
                 Column(
                     modifier = Modifier
                         .testTag("quickPanelExpanded")
                         .width(expandedWidth)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // v2.1.12: 右端に常に見える「折りたたむ ▼」を置き、その左に1行目・2行目を並べる。
-                    // v2.1.13: 左端にパネル移動用のドラッググリップを追加。
+                  // v2.3.11: パネルが縦に大きくなりすぎないよう、タップ領域の下限を 48dp → 40dp に詰める
+                  //   （ラベルは読める大きさのまま、全ボタンを折り返して見せる）。
+                  CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                    // ヘッダー: ドラッググリップ・タイトル（＋スタック位置）・折りたたむ
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(24.dp, 44.dp)
+                                .size(24.dp, 40.dp)
                                 .clip(CircleShape)
                                 .then(dragModifier),
                             contentAlignment = Alignment.Center
@@ -297,23 +309,42 @@ internal fun WidgetQuickPanel(
                         }
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
-                            // 1行目: タイトル・文字サイズ・幅・高さ・カードサイズ・透明度（v2.1.1 で「高さ」追加）
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(scrollRow),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
+                            Text(
+                                text = id.title,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (stackLabel != null) {
                                 Text(
-                                    text = id.title,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = stackLabel,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 10.sp,
+                                    maxLines = 1
                                 )
-                                if (caps.canAdjustFontScale) {
+                            }
+                        }
+                        QuickTextChip(
+                            text = "折りたたむ ▼",
+                            onClick = { onMinimizedChange(true) }
+                        )
+                    }
+
+                    // サイズ調整軸（文字サイズ・幅・高さ・カードサイズ・透明度）。幅に合わせて折り返す。
+                    if (caps.canAdjustFontScale || caps.canAdjustWidth || caps.canAdjustHeight ||
+                        caps.canAdjustCardScale || caps.canAdjustOpacity
+                    ) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            if (caps.canAdjustFontScale) {
+                                QuickAxisGroup {
                                     QuickAxisControls(
                                         axis = FONT_AXIS,
                                         value = cfg.fontScalePercent,
@@ -321,8 +352,10 @@ internal fun WidgetQuickPanel(
                                         onStep = { next -> applyConfig { FONT_AXIS.write(it, next) } }
                                     )
                                 }
-                                // v2.1.1: 幅・高さ・文字サイズはそれぞれ独立した軸（お互いに連動させない）。
-                                if (caps.canAdjustWidth) {
+                            }
+                            // v2.1.1: 幅・高さ・文字サイズはそれぞれ独立した軸（お互いに連動させない）。
+                            if (caps.canAdjustWidth) {
+                                QuickAxisGroup {
                                     QuickAxisControls(
                                         axis = WIDTH_AXIS,
                                         value = cfg.widthPercent,
@@ -330,7 +363,9 @@ internal fun WidgetQuickPanel(
                                         onStep = { next -> applyConfig { WIDTH_AXIS.write(it, next) } }
                                     )
                                 }
-                                if (caps.canAdjustHeight) {
+                            }
+                            if (caps.canAdjustHeight) {
+                                QuickAxisGroup {
                                     QuickAxisControls(
                                         axis = HEIGHT_AXIS,
                                         value = cfg.heightPercent,
@@ -338,7 +373,9 @@ internal fun WidgetQuickPanel(
                                         onStep = { next -> applyConfig { HEIGHT_AXIS.write(it, next) } }
                                     )
                                 }
-                                if (caps.canAdjustCardScale) {
+                            }
+                            if (caps.canAdjustCardScale) {
+                                QuickAxisGroup {
                                     QuickAxisControls(
                                         axis = CARD_SCALE_AXIS,
                                         value = cfg.cardScalePercent,
@@ -346,7 +383,9 @@ internal fun WidgetQuickPanel(
                                         onStep = { next -> applyConfig { CARD_SCALE_AXIS.write(it, next) } }
                                     )
                                 }
-                                if (caps.canAdjustOpacity) {
+                            }
+                            if (caps.canAdjustOpacity) {
+                                QuickAxisGroup {
                                     QuickAxisControls(
                                         axis = OPACITY_AXIS,
                                         value = cfg.opacityPercent.toFloat(),
@@ -355,115 +394,100 @@ internal fun WidgetQuickPanel(
                                     )
                                 }
                             }
-                            // 2行目: カード設定・整列・重なり順・表示・リセット
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(scrollRow2),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                // v2.1.13: そのカードの設定シートを開く。
-                                if (onOpenSettingsSheet != null) {
-                                    QuickTextChip(
-                                        text = "カード設定",
-                                        onClick = onOpenSettingsSheet
-                                    )
-                                    QuickDivider()
-                                }
-                                // v2.1.17: 合体中のカードは、スタックから外して単体に戻せる。
-                                if (inStack && onDetachFromStack != null) {
-                                    QuickTextChip(
-                                        text = "スタックから外す",
-                                        enabled = canChangeConfig || enabled,
-                                        onClick = onDetachFromStack
-                                    )
-                                    if (stackLabel != null) {
-                                        Text(
-                                            text = stackLabel,
-                                            color = Color.White.copy(alpha = 0.6f),
-                                            fontSize = 10.sp
-                                        )
-                                    }
-                                    QuickDivider()
-                                }
-                                // 整列（左・中央・右）
-                                if (enabled && onMoveWidget != null && widthPx > 0) {
-                                    val yPct = if (heightPx > 0) {
-                                        ((geometry.baseTop / heightPx) * 100f).roundToInt().coerceIn(0, 100)
-                                    } else 50
-                                    val leftPct = (((geometry.width / 2f) / widthPx) * 100f)
-                                        .roundToInt().coerceIn(0, 100)
-                                    val rightPct = (((widthPx - geometry.width / 2f) / widthPx) * 100f)
-                                        .roundToInt().coerceIn(0, 100)
-                                    fun alignTo(xPct: Int) {
-                                        onBeginEdit?.invoke()
-                                        onMoveWidget(id, xPct, yPct)
-                                    }
-                                    QuickTextChip(text = "左", onClick = { alignTo(leftPct) })
-                                    QuickTextChip(text = "中央", onClick = { alignTo(50) })
-                                    QuickTextChip(text = "右", onClick = { alignTo(rightPct) })
-                                    QuickDivider()
-                                }
-                                // 重なり順
-                                if (enabled && onBringToFront != null) {
-                                    QuickTextChip(
-                                        text = "前面へ",
-                                        onClick = {
-                                            onBeginEdit?.invoke()
-                                            onBringToFront(id)
-                                        }
-                                    )
-                                }
-                                if (enabled && onSendToBack != null) {
-                                    QuickTextChip(
-                                        text = "背面へ",
-                                        onClick = {
-                                            onBeginEdit?.invoke()
-                                            onSendToBack(id)
-                                        }
-                                    )
-                                }
-                                if (caps.canToggleVisibility) {
-                                    QuickTextChip(
-                                        text = if (cfg.visible) "隠す" else "表示する",
-                                        enabled = canChangeConfig,
-                                        active = !cfg.visible,
-                                        onClick = { applyConfig { it.copy(visible = !cfg.visible) } }
-                                    )
-                                }
-                                // 初期値に戻す（v2.0.7: いまの向きの既定値へ戻す）
-                                QuickTextChip(
-                                    text = "リセット",
-                                    enabled = canChangeConfig,
-                                    onClick = {
-                                        applyConfig { LayoutConfig.defaultWidgetConfig(id, isLandscape) }
-                                    }
-                                )
-                                // v2.1.14: クイックパネル自体の位置を、このカード・この画面方向の既定位置へ戻す。
-                                if (onResetPanelPosition != null) {
-                                    QuickTextChip(
-                                        text = "位置を初期状態に戻す",
-                                        enabled = enabled,
-                                        onClick = onResetPanelPosition
-                                    )
-                                }
-                                if (enabled && onResizeWidget != null && (caps.canAdjustCardScale || caps.canAdjustWidth || caps.canAdjustHeight)) {
-                                    QuickDivider()
-                                    Text(
-                                        text = "右辺=幅・下辺=高さ・右下=両方",
-                                        color = Color.White.copy(alpha = 0.55f),
-                                        fontSize = 10.sp
-                                    )
-                                }
-                            }
                         }
-                        // v2.1.12: 折りたたみボタン（右端に固定・横スクロールしても常に見える）。
+                    }
+
+                    // 操作チップ（カード設定・整列・重なり順・表示・リセットなど）。折り返して全部見せる。
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // v2.1.13: そのカードの設定シートを開く。
+                        if (onOpenSettingsSheet != null) {
+                            QuickTextChip(
+                                text = "カード設定",
+                                onClick = onOpenSettingsSheet
+                            )
+                        }
+                        // v2.1.17: 合体中のカードは、スタックから外して単体に戻せる。
+                        if (inStack && onDetachFromStack != null) {
+                            QuickTextChip(
+                                text = "スタックから外す",
+                                enabled = canChangeConfig || enabled,
+                                onClick = onDetachFromStack
+                            )
+                        }
+                        // 整列（左・中央・右）
+                        if (enabled && onMoveWidget != null && widthPx > 0) {
+                            val yPct = if (heightPx > 0) {
+                                ((geometry.baseTop / heightPx) * 100f).roundToInt().coerceIn(0, 100)
+                            } else 50
+                            val leftPct = (((geometry.width / 2f) / widthPx) * 100f)
+                                .roundToInt().coerceIn(0, 100)
+                            val rightPct = (((widthPx - geometry.width / 2f) / widthPx) * 100f)
+                                .roundToInt().coerceIn(0, 100)
+                            fun alignTo(xPct: Int) {
+                                onBeginEdit?.invoke()
+                                onMoveWidget(id, xPct, yPct)
+                            }
+                            QuickTextChip(text = "左", onClick = { alignTo(leftPct) })
+                            QuickTextChip(text = "中央", onClick = { alignTo(50) })
+                            QuickTextChip(text = "右", onClick = { alignTo(rightPct) })
+                        }
+                        // 重なり順
+                        if (enabled && onBringToFront != null) {
+                            QuickTextChip(
+                                text = "前面へ",
+                                onClick = {
+                                    onBeginEdit?.invoke()
+                                    onBringToFront(id)
+                                }
+                            )
+                        }
+                        if (enabled && onSendToBack != null) {
+                            QuickTextChip(
+                                text = "背面へ",
+                                onClick = {
+                                    onBeginEdit?.invoke()
+                                    onSendToBack(id)
+                                }
+                            )
+                        }
+                        if (caps.canToggleVisibility) {
+                            QuickTextChip(
+                                text = if (cfg.visible) "隠す" else "表示する",
+                                enabled = canChangeConfig,
+                                active = !cfg.visible,
+                                onClick = { applyConfig { it.copy(visible = !cfg.visible) } }
+                            )
+                        }
+                        // 初期値に戻す（v2.0.7: いまの向きの既定値へ戻す）
                         QuickTextChip(
-                            text = "折りたたむ ▼",
-                            onClick = { onMinimizedChange(true) }
+                            text = "リセット",
+                            enabled = canChangeConfig,
+                            onClick = {
+                                applyConfig { LayoutConfig.defaultWidgetConfig(id, isLandscape) }
+                            }
+                        )
+                        // v2.1.14: クイックパネル自体の位置を、このカード・この画面方向の既定位置へ戻す。
+                        if (onResetPanelPosition != null) {
+                            QuickTextChip(
+                                text = "位置を初期状態に戻す",
+                                enabled = enabled,
+                                onClick = onResetPanelPosition
+                            )
+                        }
+                    }
+
+                    if (enabled && onResizeWidget != null && (caps.canAdjustCardScale || caps.canAdjustWidth || caps.canAdjustHeight)) {
+                        Text(
+                            text = "右辺=幅・下辺=高さ・右下=両方でサイズ変更",
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 10.sp
                         )
                     }
+                  }
                 }
             }
         }
@@ -728,6 +752,20 @@ internal fun SheetAxisRow(
                 if (next != snapped) onStep(next)
             }
         )
+    }
+}
+
+/**
+ * v2.3.11: クイックパネルの1軸ぶん（ラベル・値・−・＋）を、FlowRow の1アイテムとして
+ * 折り返し可能な行にまとめる。
+ */
+@Composable
+internal fun QuickAxisGroup(content: @Composable () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        content()
     }
 }
 

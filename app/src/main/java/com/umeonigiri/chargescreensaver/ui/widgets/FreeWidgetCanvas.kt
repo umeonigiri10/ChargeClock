@@ -1494,8 +1494,12 @@ fun FreeWidgetCanvas(
                 val panelMaxWidth = with(density) {
                     (widthPx - panelEdgePadPx * 2f).coerceAtLeast(1f).toDp()
                 }
-                // 展開時の幅は画面幅の88%（最小280dp）に抑え、左右にも動かせる余地を残す。
-                val expandedPanelWidth = maxOf(280.dp, panelMaxWidth * 0.88f).coerceAtMost(panelMaxWidth)
+                // 展開時の幅は、縦画面では画面幅いっぱい近くまで使う（v2.3.11: 狭いパネルでの
+                //   文字切れ・ボタンバラけを解消）。横画面は従来どおり上限幅の 88%（最小280dp）。
+                val expandedPanelWidth = quickPanelExpandedWidthDp(
+                    panelMaxWidthDp = panelMaxWidth.value,
+                    isLandscape = isLandscape
+                ).dp
                 WidgetQuickPanel(
                     widget = selectedWidget,
                     geometry = selectedGeo,

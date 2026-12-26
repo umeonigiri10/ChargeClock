@@ -124,6 +124,24 @@ internal data class QuickPanelPlacement(
 )
 
 /**
+ * v2.3.11: クイックパネル（展開時）の幅（dp）を決める。
+ *
+ * 実機スクリーンショット（AQUOS R10 縦 360dp 幅・2026-12-26）で、パネルが 280dp しかなく
+ * 左のグリップ・右の「折りたたむ ▼」に挟まれた本文が約 150dp しか使えず、
+ * 「スタックから外す」の右端切れ・「−/＋」のバラけが起きていた。
+ * 縦画面では画面幅いっぱい近く（上限 360dp）まで広げて折り返し表示する。
+ * 横画面は従来どおり上限幅の 88%（最小 280dp）に抑える。
+ */
+internal fun quickPanelExpandedWidthDp(panelMaxWidthDp: Float, isLandscape: Boolean): Float {
+    val maxW = panelMaxWidthDp.coerceAtLeast(1f)
+    return if (isLandscape) {
+        maxOf(280f, maxW * 0.88f).coerceAtMost(maxW)
+    } else {
+        minOf(maxW, 360f)
+    }
+}
+
+/**
  * v2.1.14: クイックパネルの位置を計算する。
  *
  *  - [fraction] が null（未保存・リセット直後）なら、既定の下部中央へ置く。
