@@ -3,6 +3,8 @@ package com.umeonigiri.chargescreensaver.ui
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.umeonigiri.chargescreensaver.data.NewsSettings
+import com.umeonigiri.chargescreensaver.news.NewsUiState
 import com.umeonigiri.chargescreensaver.notifications.NotificationCard
 import kotlin.math.min
 
@@ -240,6 +242,46 @@ internal fun notificationStackRevisionKey(
         append(':').append(notificationCardTextLayoutKey(card))
     }
 }
+
+/**
+ * v2.3.10: スタック（合体カード）の基準サイズ計測（[StackBaseKey.contentRevision]）に含める、
+ * ニュースカードのうち「高さ」を変える状態のキー。
+ *
+ * 計測パス（NATURAL）では見出し2行の仮カード（newsStackMeasurementArticles）で測るので、
+ * 記事の見出し・本文の文字そのものでは変わらない（12秒ごとの記事切替でも再計測しない）。
+ * 高さが変わるのは次の項目だけ:
+ *  - ニュース機能／ニュースカードの ON/OFF（表示そのもの）
+ *  - 記事画像の有無（showCardImages）
+ *  - 配信元・日時の有無（showCardSourceAndTime）
+ *  - 記事が1件か2件以上か（2件以上は前へ／次へボタンとページドット行が付く）
+ * 取得中（isLoading）は仮カードで測るので含めない（取得のたびに再計測して画面が揺れないように）。
+ */
+internal fun newsStackRevisionKey(news: NewsUiState, newsSettings: NewsSettings): String = buildString {
+    append(if (newsSettings.enabled) 1 else 0).append('|')
+    append(if (newsSettings.cardsEnabled) 1 else 0).append('|')
+    append(if (newsSettings.showCardImages) 1 else 0).append('|')
+    append(if (newsSettings.showCardSourceAndTime) 1 else 0).append('|')
+    append(if (news.cards.size >= 2) 1 else 0)
+}
+
+/**
+ * v2.3.10: スタック再計測キー（[StackBaseKey.contentRevision] に渡す値）。
+ *
+ * 通知（件数・本文の行数など）に加えて、ニュースカードの高さを決める状態
+ * （[newsStackRevisionKey]）と、充電情報のセル構成（統合1枠か・セル数・残量表示の有無）を含める。
+ * 以前は通知の変化だけを見ていたため、ニュースカードが「取得中」の小さい状態で計測されると
+ * 記事が届いてもスタックの枠が小さいまま固定され、カードの下が切れていた（v2.3.10 で修正）。
+ */
+internal fun stackContentRevisionKey(
+    notifications: List<NotificationCard>,
+    heldCount: Int,
+    dummyShown: Boolean,
+    news: NewsUiState,
+    newsSettings: NewsSettings,
+    chargingKey: String = ""
+): String = notificationStackRevisionKey(notifications, heldCount, dummyShown) +
+    "|news:" + newsStackRevisionKey(news, newsSettings) +
+    "|chg:" + chargingKey
 
 /**
  * v2.2.7: 通知カード1枚の、高さ（本文の行数）に効く文字の要素だけを並べたキー。

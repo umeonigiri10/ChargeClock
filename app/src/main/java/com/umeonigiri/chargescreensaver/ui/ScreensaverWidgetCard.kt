@@ -234,6 +234,7 @@ import com.umeonigiri.chargescreensaver.ui.widgets.FreeWidgetCanvas
 import com.umeonigiri.chargescreensaver.ui.widgets.LocalStackPageFill
 import com.umeonigiri.chargescreensaver.ui.widgets.StackPageFillMode
 import com.umeonigiri.chargescreensaver.ui.widgets.NewsCardsWidget
+import com.umeonigiri.chargescreensaver.ui.widgets.newsCardsDisplayArgs
 import com.umeonigiri.chargescreensaver.ui.widgets.NewsTickerWidget
 import com.umeonigiri.chargescreensaver.ui.widgets.NewsWidgetColors
 import com.umeonigiri.chargescreensaver.ui.widgets.WidgetCardScale
@@ -844,16 +845,25 @@ internal fun ScreensaverWidgetCard(
 
                     WidgetId.NEWS_CARDS -> {
                         if (newsSettings.enabled && newsSettings.cardsEnabled) {
+                            // v2.3.10: スタックの基準サイズ計測（NATURAL）では、実際の記事や
+                            //   「ニュースを取得中…」の表示ではなく、常に「見出し2行＋画像＋配信元・日時」の
+                            //   仮カードで高さを測る（newsStackMeasurementArticles）。
+                            //   - 起動直後の取得中に小さい枠で測ったまま固定され、記事が届いても
+                            //     カードが潰れて下が切れる不具合（「プレビューだと大きいのに実際に
+                            //     見ると下の方が削れて見えない」）の根本修正。
+                            //   - 記事の切り替え（12秒ごと）や見出しの行数で枠の高さが変わらないようにする。
+                            val newsArgs = newsCardsDisplayArgs(news, measuringStackBase = stackNatural)
                             NewsCardsWidget(
-                                articles = news.cards,
+                                articles = newsArgs.articles,
                                 settings = newsSettings,
-                                isLoading = news.isLoading,
+                                isLoading = newsArgs.isLoading,
                                 colors = newsColors,
                                 onOpen = safeOpenNews,
                                 onRefresh = safeRefreshNews,
                                 modifier = Modifier.fillMaxWidth(),
                                 compact = compactWidgets,
-                                stretch = fillFrame
+                                stretch = fillFrame,
+                                titleMinLines = newsArgs.titleMinLines
                             )
                         }
                     }

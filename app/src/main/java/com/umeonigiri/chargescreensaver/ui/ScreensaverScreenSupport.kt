@@ -1,6 +1,7 @@
 package com.umeonigiri.chargescreensaver.ui
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -76,15 +77,23 @@ internal fun EditTopPill(
     active: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
+    // v2.3.10: 配置編集モードの上部バーを濃いスモーク色のフローティングピルにしたことに合わせ、
+    //   ピルの地色・縁取り・文字の太さを上げて、背面のカード文字と重なってもはっきり読めるようにした。
     val accent = MaterialTheme.colorScheme.primary
-    val pillColor = if (active) accent.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.16f)
+    val pillColor = if (active) accent.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.22f)
+    val pillShape = RoundedCornerShape(50)
+    val pillBorder = Modifier.border(
+        width = 1.dp,
+        color = if (active) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.30f),
+        shape = pillShape
+    )
     val label: @Composable () -> Unit = {
         Text(
             text = text,
             color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
     if (onClick != null) {
@@ -92,13 +101,15 @@ internal fun EditTopPill(
             onClick = onClick,
             color = pillColor,
             contentColor = Color.White,
-            shape = RoundedCornerShape(50)
+            shape = pillShape,
+            modifier = pillBorder
         ) { label() }
     } else {
         Surface(
             color = pillColor,
             contentColor = Color.White,
-            shape = RoundedCornerShape(50)
+            shape = pillShape,
+            modifier = pillBorder
         ) { label() }
     }
 }

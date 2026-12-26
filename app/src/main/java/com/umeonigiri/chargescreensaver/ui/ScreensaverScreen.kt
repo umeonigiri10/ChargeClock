@@ -45,6 +45,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1174,10 +1175,23 @@ fun ScreensaverScreen(
     //   編集中・プレビュー時のタップ貫通防止（editModeActionsBlocked）は維持する。
     val safeAttributionClick: () -> Unit = { if (!editModeActionsBlocked) lyricProviderSheetVisible = true }
     // v2.2.6: 通知の件数・内容が変わったらスタックの基準サイズを再計測するためのキー。
-    val notificationStackRevision = notificationStackRevisionKey(
-        cards = notifications,
+    // v2.3.10: 通知だけでなく、ニュースカードの高さを決める状態（取得中→記事あり・画像や
+    //   配信元/日時の表示・記事が2件以上か）と充電情報のセル構成も含める。
+    //   以前は通知しか見ていなかったため、起動直後にニュースが「取得中」の小さい枠で
+    //   計測されると、記事が届いてもスタックの枠が小さいまま固定されてカードの下が
+    //   切れていた（「配置のプレビューだと大きいのに実際に見ると下の方が削れて見えない」）。
+    val chargingStackRevision = buildString {
+        append(if (combinedCharging) 1 else 0).append('|')
+        append(chargingCellsForLayout.size).append('|')
+        append(if (settings.showBattery) 1 else 0)
+    }
+    val stackRevision = stackContentRevisionKey(
+        notifications = notifications,
         heldCount = heldNotifications.size,
-        dummyShown = layoutEditMode && notifications.isEmpty() && previewDummyNotification != null
+        dummyShown = layoutEditMode && notifications.isEmpty() && previewDummyNotification != null,
+        news = news,
+        newsSettings = newsSettings,
+        chargingKey = chargingStackRevision
     )
     val safeToggleLyrics: () -> Unit = { if (!editModeActionsBlocked) lyricsExpanded = !lyricsExpanded }
     val safeDismissNotification: (Long?) -> Unit = if (editModeActionsBlocked) { _ -> } else onDismissNotification
@@ -1463,7 +1477,7 @@ fun ScreensaverScreen(
                                                         notifications = notifications,
                                 heldNotifications = heldNotifications,
                                 // v2.2.6: 通知の件数・内容の変化をスタックの再計測へ伝える。
-                                stackContentRevision = notificationStackRevision,
+                                stackContentRevision = stackRevision,
                                 nowMillis = minuteMillis,
                                 timeFormatter = timeFormatter,
                                 dateFormatter = dateFormatter,
@@ -1701,7 +1715,7 @@ fun ScreensaverScreen(
                                             notificationViewport.toPx()
                                         },
                                         // v2.2.6: 通知の件数・内容の変化をスタックの再計測へ伝える。
-                                        stackContentRevision = notificationStackRevision,
+                                        stackContentRevision = stackRevision,
                                         onBeginEdit = beginLayoutEdit,
                                         onMoveWidget = if (updateLayout != null) { id, xPct, yPct ->
                                             updateLayout.invoke { current ->
@@ -2049,8 +2063,29 @@ fun ScreensaverScreen(
                     .safeDrawingPadding()
                     .padding(start = 24.dp, top = 36.dp)
             ) {
+                // v2.3.10: 配置編集モード中は、上部の操作バーを不透明寄りのスモーク色の
+                //   フローティングピル（角丸＋薄い縁取り）に載せる。以前は透明なボタン列を
+                //   そのまま重ねていたため、上の「75%」バッテリーカードや「09:50」時計カードの
+                //   文字と思いっきり重なって読みにくく押しにくかった（実機報告「見やすくしてほしい」）。
+                //   見た目（背景・縁取り・余白）だけを変え、キャンバスの座標・プレビューと通常表示の
+                //   位置関係は一切動かさない。
+                val barContentColor = if (layoutEditMode) {
+                    Color.White.copy(alpha = 0.95f)
+                } else {
+                    Color.White.copy(alpha = 0.75f)
+                }
+                val barShape = RoundedCornerShape(28.dp)
+                val barModifier = if (layoutEditMode) {
+                    Modifier
+                        .background(Color(0xFF1B1B1F).copy(alpha = 0.94f), barShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), barShape)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                } else {
+                    Modifier
+                }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = barModifier,
+                    horizontalArrangement = Arrangement.spacedBy(if (layoutEditMode) 6.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (layoutEditAvailable && activeDefinition.kind == LayoutEntryKind.SAVED &&
@@ -2103,7 +2138,7 @@ fun ScreensaverScreen(
                                 } else {
                                     "レイアウトを編集"
                                 },
-                                tint = if (layoutEditMode) accentColor else Color.White.copy(alpha = 0.75f)
+                                tint = if (layoutEditMode) accentColor else barContentColor
                             )
                         }
                     }
@@ -2162,7 +2197,7 @@ fun ScreensaverScreen(
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = "設定",
-                            tint = Color.White.copy(alpha = 0.75f)
+                            tint = barContentColor
                         )
                     }
                     if (isPreview) {
@@ -2170,7 +2205,7 @@ fun ScreensaverScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "終了",
-                                tint = Color.White.copy(alpha = 0.75f)
+                                tint = barContentColor
                             )
                         }
                     }

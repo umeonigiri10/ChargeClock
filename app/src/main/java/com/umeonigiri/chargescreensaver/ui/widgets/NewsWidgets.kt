@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.umeonigiri.chargescreensaver.data.NewsSettings
 import com.umeonigiri.chargescreensaver.news.NewsArticle
+import com.umeonigiri.chargescreensaver.news.NewsUiState
 import com.umeonigiri.chargescreensaver.news.NewsImageLoader
 import com.umeonigiri.chargescreensaver.ui.AppIcons
 import com.umeonigiri.chargescreensaver.ui.motionMillis
@@ -105,7 +106,13 @@ internal fun NewsCardsWidget(
      * v2.2.2: スタック内でカード背景ごと枠いっぱいに広げる（[LocalStackPageFill]）。
      * 見出し行は上端のまま、記事カード（Surface）が残りの高さを満たし、記事の中身は中央揃え。
      */
-    stretch: Boolean = false
+    stretch: Boolean = false,
+    /**
+     * v2.3.10: 見出し（タイトル）の最低行数。通常表示は 1。
+     * スタックの基準高さを測る計測パス（[StackPageFillMode.NATURAL]）だけ 2 を渡し、
+     * 見出しが2行になる記事でも枠から切れない高さを確保する（[newsStackMeasurementArticles]）。
+     */
+    titleMinLines: Int = 1
 ) {
     if (articles.isEmpty()) {
         if (isLoading) {
@@ -263,7 +270,8 @@ internal fun NewsCardsWidget(
                             fontSize = if (compact) 12.sp else 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             lineHeight = if (compact) 15.sp else 19.sp,
-                            maxLines = 2,
+                            minLines = titleMinLines.coerceAtLeast(1),
+                            maxLines = maxOf(2, titleMinLines.coerceAtLeast(1)),
                             overflow = TextOverflow.Ellipsis
                         )
                         if (settings.showCardSourceAndTime) {
@@ -360,6 +368,62 @@ private fun NewsThumb(imageUrl: String?, colors: NewsWidgetColors, sizeDp: Int) 
         }
     }
 }
+
+/**
+ * v2.3.10: スタックの基準高さ計測用の仮記事。
+ *
+ * 自由配置でニュースカードを通知カードなどと合体（スタック）させているとき、スタックの枠の高さは
+ * 「基準幅・等倍で測った中身の自然な高さ × 幅比 × 高さ比 × カードサイズ比」で決まる。
+ * 以前はこれを実際に表示中の内容で測っていたため、起動直後で記事を取得中
+ * （「ニュースを取得中…」の小さな枠）のときに測ると、その小さい高さのまま固定され、
+ * 記事が届いてもカードが潰れて下が切れていた（実機報告「配置のプレビューだと大きいのに
+ * 実際に見ると下の方が削れて見えない」）。また記事は12秒ごとに切り替わるので、
+ * 見出しが1行の記事と2行の記事で測るたびに高さが変わってしまう。
+ *
+ * そこで計測パス（[StackPageFillMode.NATURAL]）だけは、実際の記事や取得中表示ではなく
+ * この仮記事と見出しの最低2行（[NewsCardsWidget] の `titleMinLines = 2`）で
+ * 「一番高くなる状態」を測る。実データの有無・見出しの長さに左右されず、いつ測っても同じ高さになり、
+ * どの記事（見出し2行・配信元/日時つき）でも枠から切れない。
+ * 記事が2件以上あるときはページドット行と前へ/次へボタンも付くため、仮記事も2件にする。
+ */
+internal fun newsStackMeasurementArticles(actualCount: Int): List<NewsArticle> {
+    val count = if (actualCount >= 2) 2 else 1
+    return List(count) { index ->
+        NewsArticle(
+            id = "stack-measure-$index",
+            title = "ニュースの見出しがここに入ります。長い見出しが2行になってもカードが切れないようにするための計測用の見出しです",
+            link = "https://example.invalid/stack-measure-$index",
+            source = "主要ニュース",
+            publishedAtMs = 1L,
+            imageUrl = null
+        )
+    }
+}
+
+/**
+ * v2.3.10: [NewsCardsWidget] へ渡す表示引数。スタックの基準高さ計測パス
+ * （[StackPageFillMode.NATURAL]）のときだけ、実際の記事・取得中表示ではなく仮カードで測る。
+ */
+internal data class NewsCardsDisplayArgs(
+    val articles: List<NewsArticle>,
+    val isLoading: Boolean,
+    val titleMinLines: Int
+)
+
+internal fun newsCardsDisplayArgs(news: NewsUiState, measuringStackBase: Boolean): NewsCardsDisplayArgs =
+    if (measuringStackBase) {
+        NewsCardsDisplayArgs(
+            articles = newsStackMeasurementArticles(news.cards.size),
+            isLoading = false,
+            titleMinLines = 2
+        )
+    } else {
+        NewsCardsDisplayArgs(
+            articles = news.cards,
+            isLoading = news.isLoading,
+            titleMinLines = 1
+        )
+    }
 
 /** 配信元 · 日時の短い文字列（例：`NHK 主要ニュース · 12/18 19:45`）。 */
 internal fun formatNewsMeta(article: NewsArticle): String {

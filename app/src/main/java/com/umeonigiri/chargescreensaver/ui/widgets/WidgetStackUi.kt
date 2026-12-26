@@ -48,7 +48,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.umeonigiri.chargescreensaver.data.EffectiveWidget
-import com.umeonigiri.chargescreensaver.data.LayoutConfig
 import com.umeonigiri.chargescreensaver.data.WidgetConfig
 import com.umeonigiri.chargescreensaver.data.WidgetId
 import com.umeonigiri.chargescreensaver.data.WidgetRegistry
@@ -404,26 +403,14 @@ internal fun StackPagesHost(
         //   幅比 = widthPercent / 向き別の基準幅、高さ比 = heightPercent / 100、
         //   カードサイズ比 = cardScalePercent / 100。基準幅比は 1.0 のとき、
         //   単体カードの見た目（既定の幅）と同じになる。
-        fun widthRatioOf(member: EffectiveWidget): Float {
-            val baseline = LayoutConfig.defaultWidthFor(member.id, landscape).coerceAtLeast(1f)
-            return (member.config.widthPercent / baseline).coerceIn(0.1f, 8f)
-        }
-        fun heightRatioOf(member: EffectiveWidget): Float =
-            (member.config.heightPercent / 100f).coerceIn(0.25f, 4f)
-        fun cardScaleOf(member: EffectiveWidget): Float =
-            (member.config.cardScalePercent / 100f).coerceIn(0.25f, 3f)
+        // v2.3.10: 式は StackFrameSizing.kt の純粋関数へ切り出した（挙動・式は従来どおり。
+        //   ユニットテストから枠の高さと中身の高さの関係を直接確かめられる）。
 
         // 枠幅は幅設定からそのまま決まる（各カードの幅割合の最大値 × 上限幅）。
-        val frameWidthPx = members
-            .maxOf { widgetCardWidthFraction(it.id, it.config.widthPercent) * capWidth }
-            .roundToInt()
-            .coerceIn(1, capWidth)
+        val frameWidthPx = stackFrameWidthPx(members, capWidth)
         // 枠高さは、基準計測で得た高さ × 幅比 × 高さ比 × カードサイズ比 の最大値。
         val frameHeightPx = if (validBase != null) {
-            members.maxOf { member ->
-                val base = validBase.heights[member.id] ?: 0
-                base * widthRatioOf(member) * heightRatioOf(member) * cardScaleOf(member)
-            }.roundToInt().coerceIn(1, capHeight)
+            stackFrameHeightPx(members, validBase.heights, landscape, capHeight)
         } else {
             0
         }
@@ -562,8 +549,7 @@ internal fun StackPagesHost(
                     val id = memberIds.getOrNull(index)
                     if (member != null && id != null) {
                         heights[id] = placeable.height
-                        val scaled = (placeable.height * widthRatioOf(member) *
-                            heightRatioOf(member) * cardScaleOf(member)).roundToInt()
+                        val scaled = stackScaledBaseHeightPx(placeable.height, member, landscape)
                         if (scaled > measuredMaxH) measuredMaxH = scaled
                     }
                 }

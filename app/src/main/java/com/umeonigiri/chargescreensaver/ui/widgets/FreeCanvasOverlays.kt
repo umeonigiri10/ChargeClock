@@ -286,10 +286,13 @@ internal fun StackSwitchChipsOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 members.forEachIndexed { index, member ->
+                    // v2.3.10: カードの上に重ねて出るため、不透明寄りで縁取りのある
+                    //   はっきりしたチップにして、背面のカード文字と重なっても読めるようにする。
                     QuickTextChip(
                         text = "${index + 1} ${member.id.title}",
                         active = member.id == selectedId,
-                        onClick = { onSelect(index, member.id) }
+                        onClick = { onSelect(index, member.id) },
+                        highContrast = true
                     )
                 }
             }

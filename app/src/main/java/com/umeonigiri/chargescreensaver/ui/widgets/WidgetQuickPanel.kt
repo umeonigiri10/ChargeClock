@@ -770,26 +770,45 @@ internal fun QuickTextChip(
     text: String,
     enabled: Boolean = true,
     active: Boolean = false,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    /**
+     * v2.3.10: カードの上に重ねて出す用（スタック切り替えチップ）に、不透明寄りの濃い地色・
+     * はっきりした縁取り・太めの文字・影を付ける。背面のカード文字と重なっても一目で読めて、
+     * タップしやすい。クイックパネル内のチップ（既定 false）は従来の見た目のまま。
+     */
+    highContrast: Boolean = false
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val shape = CircleShape
+    val chipColor = when {
+        active -> accent.copy(alpha = if (highContrast) 0.98f else 0.85f)
+        enabled -> if (highContrast) Color(0xFF26262B).copy(alpha = 0.97f) else Color.White.copy(alpha = 0.16f)
+        else -> Color.White.copy(alpha = 0.06f)
+    }
+    val chipContentColor = if (enabled) Color.White else Color.White.copy(alpha = 0.35f)
     Surface(
         onClick = onClick,
         enabled = enabled,
-        color = when {
-            active -> accent.copy(alpha = 0.85f)
-            enabled -> Color.White.copy(alpha = 0.16f)
-            else -> Color.White.copy(alpha = 0.06f)
-        },
+        color = chipColor,
         contentColor = Color.White,
-        shape = CircleShape
+        shape = shape,
+        border = if (highContrast) {
+            androidx.compose.foundation.BorderStroke(
+                width = 1.dp,
+                color = if (active) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.38f)
+            )
+        } else null,
+        shadowElevation = if (highContrast) 6.dp else 0.dp
     ) {
         Text(
             text = text,
-            color = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            color = chipContentColor,
+            fontSize = if (highContrast) 12.sp else 11.sp,
+            fontWeight = if (highContrast) FontWeight.SemiBold else FontWeight.Medium,
+            modifier = Modifier.padding(
+                horizontal = if (highContrast) 12.dp else 10.dp,
+                vertical = if (highContrast) 7.dp else 6.dp
+            )
         )
     }
 }
