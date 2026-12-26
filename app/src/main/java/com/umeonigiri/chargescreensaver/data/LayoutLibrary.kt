@@ -731,6 +731,8 @@ fun AppSettings.withLayoutVisibility(layout: LayoutDefinition): AppSettings {
         lyricsSizeTarget = d.lyricsSizeTarget,
         playerLyricsScalePercent = d.playerLyricsScalePercent,
         mainLyricsScalePercent = d.mainLyricsScalePercent,
+        portraitJacketLyricsDisplay = d.portraitJacketLyricsDisplay,
+        landscapeJacketLyricsDisplay = d.landscapeJacketLyricsDisplay,
         news = d.news.copy(
             cardsEnabled = layout.visibility.showNewsCards,
             tickerEnabled = layout.visibility.showNewsTicker

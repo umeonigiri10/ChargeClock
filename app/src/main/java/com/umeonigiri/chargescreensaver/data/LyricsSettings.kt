@@ -116,6 +116,27 @@ enum class LyricsAttributionPosition(val label: String, val description: String)
 }
 
 /**
+ * v2.3.15: ジャケット拡大中（曲タブ）に出す歌詞の表示スタイル。
+ *
+ * 依頼：「縦画面でもジャケット拡大中に歌詞拡大モードと同じような歌詞表示にしよう」
+ * 「ジャケット拡大中の歌詞表示はそれぞれの設定で変更できるようにもして」。
+ * 縦画面・横画面で別々に選べる（[portraitJacketLyricsDisplay] /
+ * [landscapeJacketLyricsDisplay]）。既定はどちらも [MULTI_LINE]（歌詞拡大モード風）。
+ */
+enum class JacketLyricsDisplay(val label: String, val description: String) {
+    /** 歌詞拡大モードと同じ複数行の歌詞（前後の行・カラオケ追従・グローも同じ）。 */
+    MULTI_LINE("複数行", "歌詞拡大モードと同じように、前後の行もカラオケ表示します"),
+
+    /** 従来の1行プレビュー（いま歌っている行だけをピル型の枠に出す）。 */
+    SINGLE_LINE("1行", "いま歌っている1行だけを表示します");
+
+    companion object {
+        /** 縦・横とも既定は複数行（歌詞拡大モード風）。 */
+        val DEFAULT: JacketLyricsDisplay = MULTI_LINE
+    }
+}
+
+/**
  * 歌詞の表示設定をひとまとめにしたもの。
  * 既存の `AppSettings` の項目と1対1で対応する。
  *
@@ -137,7 +158,10 @@ data class LyricsPreferences(
     // v1.9.2: 歌詞の大きさ（変える範囲と、プレーヤー／通常画面それぞれの倍率 %）
     val sizeTarget: LyricsSizeTarget = LyricsSizeTarget.DEFAULT,
     val playerFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
-    val mainFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT
+    val mainFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
+    // v2.3.15: ジャケット拡大中（曲タブ）の歌詞表示スタイル（縦画面・横画面で独立）
+    val portraitJacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT,
+    val landscapeJacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT
 ) {
 }
 
@@ -183,6 +207,12 @@ object LyricsPreferencesStorage {
     /** v1.9.2: 通常画面の歌詞の倍率（%）。 */
     const val KEY_MAIN_FONT_SCALE = "mainLyricsScalePercent"
 
+    /** v2.3.15: ジャケット拡大中（曲タブ）の歌詞表示スタイル・縦画面（`MULTI_LINE` / `SINGLE_LINE`）。 */
+    const val KEY_PORTRAIT_JACKET_LYRICS = "portraitJacketLyricsDisplay"
+
+    /** v2.3.15: ジャケット拡大中（曲タブ）の歌詞表示スタイル・横画面（`MULTI_LINE` / `SINGLE_LINE`）。 */
+    const val KEY_LANDSCAPE_JACKET_LYRICS = "landscapeJacketLyricsDisplay"
+
     fun read(
         getBoolean: (String, Boolean) -> Boolean,
         getString: (String) -> String?,
@@ -225,6 +255,15 @@ object LyricsPreferencesStorage {
         ),
         mainFontScalePercent = LyricsSizeScale.snap(
             getInt(KEY_MAIN_FONT_SCALE, LyricsSizeScale.DEFAULT_PERCENT)
+        ),
+        // v2.3.15: ジャケット拡大中の歌詞表示スタイル（未保存・壊れた値は既定の複数行へ）
+        portraitJacketLyricsDisplay = enumOrDefault(
+            name = getString(KEY_PORTRAIT_JACKET_LYRICS),
+            fallback = JacketLyricsDisplay.DEFAULT
+        ),
+        landscapeJacketLyricsDisplay = enumOrDefault(
+            name = getString(KEY_LANDSCAPE_JACKET_LYRICS),
+            fallback = JacketLyricsDisplay.DEFAULT
         )
     )
 
@@ -267,7 +306,9 @@ object LyricsPreferencesStorage {
         KEY_ATTRIBUTION_POSITION to preferences.attributionPosition.name,
         KEY_PROVIDER_ORDER to LyricsProviderSettings.encodeOrder(preferences.providerOrder),
         KEY_ENABLED_PROVIDERS to LyricsProviderSettings.encodeEnabled(preferences.enabledProviders),
-        KEY_SIZE_TARGET to preferences.sizeTarget.name
+        KEY_SIZE_TARGET to preferences.sizeTarget.name,
+        KEY_PORTRAIT_JACKET_LYRICS to preferences.portraitJacketLyricsDisplay.name,
+        KEY_LANDSCAPE_JACKET_LYRICS to preferences.landscapeJacketLyricsDisplay.name
     )
 
     /**

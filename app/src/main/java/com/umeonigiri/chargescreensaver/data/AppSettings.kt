@@ -104,6 +104,9 @@ data class AppSettings(
     val lyricsSizeTarget: LyricsSizeTarget = LyricsSizeTarget.DEFAULT,
     val playerLyricsScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
     val mainLyricsScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
+    // v2.3.15: ジャケット拡大中（曲タブ）の歌詞表示スタイル（縦画面・横画面で独立。既定はどちらも複数行）
+    val portraitJacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT,
+    val landscapeJacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT,
     val albumArtColorMode: AlbumArtColorMode = AlbumArtColorMode.MATERIAL_YOU,
     val useMaterialYou: Boolean = true,
     // v1.8.0: Material You の色を壁紙から作るか、再生中のジャケットから作るか（既定は壁紙＝従来と同じ）
@@ -206,7 +209,9 @@ data class AppSettings(
         timingOffsetMs = lyricsTimingOffsetMs,
         sizeTarget = lyricsSizeTarget,
         playerFontScalePercent = playerLyricsScalePercent,
-        mainFontScalePercent = mainLyricsScalePercent
+        mainFontScalePercent = mainLyricsScalePercent,
+        portraitJacketLyricsDisplay = portraitJacketLyricsDisplay,
+        landscapeJacketLyricsDisplay = landscapeJacketLyricsDisplay
     )
 
     /** デザインタブの設定だけを取り出したもの（保存・復元で使う・v1.8.0）。 */
@@ -330,6 +335,9 @@ class SettingsRepository(context: Context) {
             lyricsSizeTarget = lyrics.sizeTarget,
             playerLyricsScalePercent = lyrics.playerFontScalePercent,
             mainLyricsScalePercent = lyrics.mainFontScalePercent,
+            // v2.3.15: ジャケット拡大中の歌詞表示スタイル（縦画面・横画面）
+            portraitJacketLyricsDisplay = lyrics.portraitJacketLyricsDisplay,
+            landscapeJacketLyricsDisplay = lyrics.landscapeJacketLyricsDisplay,
             albumArtColorMode = run {
                 val saved = prefs.getString("albumArtColorMode", null)
                 if (saved != null) {

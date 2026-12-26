@@ -1,5 +1,6 @@
 package com.umeonigiri.chargescreensaver.ui
 
+import com.umeonigiri.chargescreensaver.data.JacketLyricsDisplay
 import com.umeonigiri.chargescreensaver.data.LyricsSizeScale
 import kotlin.math.abs
 import kotlin.math.max
@@ -327,6 +328,37 @@ internal object PlayerModeStyle {
             SEEK_ROW_HEIGHT_DP + TIME_ROW_HEIGHT_DP +
             SEEK_TO_CONTROLS_GAP_DP + PLAY_BUTTON_DP + ART_HEIGHT_SAFETY_DP
 
+    /**
+     * v2.3.15: 縦画面のジャケット拡大中に、複数行の歌詞（歌詞拡大モード風）を出すときの
+     * 曲名・歌手名の行と歌詞エリアのあいだ（dp）。
+     */
+    const val PORTRAIT_JACKET_LYRICS_TOP_GAP_DP = 8f
+
+    /**
+     * v2.3.15: 縦画面のジャケット拡大中に出す複数行の歌詞エリアの高さ（dp）。
+     *
+     * 100% の文字サイズで現在行（29dp）＋前後2行（22dp＋行間10dp）が見える高さ。
+     * 実際の描画では残りの高さを詰めるので、少なくともこの高さを確保できるよう
+     * ジャケットの一辺を [portraitChromeBelowArtDp] で先に減らしておく。
+     */
+    const val PORTRAIT_JACKET_LYRICS_HEIGHT_DP = 152f
+
+    /**
+     * v2.3.15: 縦画面のジャケットの下に積むものの高さ（dp）。歌詞表示スタイルで変わる。
+     *
+     * 1行の歌詞プレビュー（ピル型）のときは従来の [PORTRAIT_CHROME_BELOW_ART_DP]。
+     * 複数行のときは 1行プレビューの高さを、複数行の歌詞エリアの高さに差し替える。
+     */
+    fun portraitChromeBelowArtDp(
+        lyricsStyle: JacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE
+    ): Float = if (lyricsStyle == JacketLyricsDisplay.MULTI_LINE) {
+        PORTRAIT_CHROME_BELOW_ART_DP -
+            (INFO_TO_PREVIEW_GAP_DP + PREVIEW_HEIGHT_DP) +
+            PORTRAIT_JACKET_LYRICS_TOP_GAP_DP + PORTRAIT_JACKET_LYRICS_HEIGHT_DP
+    } else {
+        PORTRAIT_CHROME_BELOW_ART_DP
+    }
+
     /** 極端に小さい画面でも確保するジャケットの一辺（dp）。 */
     const val ART_MIN_DP = 96f
 
@@ -398,13 +430,18 @@ internal object PlayerModeStyle {
      * [tabHeightDp] は「通知の場所も含めた、タブの中身に使える高さ」（画面の高さから
      * ヘッダー・上下の余白を引いたもの）。
      */
-    fun portraitArtSizeDp(contentWidthDp: Float, tabHeightDp: Float): Float {
+    fun portraitArtSizeDp(
+        contentWidthDp: Float,
+        tabHeightDp: Float,
+        /** v2.3.15: 歌詞表示スタイル。複数行のときは歌詞エリアの高さも見込んでジャケットを少し小さくする。 */
+        lyricsStyle: JacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE
+    ): Float {
         val width = if (contentWidthDp.isFinite() && contentWidthDp > 0f) contentWidthDp else 0f
         if (width <= 0f) return ART_MIN_DP
         val byWidth = width * ART_WIDTH_RATIO_FILLED
         val height = if (tabHeightDp.isFinite() && tabHeightDp > 0f) tabHeightDp else 0f
         val byHeight = if (height > 0f) {
-            height - (PORTRAIT_CHROME_BELOW_ART_DP +
+            height - (portraitChromeBelowArtDp(lyricsStyle) +
                 NOTIFICATION_AREA_HEIGHT_DP + NOTIFICATION_TOP_GAP_DP)
         } else {
             byWidth
@@ -419,14 +456,19 @@ internal object PlayerModeStyle {
      * [portraitArtSizeDp] は文字の高さを見積もって決めているので、少しだけ大きめに出ることがある。
      * 使う直前に本当の高さで確かめて、操作バーが通知に重ならないようにする。
      */
-    fun fittedPortraitArtSizeDp(wantedDp: Float, availableHeightDp: Float): Float {
+    fun fittedPortraitArtSizeDp(
+        wantedDp: Float,
+        availableHeightDp: Float,
+        /** v2.3.15: 歌詞表示スタイル。複数行のときは歌詞エリアの高さも見込んで縮める。 */
+        lyricsStyle: JacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE
+    ): Float {
         if (!wantedDp.isFinite() || wantedDp <= 0f) return ART_MIN_DP
         val available = if (availableHeightDp.isFinite() && availableHeightDp > 0f) {
             availableHeightDp
         } else {
             return wantedDp
         }
-        val fits = (available - PORTRAIT_CHROME_BELOW_ART_DP).coerceAtLeast(ART_MIN_DP)
+        val fits = (available - portraitChromeBelowArtDp(lyricsStyle)).coerceAtLeast(ART_MIN_DP)
         return min(wantedDp, fits)
     }
 
@@ -480,27 +522,50 @@ internal object PlayerModeStyle {
     fun wideLyricsScalePercent(percent: Int): Int =
         LyricsSizeScale.snap(LyricsSizeScale.snap(percent) + WIDE_LYRICS_SCALE_BONUS_PERCENT)
 
-    // ---------------------------------------------------------------- 横画面のタブ切替（v2.1.20）
+    // ---------------------------------------------------------------- 横画面のタブ切替（v2.1.20・v2.3.15で見直し）
 
     /**
      * 横画面で曲⇄歌詞タブを切り替えるとき、出ていく側を消す時間（ms・0.75倍速前の値）。
-     * v2.1.20: 縦画面の上下スライドをやめ、出ていく側を先に消してから入ってくる側を出す。
-     * 文字・シークバー・操作ボタンが上下に動かないようにするため。
+     *
+     * v2.3.15: 140 → 120。共有部品（ジャケット・曲名/歌手名・操作バー）が前の位置から
+     * そのまま動き出すので、出ていく側のペインは素早く靄のように消す。
      */
-    const val WIDE_TAB_EXIT_MS = 140
+    const val WIDE_TAB_EXIT_MS = 120
 
-    /** 横画面のタブ切替で、入ってくる側を出し始めるまでの待ち（ms・0.75倍速前の値）。 */
-    const val WIDE_TAB_ENTER_DELAY_MS = 180
+    /**
+     * 横画面のタブ切替で、入ってくる側を出し始めるまでの待ち（ms・0.75倍速前の値）。
+     *
+     * v2.3.15: 180 → 100。共有部品の移動（[WIDE_TAB_ART_MOVE_MS]）と入場が同時に終わるよう調整。
+     */
+    const val WIDE_TAB_ENTER_DELAY_MS = 100
 
-    /** 横画面のタブ切替で、入ってくる側をフェードインさせる時間（ms・0.75倍速前の値）。 */
-    const val WIDE_TAB_ENTER_MS = 200
+    /**
+     * 横画面のタブ切替で、入ってくる側をフェードインさせる時間（ms・0.75倍速前の値）。
+     *
+     * v2.3.15: 200 → 220。[WIDE_TAB_ENTER_DELAY_MS] と合わせて [WIDE_TAB_ART_MOVE_MS] ちょうどで
+     * 入り切るので、ジャケットが着地したあとに歌詞が遅れて出る「間」がなくなる。
+     */
+    const val WIDE_TAB_ENTER_MS = 220
 
     /**
      * 横画面のタブ切替で、共有ジャケットが新しい枠へ縮小・移動する時間（ms・0.75倍速前の値）。
-     * 歌詞タブ左ペインの文字・操作バーは [WIDE_TAB_ENTER_DELAY_MS] だけ遅れて出るので、
-     * ジャケットが着地してから重ならずに現れる。
+     *
+     * v2.3.15: 180 → 320。これまでは 240ms（30fpsの画面録画でわずか7フレーム）で、
+     * 曲線も相まって途中の1フレームに移動量の半分以上が集中していた（動画の実測：
+     * ジャケットが 348→213→164→138px と2フレーム目で一気に縮んだ）。
+     * 0.75倍速で 427ms に伸ばし、[TabMoveEasing] で最初と最後をゆっくりにした。
+     * 戻る方向（歌詞拡大→ジャケット拡大）も待ち時間なしでこの時間だけ動く。
      */
-    const val WIDE_TAB_ART_MOVE_MS = 180
+    const val WIDE_TAB_ART_MOVE_MS = 320
+
+    /**
+     * v2.3.15: タブ切替で共有部品（ART / INFO / TRANSPORT）が入れ替わる瞬間の、
+     * 出ていく側だけのフェードアウト時間（ms・0.75倍速前の値）。
+     *
+     * 入ってくる側は前の位置からフェードなしで（[TabMoveEasing] で）動き出す。
+     * これで同じキーの2つが重なって「錠剤錠剤」のような二重写りになるのを防ぐ。
+     */
+    const val SHARED_HANDOFF_FADE_MS = 60
 
     /**
      * 縦画面の曲⇄歌詞タブ切替で、共有部品（ジャケット・曲名/歌手名・操作バー）が

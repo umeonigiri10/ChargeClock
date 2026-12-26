@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
@@ -269,16 +270,19 @@ internal fun Modifier.playerSharedBounds(
     return with(shared.scope) {
         if (boundsTransform != null) {
             // v2.1.23: 横画面のタブ切替は、共有要素の出入りのフェードも横画面のタブ切替の
-            //   時間に合わせる。出ていく側は親ペインの退場（WIDE_TAB_EXIT_MS.motionMillis()）と
-            //   同じタイミングで消え、入ってくる側は移動時間（WIDE_TAB_ART_MOVE_MS.motionMillis()）で
-            //   現れるので、移動の途中で共有要素が消えたりチカチカしたりしない。
+            //   時間に合わせる。
+            // v2.3.15: 依頼「最初と最後がカクカクしてる」への修正。
+            //    - 入ってくる側は前の位置（出ていく側と同じ枠）からフェードなしでそのまま
+            //      動き出す（以前は出ていく側と同時にクロスフェードして「錠剤錠剤」の
+            //      ような二重写りになっていた）。
+            //    - 出ていく側だけを素早く（SHARED_HANDOFF_FADE_MS）消す。
             this@playerSharedBounds.sharedBounds(
                 sharedContentState = state,
                 animatedVisibilityScope = shared.visibility,
                 resizeMode = resizeMode,
                 boundsTransform = boundsTransform,
-                enter = fadeIn(tween(PlayerModeStyle.WIDE_TAB_ART_MOVE_MS.motionMillis())),
-                exit = fadeOut(tween(PlayerModeStyle.WIDE_TAB_EXIT_MS.motionMillis()))
+                enter = EnterTransition.None,
+                exit = fadeOut(tween(PlayerModeStyle.SHARED_HANDOFF_FADE_MS.motionMillis()))
             )
         } else {
             this@playerSharedBounds.sharedBounds(
@@ -302,12 +306,14 @@ internal fun Modifier.playerSharedBounds(
  * 動くので、以前のようにバラバラのスプリングでズレたり重なったりしない。
  */
 @Composable
-internal fun rememberWideArtBoundsTransform(delayMillis: Int): BoundsTransform =
+internal fun rememberWideArtBoundsTransform(delayMillis: Int = 0): BoundsTransform =
     remember(delayMillis) {
         val spec: FiniteAnimationSpec<Rect> = tween(
             durationMillis = PlayerModeStyle.WIDE_TAB_ART_MOVE_MS.motionMillis(),
             delayMillis = delayMillis,
-            easing = FastOutSlowInEasing
+            // v2.3.15: 出だしと着地をゆっくりにした曲線へ（FastOutSlowInEasing は途中の
+            //   1フレームに移動量が集中してカクついて見えた）。
+            easing = TabMoveEasing
         )
         BoundsTransform { _, _ -> spec }
     }
@@ -317,13 +323,16 @@ internal fun rememberWideArtBoundsTransform(delayMillis: Int): BoundsTransform =
  *
  * これまでは `sharedBounds` の既定のバネ（stiffness 380）のままだったため、タブ本体の
  * 0.75倍速 tween（[playerTabTransitionSpec]）と速さ・止まり方がずれていた。
- * 共有部品もタブ本体と同じ時間・曲線の tween にそろえ、3つが同じテンポで滑らかに着地する。
+ * 共有部品もタブ本体と同じ時間の tween にそろえ、3つが同じテンポで滑らかに着地する。
+ * v2.3.15: 曲線も出だしと着地がゆっくりな [TabMoveEasing] にそろえた（途中の1フレームに
+ * 移動が集中してカクついて見えていたため）。
  */
 @Composable
 internal fun rememberTabBoundsTransform(): BoundsTransform = remember {
     val spec: FiniteAnimationSpec<Rect> = tween(
         durationMillis = PlayerModeStyle.TAB_BOUNDS_MOVE_MS.motionMillis(),
-        easing = FastOutSlowInEasing
+        // v2.3.15: 横画面と同じく、最初と最後がゆっくりになる曲線へ。
+        easing = TabMoveEasing
     )
     BoundsTransform { _, _ -> spec }
 }
@@ -352,8 +361,11 @@ internal fun Modifier.playerArtSharedBoundsWide(
  *
  * 縦画面の [playerTabTransitionSpec] が使う上下スライド・拡大縮小は、横画面では
  * 曲名・シークバー・操作ボタンの位置を動かし、縮小中のジャケットと文字が重なる原因に
- * なっていた（実機の画面録画より）。横画面では、出ていく側を先に消してから、
- * 入ってくる側を待ち時間をおいてフェードインさせるだけにして、文字の位置を動かさない。
+ * なっていた（実機の画面録画より）。横画面では、出ていく側を素早く消してから（[PlayerModeStyle.WIDE_TAB_EXIT_MS]）、
+ * 入ってくる側を少し待ち時間をおいてフェードインさせ（[PlayerModeStyle.WIDE_TAB_ENTER_DELAY_MS]）、
+ * 文字の位置を動かさない。
+ * v2.3.15: 入ってくる側のフェード（[PlayerModeStyle.WIDE_TAB_ENTER_MS]）は、共有部品の
+ * 移動（[PlayerModeStyle.WIDE_TAB_ART_MOVE_MS]）と同じ時刻に終わる。
  *
  * v2.1.23: 曲名・歌手名（INFO）と操作バー（TRANSPORT）の共有要素の移動を復活させた。
  * 共有要素は sharedBounds のオーバーレイに描かれるので、この間の親ペインのフェード
@@ -662,15 +674,10 @@ internal fun PlayerMode(
                         landscapeBottomPaddingDp).coerceAtLeast(0f)
                     val wideTabAreaHeightDp = (widePaneHeightDp - PlayerModeStyle.HEADER_HEIGHT_DP)
                         .coerceAtLeast(0f)
-                    // v2.1.20: 曲タブ→歌詞タブ（横画面）では共有ジャケットを先に動かし、
-                    //   歌詞タブ→曲タブ（戻る）では歌詞の文字・操作バーが消えてから
-                    //   ジャケットを大きくする（拡大中のジャケットが文字に重ならない）。
-                    val wideArtDelayMs = if (tab == PlayerTab.SONG) {
-                        PlayerModeStyle.WIDE_TAB_EXIT_MS.motionMillis()
-                    } else {
-                        0
-                    }
-                    val wideArtBoundsTransform = rememberWideArtBoundsTransform(wideArtDelayMs)
+                    // v2.3.15: 曲→歌詞・歌詞→曲のどちらも、待ち時間なしで共有ジャケットを
+                    //   そのまま動かす（以前は戻る方向だけ 187ms 待っていて、最初が止まって
+                    //   見え、そのあと急に拡大してきた）。
+                    val wideArtBoundsTransform = rememberWideArtBoundsTransform(0)
                     // 曲タブ左ペインの目標サイズ（通知あり／なし）。スロットの高さ補間と同じ
                     //   長さ・同じ曲線（NOTIFICATION_SLOT_ANIM_MS / FastOutSlowInEasing）で補間するので、
                     //   ジャケットがガクッとせず、縦横比を保ったまま滑らかに縮む。
@@ -1075,7 +1082,9 @@ internal fun PlayerMode(
                                             metricsCache = lyricMetricsCache,
                                             fitWidthCache = lyricFitWidthCache,
                                             lyricsFontScalePercent = PlayerModeStyle
-                                                .wideLyricsScalePercent(settings.playerLyricsScalePercent)
+                                                .wideLyricsScalePercent(settings.playerLyricsScalePercent),
+                                            // v2.3.15: 横画面のジャケット拡大中の歌詞表示スタイル（設定で 1行⇄複数行）。
+                                            jacketLyricsDisplay = settings.landscapeJacketLyricsDisplay
                                         )
 
                                         PlayerTab.LYRICS -> {
@@ -1248,11 +1257,14 @@ internal fun PlayerMode(
                         // v1.9.13: ジャケットの一辺は、**通知1件ぶんの場所も見込んで**先に決める。
                         //   依頼：「常にジャケットは最大化」。通知が来ても行かないので、
                         //   ジャケットと操作バーが上下に動かない（v1.9.12 までは通知が来るたびに縮んでいた）。
+                        val portraitLyricsStyle = settings.portraitJacketLyricsDisplay
                         val portraitArtWantedDp = PlayerModeStyle.portraitArtSizeDp(
                             contentWidthDp = portraitWidthDp - PlayerModeStyle.SIDE_PADDING_DP * 2f,
                             tabHeightDp = portraitHeightDp - contentTopPaddingDp -
                                 PlayerModeStyle.CONTENT_BOTTOM_PADDING_DP -
-                                PlayerModeStyle.PORTRAIT_HEADER_BLOCK_DP
+                                PlayerModeStyle.PORTRAIT_HEADER_BLOCK_DP,
+                            // v2.3.15: 複数行の歌詞表示のときは、歌詞エリアの高さも見込んでジャケットを少し小さくする。
+                            lyricsStyle = portraitLyricsStyle
                         )
 
                         // ④ タブの中身（残りの高さ）
@@ -1265,7 +1277,8 @@ internal fun PlayerMode(
                             // v1.9.13: 見積もりが少し大きい端末でもはみ出さないよう、本当の高さで絞る。
                             val portraitArtSizeDp = PlayerModeStyle.fittedPortraitArtSizeDp(
                                 wantedDp = portraitArtWantedDp,
-                                availableHeightDp = contentHeightDp
+                                availableHeightDp = contentHeightDp,
+                                lyricsStyle = portraitLyricsStyle
                             )
                             AnimatedContent(
                                 targetState = tab,
@@ -1300,7 +1313,11 @@ internal fun PlayerMode(
                                         sharedBoundsTransform = tabBoundsTransform,
                                         jacketFlight = jacketFlight,
                                         artAlpha = artAlpha,
-                                        onAttributionClick = { onAttributionClick(lyrics.provider) }
+                                        onAttributionClick = { onAttributionClick(lyrics.provider) },
+                                        // v2.3.15: 縦画面のジャケット拡大中の歌詞表示スタイル（設定で 1行⇄複数行）と、
+                                        //   複数行のときに歌詞タブと計測結果を持ち回るキャッシュ。
+                                        jacketLyricsDisplay = portraitLyricsStyle,
+                                        metricsCache = lyricMetricsCache
                                     )
 
                                     PlayerTab.LYRICS -> PlayerLyricsTab(

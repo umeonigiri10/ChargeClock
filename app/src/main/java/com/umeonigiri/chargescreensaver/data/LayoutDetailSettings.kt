@@ -41,6 +41,9 @@ data class LayoutDetailSettings(
     val lyricsSizeTarget: LyricsSizeTarget = LyricsSizeTarget.DEFAULT,
     val playerLyricsScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
     val mainLyricsScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
+    // v2.3.15: ジャケット拡大中（曲タブ）の歌詞表示スタイル（縦画面・横画面で独立。既定は複数行）
+    val portraitJacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT,
+    val landscapeJacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT,
 
     // ---------------------------------------------------------------- RSS ニュース
     val news: NewsSettings = NewsSettings(),
@@ -90,6 +93,8 @@ data class LayoutDetailSettings(
             lyricsSizeTarget = settings.lyricsSizeTarget,
             playerLyricsScalePercent = settings.playerLyricsScalePercent,
             mainLyricsScalePercent = settings.mainLyricsScalePercent,
+            portraitJacketLyricsDisplay = settings.portraitJacketLyricsDisplay,
+            landscapeJacketLyricsDisplay = settings.landscapeJacketLyricsDisplay,
             news = settings.news,
             notificationEnabled = settings.notificationDisplayEnabled,
             notificationSelectedPackages = settings.notificationSelectedPackages,
@@ -125,6 +130,8 @@ object LayoutDetailCodec {
         put("lyricsSizeTarget", d.lyricsSizeTarget.name)
         put("playerLyricsScalePercent", LyricsSizeScale.snap(d.playerLyricsScalePercent))
         put("mainLyricsScalePercent", LyricsSizeScale.snap(d.mainLyricsScalePercent))
+        put("portraitJacketLyricsDisplay", d.portraitJacketLyricsDisplay.name)
+        put("landscapeJacketLyricsDisplay", d.landscapeJacketLyricsDisplay.name)
 
         put("news", JSONObject(NewsSettingsCodec.encode(d.news)))
 
@@ -198,6 +205,14 @@ object LayoutDetailCodec {
             ),
             mainLyricsScalePercent = LyricsSizeScale.snap(
                 o.optInt("mainLyricsScalePercent", defaults.mainLyricsScalePercent)
+            ),
+            portraitJacketLyricsDisplay = LyricsPreferencesStorage.enumOrDefault(
+                name = o.optString("portraitJacketLyricsDisplay", "").ifBlank { null },
+                fallback = defaults.portraitJacketLyricsDisplay
+            ),
+            landscapeJacketLyricsDisplay = LyricsPreferencesStorage.enumOrDefault(
+                name = o.optString("landscapeJacketLyricsDisplay", "").ifBlank { null },
+                fallback = defaults.landscapeJacketLyricsDisplay
             ),
             news = news,
             notificationEnabled = o.optBoolean("notificationEnabled", defaults.notificationEnabled),

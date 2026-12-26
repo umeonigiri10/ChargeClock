@@ -138,6 +138,7 @@ import androidx.compose.ui.unit.sp
 import com.umeonigiri.chargescreensaver.audio.AudioVisualizerMonitor
 import com.umeonigiri.chargescreensaver.data.AppSettings
 import com.umeonigiri.chargescreensaver.data.BatteryState
+import com.umeonigiri.chargescreensaver.data.JacketLyricsDisplay
 import com.umeonigiri.chargescreensaver.data.LyricsAlignment
 import com.umeonigiri.chargescreensaver.data.LyricsFontSize
 import com.umeonigiri.chargescreensaver.data.LyricsSizeScale
@@ -190,7 +191,13 @@ internal fun PlayerSongTab(
      * タブ本体と同じ時間・曲線（0.75倍速の tween）にするための差し替え。
      * null のときは従来の既定のバネ。
      */
-    sharedBoundsTransform: BoundsTransform? = null
+    sharedBoundsTransform: BoundsTransform? = null,
+    /** v2.3.15: ジャケット拡大中（縦画面）の歌詞表示スタイル。既定は複数行（歌詞拡大モード風）。 */
+    jacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT,
+    /** v2.3.15: 複数行の歌詞を出すときの行の計測結果（歌詞タブと使い回す）。 */
+    metricsCache: LyricShelfMetricsCache? = null,
+    /** v2.3.15: 複数行の歌詞を出すときの文字サイズ倍率（%）。 */
+    lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT
 ) {
     val artBitmap = media.albumArt
     val artImage: ImageBitmap? = remember(artBitmap) { artBitmap?.asImageBitmap() }
@@ -207,28 +214,11 @@ internal fun PlayerSongTab(
         onPreviousTrack()
     }
     // v1.7.1: 通常画面と同じ間奏の判定（間奏・前奏・歌詞と歌詞の長い空き）を使う。
-    // v1.9.16: 1行プレビューの行切り替えも 50ms ごとに判定する（位置表示用の 1 秒更新とは別）。
-    var lyricTickMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(media.isPlaying, media.title, media.durationMs) {
-        lyricTickMs = SystemClock.elapsedRealtime()
-        if (!media.isPlaying) return@LaunchedEffect
-        while (true) {
-            kotlinx.coroutines.delay(PlayerLyricShelf.LINE_TICK_INTERVAL_MS)
-            lyricTickMs = SystemClock.elapsedRealtime()
-        }
-    }
-    val lyricSyncMs = media.currentPositionMs(lyricTickMs)
-    val lyricPosition = remember(lyrics.lines, lyricSyncMs, timingOffsetMs, media.durationMs) {
-        com.umeonigiri.chargescreensaver.lyrics.LyricsTiming.apply(
-            positionMs = lyricSyncMs,
-            offsetMs = timingOffsetMs,
-            durationMs = media.durationMs
-        )
-    }
-    val lyricWindow = remember(lyrics.lines, lyricPosition, media.durationMs) {
-        LyricWindow.at(lyrics.lines, lyricPosition, media.durationMs)
-    }
-    val currentLine = lyricWindow.current
+    // v2.3.15: 50ms ごとの再生位置ティックは、1行プレビュー／複数行の歌詞ビューポートの
+    //   中だけで読む（以前はこの関数の先頭で読んでいたため、行が変わるたびにジャケット・
+    //   曲名・操作バーまで 20Hz で組み直されていた）。
+    // v2.3.15: 複数行の歌詞（行タップのシーク）で使うハプティクス。
+    val haptics = rememberSettingHaptics(enabled = hapticsEnabled, strength = hapticStrength)
 
     Column(
         modifier = Modifier
@@ -339,23 +329,65 @@ internal fun PlayerSongTab(
             }
         }
 
-        // 1行ライブ歌詞プレビュー（v1.9.0: 横向きと共通の [PlayerLyricPreviewSlot] へ切り出し）
-        PlayerLyricPreviewSlot(
-            lyrics = lyrics,
-            lyricWindow = lyricWindow,
-            currentLine = currentLine,
-            lyricPosition = lyricPosition,
-            timingOffsetMs = timingOffsetMs,
-            media = media,
-            showInterludeDots = showInterludeDots,
-            colors = colors,
-            baseAlpha = baseAlpha,
-            onOpenLyrics = onOpenLyrics,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // v1.9.13: ビジュアライザーの縦の場所が空いたので、その分だけ操作バーを上へ。
-        Spacer(modifier = Modifier.height(PlayerModeStyle.PREVIEW_TO_TRANSPORT_GAP_DP.dp))
+        // v2.3.15: ジャケット拡大中の歌詞表示。既定の複数行（歌詞拡大モード風）では、
+        //   曲名・歌手名の下〜操作バーの上を歌詞エリアにして、歌詞拡大モードと同じ
+        //   カラオケ歌詞（前後の行・スイープ・グロー・行タップでシーク）を出す。
+        //   設定で従来の1行ライブ歌詞プレビューにも切り替えられる。
+        if (jacketLyricsDisplay == JacketLyricsDisplay.MULTI_LINE) {
+            Spacer(modifier = Modifier.height(PlayerModeStyle.PORTRAIT_JACKET_LYRICS_TOP_GAP_DP.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .testTag("playerJacketLyricsShelf")
+            ) {
+                when {
+                    lyrics.hasLines -> PlayerLyricsViewportHost(
+                        media = media,
+                        lyrics = lyrics,
+                        timingOffsetMs = timingOffsetMs,
+                        showInterludeDots = showInterludeDots,
+                        colors = colors,
+                        baseAlpha = baseAlpha,
+                        haptics = haptics,
+                        onSeekTo = onSeekTo,
+                        onBackToSong = onOpenLyrics,
+                        fontScalePercent = lyricsFontScalePercent,
+                        metricsCache = metricsCache,
+                        centerFitContent = false,
+                        // 左右スワイプは曲タブの playerTabSwipe（左で歌詞タブへ）に任せる。
+                        allowBackSwipe = false,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    lyrics.loading -> Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "歌詞取得中…",
+                            color = colors.onSurfaceFaint,
+                            fontSize = 14.sp
+                        )
+                    }
+                    // 歌詞が無い曲（インスト等）では何も出さない。
+                }
+            }
+            Spacer(modifier = Modifier.height(PlayerModeStyle.PREVIEW_TO_TRANSPORT_GAP_DP.dp))
+        } else {
+            // 1行ライブ歌詞プレビュー（従来のピル型）
+            PlayerLyricPreviewHost(
+                media = media,
+                lyrics = lyrics,
+                timingOffsetMs = timingOffsetMs,
+                showInterludeDots = showInterludeDots,
+                colors = colors,
+                baseAlpha = baseAlpha,
+                onOpenLyrics = onOpenLyrics,
+                modifier = Modifier.fillMaxWidth()
+            )
+            // v1.9.13: ビジュアライザーの縦の場所が空いたので、その分だけ操作バーを上へ。
+            Spacer(modifier = Modifier.height(PlayerModeStyle.PREVIEW_TO_TRANSPORT_GAP_DP.dp))
+        }
 
         PlayerTransport(
             media = media,
@@ -381,7 +413,10 @@ internal fun PlayerSongTab(
         )
 
         // 余った高さはここに落とす（操作バーのすぐ下に通知が来る）。
-        Spacer(modifier = Modifier.weight(1f))
+        // v2.3.15: 複数行の歌詞表示のときは歌詞エリア（weight 1f）が余った高さを使うので置かない。
+        if (jacketLyricsDisplay == JacketLyricsDisplay.SINGLE_LINE) {
+            Spacer(modifier = Modifier.weight(1f))
+        }
     }
 }
 
@@ -959,31 +994,15 @@ internal fun PlayerSongTabWide(
     /** v2.3.9: 複数行の歌詞表示で使う、いちばん長い行の実測幅の持ち回り。 */
     fitWidthCache: LyricFitWidthCache? = null,
     /** v2.3.9: 複数行の歌詞の文字サイズ倍率（歌詞タブの横画面と同じ値を受け取る）。 */
-    lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT
+    lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
+    /** v2.3.15: ジャケット拡大中（横画面）の歌詞表示スタイル。既定は複数行（歌詞拡大モード風）。 */
+    jacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT
 ) {
     // v2.3.9: 複数行の歌詞の行タップ（シーク）に使うハプティクス。
     val haptics = rememberSettingHaptics(enabled = hapticsEnabled, strength = hapticStrength)
-    // v1.9.16: 横向きの1行プレビューも行切り替えを 50ms ごとに判定する。
-    var lyricTickMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(media.isPlaying, media.title, media.durationMs) {
-        lyricTickMs = SystemClock.elapsedRealtime()
-        if (!media.isPlaying) return@LaunchedEffect
-        while (true) {
-            kotlinx.coroutines.delay(PlayerLyricShelf.LINE_TICK_INTERVAL_MS)
-            lyricTickMs = SystemClock.elapsedRealtime()
-        }
-    }
-    val lyricSyncMs = media.currentPositionMs(lyricTickMs)
-    val lyricPosition = remember(lyrics.lines, lyricSyncMs, timingOffsetMs, media.durationMs) {
-        com.umeonigiri.chargescreensaver.lyrics.LyricsTiming.apply(
-            positionMs = lyricSyncMs,
-            offsetMs = timingOffsetMs,
-            durationMs = media.durationMs
-        )
-    }
-    val lyricWindow = remember(lyrics.lines, lyricPosition, media.durationMs) {
-        LyricWindow.at(lyrics.lines, lyricPosition, media.durationMs)
-    }
+    // v2.3.15: 50ms ごとの再生位置ティックは、1行プレビュー／複数行の歌詞ビューポートの
+    //   中だけで読む（以前はこの関数の先頭で読んでいたため、行が変わるたびに曲名・
+    //   ビジュアライザー・操作バーまで 20Hz で組み直されていた）。
 
     Column(
         modifier = Modifier
@@ -1085,15 +1104,30 @@ internal fun PlayerSongTabWide(
         //   複数行の歌詞表示（歌詞拡大モードと同じ PlayerLyricShelfView）にした。
         //   左右スワイプは親の playerTabSwipe（左で歌詞タブへ）に任せるため allowBackSwipe は false。
         //   歌詞が無い曲（インスト等）では何も出さず、今までどおり空白を残す。
-        when {
+        // v2.3.15: 設定「ジャケット拡大中の歌詞（横画面）」で従来の1行ピル型にも切り替えられる。
+        if (jacketLyricsDisplay == JacketLyricsDisplay.SINGLE_LINE) {
+            PlayerLyricPreviewHost(
+                media = media,
+                lyrics = lyrics,
+                timingOffsetMs = timingOffsetMs,
+                showInterludeDots = showInterludeDots,
+                colors = colors,
+                baseAlpha = baseAlpha,
+                onOpenLyrics = onOpenLyrics,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.weight(1f))
+        } else when {
             lyrics.hasLines -> {
-                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    PlayerLyricsViewport(
-                        lyrics = lyrics,
-                        currentIndex = lyricWindow.index,
-                        lyricWindow = lyricWindow,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .testTag("playerJacketLyricsShelf")
+                ) {
+                    PlayerLyricsViewportHost(
                         media = media,
-                        lyricPosition = lyricPosition,
+                        lyrics = lyrics,
                         timingOffsetMs = timingOffsetMs,
                         showInterludeDots = showInterludeDots,
                         colors = colors,

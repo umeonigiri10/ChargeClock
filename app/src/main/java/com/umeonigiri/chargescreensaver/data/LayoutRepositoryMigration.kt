@@ -89,6 +89,8 @@ internal fun LayoutRepository.readLegacyDetail(prefs: SharedPreferences): Layout
         lyricsSizeTarget = lyrics.sizeTarget,
         playerLyricsScalePercent = lyrics.playerFontScalePercent,
         mainLyricsScalePercent = lyrics.mainFontScalePercent,
+        portraitJacketLyricsDisplay = lyrics.portraitJacketLyricsDisplay,
+        landscapeJacketLyricsDisplay = lyrics.landscapeJacketLyricsDisplay,
         news = news,
         notificationEnabled = notifications.enabled,
         notificationSelectedPackages = notifications.selectedPackages,

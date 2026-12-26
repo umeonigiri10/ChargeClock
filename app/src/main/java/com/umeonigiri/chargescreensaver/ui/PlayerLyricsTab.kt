@@ -280,9 +280,12 @@ internal fun PlayerLyricsTab(
 /**
  * v2.3.8: 歌詞タブの歌詞ビューポート。50ms ごとの行切り替え判定をこの中だけで読む
  * （再コンポーズの範囲を歌詞エリアに閉じ込める）。
+ *
+ * v2.3.15: ジャケット拡大中（曲タブ）の複数行歌詞でも使えるよう、中央寄せの幅フィット・
+ * 最長行幅のキャッシュ・右スワイプで曲タブへ戻る操作を選べるようにした。
  */
 @Composable
-private fun PlayerLyricsViewportHost(
+internal fun PlayerLyricsViewportHost(
     media: MediaInfoState,
     lyrics: PlayerLyricsInfo,
     timingOffsetMs: Int,
@@ -295,6 +298,10 @@ private fun PlayerLyricsViewportHost(
     fontScalePercent: Int,
     /** v2.3.9: 行の計測結果の持ち回り。 */
     metricsCache: LyricShelfMetricsCache? = null,
+    /** v2.3.9: 横画面の最長行幅の実測の持ち回り。 */
+    fitWidthCache: LyricFitWidthCache? = null,
+    centerFitContent: Boolean = false,
+    allowBackSwipe: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     // v1.9.16: 行切り替え判定の取りこぼしをなくすため 250ms → 50ms に短縮。
@@ -332,7 +339,64 @@ private fun PlayerLyricsViewportHost(
         onBackToSong = onBackToSong,
         modifier = modifier,
         fontScalePercent = fontScalePercent,
-        metricsCache = metricsCache
+        centerFitContent = centerFitContent,
+        metricsCache = metricsCache,
+        fitWidthCache = fitWidthCache,
+        allowBackSwipe = allowBackSwipe
+    )
+}
+
+/**
+ * v2.3.15: 1行のライブ歌詞プレビュー（[PlayerLyricPreviewSlot]）に 50ms の再生位置ティックを
+ * 付けたホスト。
+ *
+ * 依頼「モード切替のアニメーションがカクカクする」への対応。これまでは曲タブの先頭で
+ * ティックを読んでいたため、プレビューの行が変わるたびにジャケット・曲名・操作バーまで
+ * 20Hzで組み直していた。ティックをこの中だけに閉じ込める。
+ */
+@Composable
+internal fun PlayerLyricPreviewHost(
+    media: MediaInfoState,
+    lyrics: PlayerLyricsInfo,
+    timingOffsetMs: Int,
+    showInterludeDots: Boolean,
+    colors: PlayerM3Colors,
+    baseAlpha: Float,
+    onOpenLyrics: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var lyricTickMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(media.isPlaying, media.title, media.durationMs) {
+        lyricTickMs = SystemClock.elapsedRealtime()
+        if (!media.isPlaying) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(PlayerLyricShelf.LINE_TICK_INTERVAL_MS)
+            lyricTickMs = SystemClock.elapsedRealtime()
+        }
+    }
+    val lyricSyncMs = media.currentPositionMs(lyricTickMs)
+    val lyricPosition = remember(lyrics.lines, lyricSyncMs, timingOffsetMs, media.durationMs) {
+        com.umeonigiri.chargescreensaver.lyrics.LyricsTiming.apply(
+            positionMs = lyricSyncMs,
+            offsetMs = timingOffsetMs,
+            durationMs = media.durationMs
+        )
+    }
+    val lyricWindow = remember(lyrics.lines, lyricPosition, media.durationMs) {
+        LyricWindow.at(lyrics.lines, lyricPosition, media.durationMs)
+    }
+    PlayerLyricPreviewSlot(
+        lyrics = lyrics,
+        lyricWindow = lyricWindow,
+        currentLine = lyricWindow.current,
+        lyricPosition = lyricPosition,
+        timingOffsetMs = timingOffsetMs,
+        media = media,
+        showInterludeDots = showInterludeDots,
+        colors = colors,
+        baseAlpha = baseAlpha,
+        onOpenLyrics = onOpenLyrics,
+        modifier = modifier
     )
 }
 

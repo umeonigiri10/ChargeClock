@@ -92,6 +92,7 @@ import com.umeonigiri.chargescreensaver.data.LayoutEntryKind
 import com.umeonigiri.chargescreensaver.data.LayoutLibrary
 import com.umeonigiri.chargescreensaver.data.LayoutPreset
 import com.umeonigiri.chargescreensaver.data.LayoutRepository
+import com.umeonigiri.chargescreensaver.data.JacketLyricsDisplay
 import com.umeonigiri.chargescreensaver.data.LayoutResolver
 import com.umeonigiri.chargescreensaver.data.LayoutTimeBand
 import com.umeonigiri.chargescreensaver.data.LayoutTimeBandRules
@@ -1599,6 +1600,23 @@ internal fun LayoutLyricsEditor(
         selected = detail.lyricsDisplayMode,
         enabled = enabled
     ) { mode -> onChange { it.copy(lyricsDisplayMode = mode) } }
+    SettingsGroupDivider()
+    // v2.3.15: ジャケット拡大中（曲タブ）の歌詞表示スタイル。縦画面と横画面で別々に選べる。
+    SettingSegmentRow(
+        title = "ジャケット拡大中の歌詞（縦画面）",
+        subtitle = detail.portraitJacketLyricsDisplay.description,
+        options = JacketLyricsDisplay.entries.map { it to it.label },
+        selected = detail.portraitJacketLyricsDisplay,
+        enabled = enabled
+    ) { mode -> onChange { it.copy(portraitJacketLyricsDisplay = mode) } }
+    SettingsGroupDivider()
+    SettingSegmentRow(
+        title = "ジャケット拡大中の歌詞（横画面）",
+        subtitle = detail.landscapeJacketLyricsDisplay.description,
+        options = JacketLyricsDisplay.entries.map { it to it.label },
+        selected = detail.landscapeJacketLyricsDisplay,
+        enabled = enabled
+    ) { mode -> onChange { it.copy(landscapeJacketLyricsDisplay = mode) } }
     SettingsGroupDivider()
     SettingSegmentRow(
         title = "文字サイズ",

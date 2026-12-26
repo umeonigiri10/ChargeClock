@@ -1,5 +1,7 @@
 package com.umeonigiri.chargescreensaver.ui
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SpringSpec
@@ -16,6 +18,20 @@ import kotlin.math.roundToInt
  * 今後「もう少しゆっくり／少し速く」となったらこの値を変えるだけで全体に効く。
  */
 const val MOTION_SPEED_SCALE = 0.75f
+
+/**
+ * v2.3.15: ジャケット拡大⇄歌詞拡大のモード切替で、共有部品（ジャケット・曲名/歌手名・
+ * 操作バー）を移動させる曲線。
+ *
+ * 依頼：「ジャケット拡大と歌詞拡大モードを切り替えるときのアニメーション、
+ * なんか最初と最後がカクカクしてる」。
+ *
+ * これまでの `FastOutSlowInEasing` は中間の速度が平均の約2.2倍あり、30fps の画面録画では
+ * 途中の1フレームで大きく跳ねて見えた（実測で全移動量の約半分が1フレームに集中）。
+ * この曲線は x(u) = u の smoothstep（出入りともゆっくり、中間は平均の1.5倍まで）で、
+ * 最初の一フレームから動き出し、最後のフレームで静かに着地する。
+ */
+val TabMoveEasing: Easing = CubicBezierEasing(1f / 3f, 0f, 2f / 3f, 1f)
 
 /** 再生速度 0.75 倍にするときの所要時間倍率（1 / 0.75 = 4/3）。 */
 private const val MOTION_TIME_FACTOR = 1f / MOTION_SPEED_SCALE

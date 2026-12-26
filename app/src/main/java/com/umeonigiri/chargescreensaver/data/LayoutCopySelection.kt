@@ -222,7 +222,9 @@ object LayoutCopyItems {
                 lyricsAttributionPosition = srcDetail.lyricsAttributionPosition,
                 lyricsSizeTarget = srcDetail.lyricsSizeTarget,
                 playerLyricsScalePercent = srcDetail.playerLyricsScalePercent,
-                mainLyricsScalePercent = srcDetail.mainLyricsScalePercent
+                mainLyricsScalePercent = srcDetail.mainLyricsScalePercent,
+                portraitJacketLyricsDisplay = srcDetail.portraitJacketLyricsDisplay,
+                landscapeJacketLyricsDisplay = srcDetail.landscapeJacketLyricsDisplay
             )
         }
         if (selected(LayoutCopyItem.LYRICS_SOURCE)) {
