@@ -18,7 +18,8 @@ import org.junit.Test
  *  - ロングトーン：hold = 2*durationSec/count、response = min(3, durationSec)、
  *    envelope = springProgress(t, response) * (1 - springProgress(t - hold, response))。
  *  - 1文字ずつの伝播ディレイ：factor = cjk ? 0.8 : 0.4。
- *  - グロー：glowStrength * glowKeyframe（0%→0, 15%→0.8, 30%→1.0, 60%→0.3, 100%→0）。
+ *  - グロー：v2.3.13 で廃止（glowStrength は常に 0、光らない）。v2.0.8〜v2.3.12 は
+ *    glowStrength * glowKeyframe（0%→0, 15%→0.8, 30%→1.0, 60%→0.3, 100%→0）だった。
  */
 class LyricLongToneTest {
 
@@ -66,12 +67,12 @@ class LyricLongToneTest {
         assertEquals(0.5f, LyricLongTone.emphasis(1_500L), 0.0001f)
         assertEquals(1f, LyricLongTone.emphasis(2_000L), 0.0001f)
         assertEquals(1f, LyricLongTone.emphasis(5_000L), 0.0001f)
-        // v2.0.8: グローは継続時間が3秒以上のときだけ（言語・文字種を問わない）
+        // v2.3.13: 追加発光（グロー）は廃止したため、長さに関わらず常に 0（光らない）。
         assertEquals(0f, LyricLongTone.glowStrength(1_000L), 0.0001f)
         assertEquals(0f, LyricLongTone.glowStrength(1_500L), 0.0001f)
         assertEquals(0f, LyricLongTone.glowStrength(2_999L), 0.0001f)
-        assertEquals(1f, LyricLongTone.glowStrength(3_000L), 0.0001f)
-        assertEquals(1f, LyricLongTone.glowStrength(5_000L), 0.0001f)
+        assertEquals(0f, LyricLongTone.glowStrength(3_000L), 0.0001f)
+        assertEquals(0f, LyricLongTone.glowStrength(5_000L), 0.0001f)
     }
 
     @Test
@@ -201,20 +202,23 @@ class LyricLongToneTest {
     }
 
     @Test
-    fun `グローの強さはグローの立ち上がりとキーフレームの積`() {
-        val span = threeCharSpan() // 2秒 → glowStrength = 1f
-        val durationMs = LyricLongTone.spanEnvelopeDurationMs(span)
-        val atStart = LyricLongTone.charRises(span, span.startMs + 50L, liftPx, extraPx, 10f)
-        val rise = riseOf(atStart, 0)
-        // u = 50 / 5333 ≈ 0.0094 → keyframe = u/0.15 * 0.8 ≈ 0.05
-        val u = 50f / durationMs.toFloat()
-        val expectedGlow = LyricLongTone.glowStrength(span.endMs - span.startMs) *
-            LyricLongTone.glowKeyframe(u)
-        assertEquals(expectedGlow, rise.glow, 0.001f)
-        // 1秒の文節はグローの立ち上がりが 0（glowStrength = 0）。
-        val oneSec = span.copy(endMs = span.startMs + 1_000L)
-        val shortRise = LyricLongTone.charRises(oneSec, oneSec.startMs + 200L, liftPx, extraPx, 10f)
-        assertEquals(0f, riseOf(shortRise, 0).glow, 0.0001f)
+    fun `v2_3_13でグローは廃止され歌唱中も歌唱後も常に0`() {
+        // 2秒（v2.0.8 では光っていた長さ）と 4秒（3秒以上）のどちらでも、グローは 0。
+        val twoSec = threeCharSpan()
+        val fourSec = twoSec.copy(endMs = twoSec.startMs + 4_000L)
+        listOf(twoSec, fourSec).forEach { span ->
+            listOf(0L, 50L, 500L, 1_500L, 2_500L, 4_000L, 6_000L, 9_000L).forEach { offset ->
+                val rises = LyricLongTone.charRises(span, span.startMs + offset, liftPx, extraPx, 10f)
+                rises.forEach { rise -> assertEquals(0f, rise.glow, 0f) }
+            }
+        }
+        // グローの元になる強さも 0。本家のキーフレーム関数自体は互換のため残る。
+        assertEquals(0f, LyricLongTone.glowStrength(2_000L), 0f)
+        assertEquals(0f, LyricLongTone.glowStrength(3_000L), 0f)
+        assertEquals(0f, LyricLongTone.glowStrength(9_000L), 0f)
+        // 光らないだけで、持ち上がり（追加リフト・バネ）は従来どおり動く。
+        val moving = LyricLongTone.charRises(fourSec, fourSec.startMs + 500L, liftPx, extraPx, 10f)
+        assertTrue(moving.any { it.envelope > 0f && it.extraPx > 0f })
     }
 
     // ------------------------------------------------- 文節の判定

@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -88,12 +87,7 @@ internal fun SweptLyricRow(
     lineStartMs: Long = Long.MIN_VALUE,
     lineEndMs: Long = -1L,
     maxLines: Int = LyricsMetrics.CURRENT_MAX_LINES,
-    timingOffsetMs: Int = 0,
-    /**
-     * v2.3.12: 歌い終わったあと、現在行の明るい色（`color`）を未歌唱色（`dimColor`）へ
-     * 約350ms かけて戻すか。メインの歌詞は true、背景ボーカルは従来どおり false。
-     */
-    fadeAfterEnd: Boolean = true
+    timingOffsetMs: Int = 0
 ) {
     // 日本語の文節を1文字ずつに割って、文字の幅の中でも滑らかに進むようにする（v1.6.3）。
     val charWords = remember(words) { WordHighlight.charLevelWords(words) }
@@ -156,11 +150,9 @@ internal fun SweptLyricRow(
     val extraLiftPx = with(density) {
         if (longTones.isEmpty()) 0f else LyricLongTone.extraLiftDp(fontSize.value).dp.toPx()
     }
-    // グロー用の濃さ。文字の色（夜間減光・背景ボーカルの薄さを含む）に合わせる。
-    // v1.9.26: 濃さは [LyricLongTone.GLOW_ALPHA] を基本にし、長さに応じた強さは描くときに
-    //   `alpha` へ掛ける（[LyricLongTone.glowFactor]）。ぼかしも文節ごとに変わるので、
-    //   組を作るとき（[longToneSegments]）に決める。
-    val glowColor = color.copy(alpha = color.alpha * LyricLongTone.GLOW_ALPHA)
+    // v2.3.13: 依頼「追加で明るくしてる光を無くしてほしいだけ」により、ロングトーンの
+    //   追加発光（グロー）は廃止した（以前は glowColor で文字の後ろに薄く光を描いていた）。
+    //   文字の持ち上がり（追加リフト）は従来どおり残す。
 
     // 行の組み方はテーマの文字設定（フォント・字間など）を引き継ぐ（v1.6.9）。
     // v1.7.5: 高さを測る側とまったく同じ組み方にするため、作り方を [LyricRowFit] に集約した。
@@ -175,12 +167,6 @@ internal fun SweptLyricRow(
         )
     }
     val measurer: TextMeasurer = rememberTextMeasurer()
-
-    // v2.3.12: 歌唱が終わる時刻（最終単語の有効な終了時刻。無ければ有効な lineEndMs）。
-    //   両方不正なら null で、従来どおり減光しない。
-    val songEndMs = remember(words, lineStartMs, lineEndMs) {
-        LyricSungFade.songEndMs(words, lineStartMs, lineEndMs)
-    }
 
     // v1.9.9: カラオケ色を進める位置（後ろへ戻さず・止まらない）。行が変わればやり直す。
     val playhead = remember { LyricPlayhead() }
@@ -229,6 +215,7 @@ internal fun SweptLyricRow(
 
     // v1.9.21: ロングトーンのグローを「濃さを掛けて置ける」レイヤーで置いていた。
     //   v1.9.22: グローの組を「ロングトーンの文字だけ・文字は透明・影だけ」で測るようにして、
+    //   v2.3.13: グローそのものを廃止（このレイヤーは使わない）。
     //   影の濃さは `drawText` の alpha で毎フレーム渡せるようになったので、レイヤーは使わない。
 
     BoxWithConstraints(
@@ -259,22 +246,8 @@ internal fun SweptLyricRow(
         val canvasHeight = with(density) {
             LyricRowFit.drawnHeightPx(layout.size.height.toFloat(), liftPx, extraLiftPx).toDp()
         }
-        // v1.9.22: ロングトーンは「その文字だけ」で組み直したものを使う。
-        //   行全体の組ではなく、トーンの文字だけの組を描くので、隣の文字の輪郭が
-        //   持ち上がった組の中に入り込むことも、光の組に混ざることもない。
-        // v1.9.26: グローのぼかしは文節の強さで変わるので、dp→px の変換だけ渡す
-        //   （密度が変われば測り直す）。
-        val toneSegments = remember(layout, longTones, text, style, glowColor, density) {
-            longToneSegments(
-                measurer = measurer,
-                text = text,
-                layout = layout,
-                style = style,
-                tones = longTones,
-                glowColor = glowColor,
-                dpToPx = { dp -> with(density) { dp.dp.toPx() } }
-            )
-        }
+        // v2.3.13: ロングトーンの追加発光（グロー）は廃止したため、光用の組
+        //   （longToneSegments）は作らない。文字の持ち上がりだけ従来どおり描く。
         // v2.3.9: 描くたびに使う配列と、ロングトーンの文字単位の並びを使い回す
         //   （英語歌詞のように文字数の多い行で、毎フレームの確保とリスト作りをなくす）。
         val drawScratch = remember(layout) {
@@ -297,11 +270,10 @@ internal fun SweptLyricRow(
             // フレームごとに描き直すための依存（値そのものは使わない）。
             frameTick.longValue
             // v1.9.9: 描く位置は [LyricPlayhead] が決める（ちらつき・止まりを無くす）。
-            val clockMs = clockPositionMs()
             val positionMs = playhead.advance(
                 lineStartMs = lineStartMs,
                 lineEndMs = lineEndMs,
-                liveMs = clockMs,
+                liveMs = clockPositionMs(),
                 fallbackMs = fallbackPositionMs,
                 playing = media.isPlaying,
                 nowMs = SystemClock.elapsedRealtime()
@@ -312,26 +284,15 @@ internal fun SweptLyricRow(
                 positionMs = positionMs,
                 spans = spans
             )
-            // v2.3.12: 歌唱が終わったら、現在行の明るい色を未歌唱色へ約350ms で戻す。
-            //   位置は再生位置（一時停止中は止まり、シークで戻れば明るさも戻る）から計算する。
-            //   [LyricPlayhead] は行の終わりで止まるので、終わりを越えた位置も見られるよう
-            //   クランプされない [clockMs] を使う（行の終わりを過ぎると生の再生位置になる）。
-            val endFade = if (fadeAfterEnd) {
-                LyricSungFade.fadeFraction(clockMs, songEndMs)
-            } else {
-                0f
-            }
-            val sungColor = if (endFade > 0f) {
-                LyricSungFade.dimmedColor(color, dimColor, endFade)
-            } else {
-                color
-            }
+            // v2.3.13: v2.3.12 の「歌唱終了後に sungColor を dimColor へ減光する」処理は、
+            //   依頼「全体が薄くなってるけど、追加で明るくしてる光を無くしてほしいだけ」で
+            //   撤去した。歌い終わった歌詞も、本来の歌唱済みの色（sungColor）のまま残す。
             // v1.9.32: いま動いているロングトーンの文節（複数可）。
             LyricLongTone.activeSpansInto(activeToneBuffer, longTones, positionMs)
             drawSweptLyric(
                 layout = layout,
                 revealedChars = revealed,
-                sungColor = sungColor,
+                sungColor = color,
                 dimColor = dimColor,
                 top = topPaddingPx,
                 liftPx = liftPx,
@@ -343,8 +304,6 @@ internal fun SweptLyricRow(
                 // v1.9.24: 文節内の各文字の開始・終了時刻から、文字ごとの進みを作る。
                 positionMs = positionMs,
                 longToneExtraPx = extraLiftPx,
-                // v1.9.22: ロングトーンの文字だけの組（グローもこの組から描く）。
-                toneSegments = toneSegments,
                 // v1.9.32: 全文字の歌唱時刻（通常 rise のバネ物理用）。
                 timeline = charTimeline,
                 // v2.3.9: 配列の使い回しと、文節ごとの文字単位の並び。
@@ -352,72 +311,6 @@ internal fun SweptLyricRow(
                 toneCharItems = toneCharItems
             )
         }
-    }
-}
-
-/**
- * v2.3.12: 歌い終わったあとに、現在行の明るい色（sungColor）を通常の未歌唱色（dimColor）へ
- * 滑らかに戻すための計算（端末が無くても確かめられる純粋関数）。
- *
- * 依頼（2026-12-26 のメール「歌唱終了後も明るいハイライトが残る」）:
- * 実際の歌唱が終わった歌詞（Ave Mujica「KiLLKiSS」等）が、次の行へ切り替わるまで
- * 明るく光ったまま残ることがあった。`LyricSweep.revealedChars()` は最後の単語の
- * `endMs` を過ぎても行末（`endChar`）を返し続けるため、塗りが満タンのまま止まっていた。
- *
- *  - 歌唱の終わりは **最後の有効な単語の終了時刻**（[songEndMs]）。
- *  - 単語の終了時刻が無い・不正なときだけ、有効な行の終わり（lineEndMs）を使う。
- *  - 両方とも不明・不正なら null を返し、減光しない（従来の見た目のまま）。
- *  - [fadeFraction] は再生位置だけから決まるので、一時停止中は進まず、シークで
- *    終わりより前へ戻れば 0（＝明るいまま）に戻る。
- */
-internal object LyricSungFade {
-
-    /** 歌唱が終わってから未歌唱色へ戻しきるまでの時間（ms）。 */
-    const val AFTER_END_MS = 350L
-
-    /**
-     * 歌唱が終わる時刻（ms）。最後の単語から順に見て、最初に見つかった有効な終了時刻を
-     * 使う。単語の終了時刻がどれも有効でなければ、有効な [lineEndMs] を使う。
-     * どちらも無効なら null。
-     *
-     * 有効な単語の終了時刻：`endMs > 0` で、`startMs` より前になっていないもの。
-     * 有効な行の終わり：`lineEndMs > 0` で、行の始まり [lineStartMs] より後にあるもの
-     * （[lineStartMs] が不明な [Long.MIN_VALUE] などのときは正の値なら有効）。
-     */
-    fun songEndMs(words: List<WordTiming>, lineStartMs: Long, lineEndMs: Long): Long? {
-        for (i in words.indices.reversed()) {
-            val word = words[i]
-            if (word.endMs > 0L && word.endMs >= word.startMs) return word.endMs
-        }
-        if (lineEndMs > 0L && lineEndMs > lineStartMs) return lineEndMs
-        return null
-    }
-
-    /**
-     * 再生位置 [positionMs] のときの減光の進み（0f = 明るいまま、1f = 完全に未歌唱色）。
-     *
-     * [songEndMs] 以前は 0f。そこから [AFTER_END_MS] かけて 0f→1f へ
-     * 両端がなだらかなカーブ（smoothstep）で進み、それ以降は 1f のまま。
-     */
-    fun fadeFraction(positionMs: Long, songEndMs: Long?): Float {
-        if (songEndMs == null) return 0f
-        val elapsed = positionMs - songEndMs
-        if (elapsed <= 0L) return 0f
-        val t = (elapsed.toFloat() / AFTER_END_MS.toFloat()).coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
-    }
-
-    /** 進み [fade]（0f..1f）に合わせて、明るい色 [sungColor] を [dimColor] へ寄せる。 */
-    fun dimmedColor(sungColor: Color, dimColor: Color, fade: Float): Color {
-        val t = if (fade.isFinite()) fade.coerceIn(0f, 1f) else 0f
-        if (t <= 0f) return sungColor
-        if (t >= 1f) return dimColor
-        return Color(
-            red = sungColor.red + (dimColor.red - sungColor.red) * t,
-            green = sungColor.green + (dimColor.green - sungColor.green) * t,
-            blue = sungColor.blue + (dimColor.blue - sungColor.blue) * t,
-            alpha = sungColor.alpha + (dimColor.alpha - sungColor.alpha) * t
-        )
     }
 }
 
@@ -434,8 +327,13 @@ internal object LyricSungFade {
  * （[smoothLayers]）を小数の Y で置く（[LyricSubpixel]）。ほかのまとまり（上がりきった所・
  * まだの所）は従来どおりのテキスト描画なので、文字のくっきりさは変わらない。
  *
+ * v2.3.13: 依頼「追加で明るくしてる光を無くしてほしいだけ」により、ロングトーンの
+ * **追加発光（グロー）は撤去**した（グロー描画の `drawLongToneGlow` と光用の組を削除。
+ * 文字の持ち上がり＝追加リフト・バネ・浮き上がりは従来どおり）。以下、グローに触れる
+ * 記述は v1.9.21〜v2.3.12 の経緯として残す。
+ *
  * v1.9.21: ロングトーン（2秒以上伸ばす語、v1.9.27から2秒）の文字だけ、通常の浮き上がりに
- * [longToneExtraPx] ぶんを足し、後ろにグロー（[drawLongToneGlow]）を置く。
+ * [longToneExtraPx] ぶんを足し、後ろにグロー（v2.3.13 で廃止）を置く。
  * 帯はその行だけ追加の持ち上がりぶん上へ広げ、行は下から上へ描いて、広げた分に入る
  * 1つ上の行の下端を上の行の描画で上書きする。
  *
@@ -490,8 +388,6 @@ internal fun DrawScope.drawSweptLyric(
     // v1.9.24: ロングトーンの文字ごとの進みを作るための再生位置（歌詞の調整済み）。
     positionMs: Long = Long.MIN_VALUE,
     longToneExtraPx: Float = 0f,
-    // v1.9.22: ロングトーンの文字だけを組んだもの（持ち上げ描画もグローもこれを描く）
-    toneSegments: List<LongToneSegment> = emptyList(),
     // v1.9.32: 行の全文字の歌唱時刻（通常 rise のバネ物理用）
     timeline: LyricLongTone.CharTimeline? = null,
     // v2.3.9: フレームごとに使う配列の使い回し（呼び側の [SweptLyricRow] が1行ぶん用意する）。
@@ -516,7 +412,8 @@ internal fun DrawScope.drawSweptLyric(
     val movingArr = sc.movingArr
 
     // v1.9.32: いま動いているロングトーンの文節ごとに、文字ごとのバネの盛り上がり・
-    //   追加の持ち上がり・グローを計算する。重なっている文節は全部合成する。
+    //   追加の持ち上がりを計算する。重なっている文節は全部合成する。
+    //   v2.3.13: 追加発光（グロー）は廃止（LyricLongTone.glowStrength は常に 0）。
     // v2.3.8: ロングトーンが 1 つも無いフレーム（普通の歌のほとんど）では配列を触らない。
     val hasTones = tones.isNotEmpty()
     val toneRisesList = if (!hasTones) {
@@ -584,37 +481,8 @@ internal fun DrawScope.drawSweptLyric(
         val bandBottom = if (multiLine) lineBottom else size.height
         // 画布全体で切ってから、行の箱を中央（＝画布の左右 [originXPx] の内側）に置く。
         translate(left = originXPx) {
-            // v1.9.21: グローは文字より先（後ろ）に、1回だけ薄く置く。
-            // v1.9.32: 本家のキーフレーム（0%→0, 15%→0.8, 30%→1, 60%→0.3, 100%→0）で
-            //   光って自然に消える。文字ごとの組を、その文字の高さで描く。
-            // v2.3.9: 行ごとのフィルタ結果（リスト）を作らず、文節ごとにその行のグロー組を
-            //   直接さがす（ロングトーンが無いフレームでは何もしない）。
-            if (hasTones && toneSegments.isNotEmpty()) {
-                toneRisesList.forEach { (span, rises) ->
-                    var anyGlow = false
-                    for (i in rises.indices) {
-                        if (rises[i].glow > 0f) {
-                            anyGlow = true
-                            break
-                        }
-                    }
-                    if (!anyGlow) return@forEach
-                    val segment = toneSegments.firstOrNull { seg ->
-                        seg.line == line && seg.startChar >= span.startChar && seg.endChar <= span.endChar
-                    }
-                    if (segment != null) {
-                        drawLongToneGlow(
-                            segment = segment,
-                            rises = rises,
-                            topPadding = top,
-                            bandTop = bandTop,
-                            bandBottom = bandBottom,
-                            clipLeft = 0f,
-                            clipRight = clipRight
-                        )
-                    }
-                }
-            }
+            // v2.3.13: 依頼「追加で明るくしてる光を無くしてほしいだけ」により、ロングトーンの
+            //   追加発光（グロー。以前はここで文字の後ろに薄く置いていた）は描かない。
             clipRect(left = 0f, top = bandTop, right = clipRight, bottom = bandBottom) {
                 // v1.9.32: 文字ごとに、通常 rise（バネ物理）+ ロングトーンの追加リフトを合成し、
                 //   高さ・移動中か・使う組が同じ隣り合う文字は1つのまとまりにまとめて描く。
@@ -801,79 +669,6 @@ internal object SweptRunGrouping {
                 break
             }
             k = endK
-        }
-    }
-}
-
-/**
- * v1.9.22: ロングトーンの文字に、柔らかい光（グロー）を後ろから当てる（v1.9.32 で本家の
- * キーフレームに更新）。
- *
- * 描くのは [segment] の [LongToneSegment.charGlows]（**その文字だけ**を、文字は透明・
- * `Shadow` のぼかしだけの組にしたもの。v1.9.31）。なので、ほかの文字・ほかの語は
- * そもそも描かれない。文字ごとに別の組なので、隣の文字が別の高さで動いていても
- * 光が隣へ漏れない。
- *
- *  - 濃さは `drawText` の `alpha` に、その文字のグローの強さ [LyricLongTone.CharRise.glow]
- *    （`glowStrength × glowKeyframe`、0f..1f）を渡す。影の色に [LyricLongTone.GLOW_ALPHA]
- *    （0.38）が入っているので、実際の濃さは最大 0.38（本家 `glowMax`）になる。文字本体は
- *    透明なので、文字が二重にギラつかない。
- *  - 切るのは行の帯の上下と画布の左右だけ。上はぼかしの広がり分だけ広げて切る
- *    （ちょうどで切ると光が直線に切れて見える）。ぼかしは文節ごとに [LongToneSegment] が
- *    持っている。
- *  - 高さ（raisePx）は [LyricLongTone.CharRise.raisePx] をそのまま使う。文字側と
- *    **同じ [LyricLongTone.charRises] が作った同じ値**なので、グローと文字が1px もズレない。
- */
-internal fun DrawScope.drawLongToneGlow(
-    segment: LongToneSegment,
-    rises: List<LyricLongTone.CharRise>,
-    topPadding: Float,
-    bandTop: Float,
-    bandBottom: Float,
-    clipLeft: Float,
-    clipRight: Float
-) {
-    if (segment.charGlows.isEmpty()) return
-    // 切る余白は、この文節のぼかしの広がり（[LongToneSegment.glowMarginPx]）に合わせる。
-    val margin = if (segment.glowMarginPx.isFinite() && segment.glowMarginPx > 0f) {
-        segment.glowMarginPx
-    } else {
-        0f
-    }
-    val top = (bandTop - margin).coerceAtLeast(0f)
-    for (rise in rises) {
-        // v1.9.32: グローの強さは本家キーフレーム（glowStrength × keyframe）の 0f..1f。
-        val alpha = LyricLongTone.glowFactor(rise.glow)
-        if (alpha <= 0f) continue
-        val start = maxOf(rise.chars.first, segment.startChar)
-        val end = minOf(rise.chars.last + 1, segment.endChar)
-        if (end <= start) continue
-        // 持ち上がりは文字側と同じ [CharRise.raisePx] をそのまま使う（1px もズレない）。
-        val raisePx = rise.raisePx
-        // このまとまりに入る文字の「その文字だけのグローの組」を、その文字の位置と高さで描く。
-        for (glow in segment.charGlows) {
-            if (glow.endChar <= start || glow.startChar >= end) continue
-            val left = (glow.originXPx - margin).coerceAtLeast(clipLeft)
-            val right = (glow.rightXPx + margin).coerceAtMost(clipRight)
-            if (right <= left) continue
-            clipRect(
-                left = left,
-                top = top,
-                right = right,
-                bottom = bandBottom
-            ) {
-                drawText(
-                    textLayoutResult = glow.layout,
-                    // 文字本体は透明（影の組の色も透明）。影（ぼかし）だけが白く光る。
-                    color = Color.Transparent,
-                    topLeft = Offset(
-                        glow.originXPx - glow.layout.getLineLeft(0),
-                        topPadding + glow.topOffsetY - raisePx
-                    ),
-                    // v1.7.6: 濃さは毎回はっきり渡す（前の描画の濃さを引き継がない）。
-                    alpha = alpha
-                )
-            }
         }
     }
 }
