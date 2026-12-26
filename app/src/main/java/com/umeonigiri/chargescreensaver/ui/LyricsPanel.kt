@@ -643,7 +643,13 @@ internal fun LyricsPanel(
                                     startMs = shown.interludeStartMs,
                                     endMs = shown.interludeEndMs,
                                     // v1.7.2: 歌詞が左揃えのときは「・・・」も左寄せ
-                                    startAligned = rowTextAlign == TextAlign.Start
+                                    startAligned = rowTextAlign == TextAlign.Start,
+                                    // v2.3.12: 左揃えの歌詞の文字と同じ左位置（左右の余白ぶん内側）から出す
+                                    modifier = if (leftAligned) {
+                                        Modifier.padding(start = LyricRowFit.SIDE_GUTTER_DP.dp)
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                             }
                             // v1.9.15: 「・・・」を出さない設定のときは、行の高さも取らない
@@ -903,7 +909,9 @@ internal fun BackgroundVocalLine(
             lineStartMs = BackgroundLyrics.startMsOf(segment),
             lineEndMs = BackgroundLyrics.endMsOf(segment),
             maxLines = BACKGROUND_MAX_LINES,
-            timingOffsetMs = timingOffsetMs
+            timingOffsetMs = timingOffsetMs,
+            // v2.3.12: 背景ボーカルは終了後の減光をしない（既存の表示・消えるタイミングを維持）。
+            fadeAfterEnd = false
         )
     } else {
         LyricRow(
@@ -941,11 +949,18 @@ internal fun LyricRow(
     bold: Boolean = false,
     textAlign: TextAlign = TextAlign.Center
 ) {
+    // v2.3.12: 依頼「左揃えなのに中央寄りになる」。
+    //   以前は子の Text に幅の指定が無く、文字列の自然幅に縮んだ Text を外側の Box が
+    //   中央に置いていたため、短い行ほど中央寄りに見えていた（単語同期の SweptLyricRow は
+    //   行の箱を全幅で組んでいたので起きていなかった）。
+    //   Text を行の幅いっぱいに広げ、左揃えなら左端（SweptLyricRow と同じ左右余白の内側）、
+    //   中央揃えなら中央に置く。折り返す行も textAlign どおりに揃う。
+    val leftAligned = textAlign == TextAlign.Start
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = minRowHeight),
-        contentAlignment = Alignment.Center
+        contentAlignment = if (leftAligned) Alignment.CenterStart else Alignment.Center
     ) {
         Text(
             text = text.ifEmpty { " " },
@@ -955,7 +970,16 @@ internal fun LyricRow(
             fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
             textAlign = textAlign,
             maxLines = maxLines,
-            overflow = TextOverflow.Clip
+            overflow = TextOverflow.Clip,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (leftAligned) {
+                        Modifier.padding(horizontal = LyricRowFit.SIDE_GUTTER_DP.dp)
+                    } else {
+                        Modifier
+                    }
+                )
         )
     }
 }

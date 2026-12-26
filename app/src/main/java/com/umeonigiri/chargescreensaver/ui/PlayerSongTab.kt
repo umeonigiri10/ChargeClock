@@ -1103,7 +1103,11 @@ internal fun PlayerSongTabWide(
                         onBackToSong = onOpenLyrics,
                         modifier = Modifier.fillMaxSize(),
                         fontScalePercent = lyricsFontScalePercent,
-                        centerFitContent = true,
+                        // v2.3.12: 依頼「歌詞の左端が曲名・シークバー左端とピシッと揃うように」。
+                        //   内容幅に合わせて中央寄せすると、短い行の曲では歌詞ブロックごと
+                        //   右へずれて中央寄りに見えるため、曲タブでは左端から左揃えで並べる
+                        //   （左揃えの歌詞は曲名・再生位置と同じ左端）。
+                        centerFitContent = false,
                         metricsCache = metricsCache,
                         fitWidthCache = fitWidthCache,
                         allowBackSwipe = false

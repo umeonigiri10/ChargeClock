@@ -88,7 +88,12 @@ internal fun SweptLyricRow(
     lineStartMs: Long = Long.MIN_VALUE,
     lineEndMs: Long = -1L,
     maxLines: Int = LyricsMetrics.CURRENT_MAX_LINES,
-    timingOffsetMs: Int = 0
+    timingOffsetMs: Int = 0,
+    /**
+     * v2.3.12: 歌い終わったあと、現在行の明るい色（`color`）を未歌唱色（`dimColor`）へ
+     * 約350ms かけて戻すか。メインの歌詞は true、背景ボーカルは従来どおり false。
+     */
+    fadeAfterEnd: Boolean = true
 ) {
     // 日本語の文節を1文字ずつに割って、文字の幅の中でも滑らかに進むようにする（v1.6.3）。
     val charWords = remember(words) { WordHighlight.charLevelWords(words) }
@@ -170,6 +175,12 @@ internal fun SweptLyricRow(
         )
     }
     val measurer: TextMeasurer = rememberTextMeasurer()
+
+    // v2.3.12: 歌唱が終わる時刻（最終単語の有効な終了時刻。無ければ有効な lineEndMs）。
+    //   両方不正なら null で、従来どおり減光しない。
+    val songEndMs = remember(words, lineStartMs, lineEndMs) {
+        LyricSungFade.songEndMs(words, lineStartMs, lineEndMs)
+    }
 
     // v1.9.9: カラオケ色を進める位置（後ろへ戻さず・止まらない）。行が変わればやり直す。
     val playhead = remember { LyricPlayhead() }
@@ -286,10 +297,11 @@ internal fun SweptLyricRow(
             // フレームごとに描き直すための依存（値そのものは使わない）。
             frameTick.longValue
             // v1.9.9: 描く位置は [LyricPlayhead] が決める（ちらつき・止まりを無くす）。
+            val clockMs = clockPositionMs()
             val positionMs = playhead.advance(
                 lineStartMs = lineStartMs,
                 lineEndMs = lineEndMs,
-                liveMs = clockPositionMs(),
+                liveMs = clockMs,
                 fallbackMs = fallbackPositionMs,
                 playing = media.isPlaying,
                 nowMs = SystemClock.elapsedRealtime()
@@ -300,12 +312,26 @@ internal fun SweptLyricRow(
                 positionMs = positionMs,
                 spans = spans
             )
+            // v2.3.12: 歌唱が終わったら、現在行の明るい色を未歌唱色へ約350ms で戻す。
+            //   位置は再生位置（一時停止中は止まり、シークで戻れば明るさも戻る）から計算する。
+            //   [LyricPlayhead] は行の終わりで止まるので、終わりを越えた位置も見られるよう
+            //   クランプされない [clockMs] を使う（行の終わりを過ぎると生の再生位置になる）。
+            val endFade = if (fadeAfterEnd) {
+                LyricSungFade.fadeFraction(clockMs, songEndMs)
+            } else {
+                0f
+            }
+            val sungColor = if (endFade > 0f) {
+                LyricSungFade.dimmedColor(color, dimColor, endFade)
+            } else {
+                color
+            }
             // v1.9.32: いま動いているロングトーンの文節（複数可）。
             LyricLongTone.activeSpansInto(activeToneBuffer, longTones, positionMs)
             drawSweptLyric(
                 layout = layout,
                 revealedChars = revealed,
-                sungColor = color,
+                sungColor = sungColor,
                 dimColor = dimColor,
                 top = topPaddingPx,
                 liftPx = liftPx,
@@ -326,6 +352,72 @@ internal fun SweptLyricRow(
                 toneCharItems = toneCharItems
             )
         }
+    }
+}
+
+/**
+ * v2.3.12: 歌い終わったあとに、現在行の明るい色（sungColor）を通常の未歌唱色（dimColor）へ
+ * 滑らかに戻すための計算（端末が無くても確かめられる純粋関数）。
+ *
+ * 依頼（2026-12-26 のメール「歌唱終了後も明るいハイライトが残る」）:
+ * 実際の歌唱が終わった歌詞（Ave Mujica「KiLLKiSS」等）が、次の行へ切り替わるまで
+ * 明るく光ったまま残ることがあった。`LyricSweep.revealedChars()` は最後の単語の
+ * `endMs` を過ぎても行末（`endChar`）を返し続けるため、塗りが満タンのまま止まっていた。
+ *
+ *  - 歌唱の終わりは **最後の有効な単語の終了時刻**（[songEndMs]）。
+ *  - 単語の終了時刻が無い・不正なときだけ、有効な行の終わり（lineEndMs）を使う。
+ *  - 両方とも不明・不正なら null を返し、減光しない（従来の見た目のまま）。
+ *  - [fadeFraction] は再生位置だけから決まるので、一時停止中は進まず、シークで
+ *    終わりより前へ戻れば 0（＝明るいまま）に戻る。
+ */
+internal object LyricSungFade {
+
+    /** 歌唱が終わってから未歌唱色へ戻しきるまでの時間（ms）。 */
+    const val AFTER_END_MS = 350L
+
+    /**
+     * 歌唱が終わる時刻（ms）。最後の単語から順に見て、最初に見つかった有効な終了時刻を
+     * 使う。単語の終了時刻がどれも有効でなければ、有効な [lineEndMs] を使う。
+     * どちらも無効なら null。
+     *
+     * 有効な単語の終了時刻：`endMs > 0` で、`startMs` より前になっていないもの。
+     * 有効な行の終わり：`lineEndMs > 0` で、行の始まり [lineStartMs] より後にあるもの
+     * （[lineStartMs] が不明な [Long.MIN_VALUE] などのときは正の値なら有効）。
+     */
+    fun songEndMs(words: List<WordTiming>, lineStartMs: Long, lineEndMs: Long): Long? {
+        for (i in words.indices.reversed()) {
+            val word = words[i]
+            if (word.endMs > 0L && word.endMs >= word.startMs) return word.endMs
+        }
+        if (lineEndMs > 0L && lineEndMs > lineStartMs) return lineEndMs
+        return null
+    }
+
+    /**
+     * 再生位置 [positionMs] のときの減光の進み（0f = 明るいまま、1f = 完全に未歌唱色）。
+     *
+     * [songEndMs] 以前は 0f。そこから [AFTER_END_MS] かけて 0f→1f へ
+     * 両端がなだらかなカーブ（smoothstep）で進み、それ以降は 1f のまま。
+     */
+    fun fadeFraction(positionMs: Long, songEndMs: Long?): Float {
+        if (songEndMs == null) return 0f
+        val elapsed = positionMs - songEndMs
+        if (elapsed <= 0L) return 0f
+        val t = (elapsed.toFloat() / AFTER_END_MS.toFloat()).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /** 進み [fade]（0f..1f）に合わせて、明るい色 [sungColor] を [dimColor] へ寄せる。 */
+    fun dimmedColor(sungColor: Color, dimColor: Color, fade: Float): Color {
+        val t = if (fade.isFinite()) fade.coerceIn(0f, 1f) else 0f
+        if (t <= 0f) return sungColor
+        if (t >= 1f) return dimColor
+        return Color(
+            red = sungColor.red + (dimColor.red - sungColor.red) * t,
+            green = sungColor.green + (dimColor.green - sungColor.green) * t,
+            blue = sungColor.blue + (dimColor.blue - sungColor.blue) * t,
+            alpha = sungColor.alpha + (dimColor.alpha - sungColor.alpha) * t
+        )
     }
 }
 

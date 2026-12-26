@@ -1127,7 +1127,9 @@ private fun PlayerLyricRow(
                                     lineStartMs = BackgroundLyrics.startMsOf(segment),
                                     lineEndMs = BackgroundLyrics.endMsOf(segment),
                                     maxLines = BACKGROUND_ROW_MAX_LINES,
-                                    timingOffsetMs = timingOffsetMs
+                                    timingOffsetMs = timingOffsetMs,
+                                    // v2.3.12: 背景ボーカルは終了後の減光をしない（既存の表示・消えるタイミングを維持）。
+                                    fadeAfterEnd = false
                                 )
                             } else {
                                 Text(
