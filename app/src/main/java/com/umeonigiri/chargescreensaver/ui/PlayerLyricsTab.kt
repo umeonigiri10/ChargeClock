@@ -216,7 +216,7 @@ internal fun PlayerLyricsTab(
                 LyricsAttributionStack(
                     credit = lyrics.effectiveCreditStack,
                     color = colors.onSurfaceFaint,
-                    fontSize = 9.5.sp,
+                    fontSize = CcType.Micro.sp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp, vertical = 2.dp)
@@ -561,7 +561,7 @@ internal fun PlayerMiniHeader(
                 Text(
                     text = media.title,
                     color = colors.onSurface,
-                    fontSize = 15.sp,
+                    fontSize = CcType.SectionTitle.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -569,7 +569,7 @@ internal fun PlayerMiniHeader(
                 Text(
                     text = media.artist,
                     color = colors.onSurfaceVariant,
-                    fontSize = 11.5.sp,
+                    fontSize = CcType.Label.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

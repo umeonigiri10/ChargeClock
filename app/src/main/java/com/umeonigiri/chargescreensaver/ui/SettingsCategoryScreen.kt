@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -201,11 +202,13 @@ internal fun SettingsCategoryScreen(
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .widthIn(max = 640.dp)
+            // v2.3.16: 最大幅（CcLayout.MaxContentWidth）をトークンにし、広幅では中央に寄せる。
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = CcLayout.MaxContentWidth)
             .fillMaxWidth()
             .systemBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 20.dp)
+            .padding(horizontal = CcSpace.ScreenHorizontal, vertical = CcSpace.XL)
     ) {
         // 戻るピル＋カテゴリータイトル
         Surface(
@@ -215,41 +218,42 @@ internal fun SettingsCategoryScreen(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                // v2.3.16: 左右 14 → 16（CcSpace.L）。Surface(onClick) の 48dp タップ領域はそのまま。
+                modifier = Modifier.padding(horizontal = CcSpace.L, vertical = CcSpace.S)
             ) {
                 Icon(
                     imageVector = AppIcons.ArrowBack,
                     contentDescription = "設定に戻る",
                     tint = colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(CcSpace.XL)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(CcSpace.S))
                 Text(
                     text = "設定",
                     color = colorScheme.onSurface,
-                    fontSize = 13.sp,
+                    fontSize = CcType.Body.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(CcSpace.L))
         Text(
             text = category.title,
             color = colorScheme.onBackground,
-            fontSize = 24.sp,
+            fontSize = CcType.PageTitle.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 6.dp)
+            modifier = Modifier.padding(horizontal = CcSpace.S)
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(CcSpace.XS))
         Text(
             text = category.summary(settings, hasNotificationAccess, atMusicSummary),
             color = colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 6.dp)
+            fontSize = CcType.Label.sp,
+            modifier = Modifier.padding(horizontal = CcSpace.S)
         )
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(CcSpace.XL))
 
         when (category) {
             SettingsCategory.LAYOUT -> LayoutLibraryCategory(
@@ -293,7 +297,7 @@ internal fun SettingsCategoryScreen(
             else -> Unit
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(CcSpace.XXL))
     }
 }
 
@@ -318,12 +322,12 @@ internal fun InteractionCategory(
             if (v) haptics.click()
         }
         SettingsGroupDivider()
-        Column(modifier = Modifier.padding(vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(vertical = CcSpace.S)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("振動の強さ", color = colorScheme.onSurface, fontSize = 15.sp)
+                Text("振動の強さ", color = colorScheme.onSurface, fontSize = CcType.SectionTitle.sp)
                 Text(
                     text = when {
                         !settings.hapticEnabled -> "オフ"
@@ -332,7 +336,7 @@ internal fun InteractionCategory(
                     },
                     color = if (settings.hapticEnabled) colorScheme.primary
                     else colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp,
+                    fontSize = CcType.RowTitle.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -375,32 +379,32 @@ internal fun InteractionCategory(
                     "この端末は振幅制御に非対応のため、振動の長さで強弱を付けます"
                 },
                 color = colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
+                fontSize = CcType.Label.sp,
                 lineHeight = 17.sp
             )
         }
         SettingsGroupDivider()
-        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-            Spacer(modifier = Modifier.height(4.dp))
+        Column(modifier = Modifier.padding(vertical = CcSpace.XS)) {
+            Spacer(modifier = Modifier.height(CcSpace.XS))
             FilledTonalButton(
                 onClick = { haptics.test() },
                 enabled = settings.hapticEnabled && settings.hapticStrength > 0.005f,
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(CcTouch.CompactMin)
             ) {
-                Text("現在の強さで振動をテスト", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("現在の強さで振動をテスト", fontSize = CcType.RowTitle.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(CcSpace.S))
     Text(
         text = "メディア操作・歌詞取得・通知アクセス・充電などの診断は「設定」→「診断」にまとめました。",
         color = colorScheme.onSurfaceVariant,
-        fontSize = 11.sp,
+        fontSize = CcType.Caption.sp,
         lineHeight = 16.sp,
-        modifier = Modifier.padding(horizontal = 6.dp)
+        modifier = Modifier.padding(horizontal = CcSpace.S)
     )
 }

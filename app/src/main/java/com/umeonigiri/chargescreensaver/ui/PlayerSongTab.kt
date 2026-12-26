@@ -320,7 +320,7 @@ internal fun PlayerSongTab(
                         LyricsAttributionText(
                             text = lyrics.attributionLabel,
                             color = colors.onSurfaceFaint,
-                            fontSize = 10.sp,
+                            fontSize = CcType.Micro.sp,
                             onClick = onAttributionClick,
                             links = lyrics.attributionLinks
                         )
@@ -1089,7 +1089,7 @@ internal fun PlayerSongTabWide(
                             LyricsAttributionText(
                                 text = lyrics.attributionLabel,
                                 color = colors.onSurfaceFaint,
-                                fontSize = 10.sp,
+                                fontSize = CcType.Micro.sp,
                                 onClick = onAttributionClick,
                                 links = lyrics.attributionLinks
                             )

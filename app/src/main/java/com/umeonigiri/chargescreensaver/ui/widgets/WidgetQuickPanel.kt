@@ -93,6 +93,7 @@ import com.umeonigiri.chargescreensaver.data.WidgetConfig
 import com.umeonigiri.chargescreensaver.data.WidgetId
 import com.umeonigiri.chargescreensaver.data.WidgetRegistry
 import com.umeonigiri.chargescreensaver.ui.AppIcons
+import com.umeonigiri.chargescreensaver.ui.CcColor
 import com.umeonigiri.chargescreensaver.ui.LocalNotificationBottomLimitPx
 import com.umeonigiri.chargescreensaver.ui.LocalNotificationViewportCapPx
 import com.umeonigiri.chargescreensaver.ui.motionMillis
@@ -198,7 +199,7 @@ internal fun WidgetQuickPanel(
     Surface(
         // v2.3.11: 不透明寄りの地色（98%）。背後にあるスタック切替チップ（1 ニュースカード等）と
         //   重なっても、パネルの文字が透けて読みにくくならないようにする。
-        color = Color(0xFF131317).copy(alpha = 0.98f),
+        color = CcColor.QuickPanelSurface.copy(alpha = 0.98f),
         shape = RoundedCornerShape(cornerRadius),
         // v2.1.13: パネルの余白をタップしても下のカードを選択してしまわないよう受け止める。
         // v2.1.14: テスト用のタグを付ける（見た目・操作は不変）。
@@ -529,7 +530,7 @@ internal fun WidgetSettingsSheet(
     }
 
     Surface(
-        color = Color(0xFF17171A).copy(alpha = 0.97f),
+        color = CcColor.QuickPanelExpandedSurface.copy(alpha = 0.97f),
         shape = RoundedCornerShape(24.dp),
         // v2.1.13: シートの余白をタップしても後ろの scrim で閉じてしまわないよう受け止める。
         // v2.1.14: テスト用のタグを付ける。

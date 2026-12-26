@@ -500,7 +500,7 @@ internal fun NotificationCardSlot(
                         Text(
                             text = "▼ 下へ",
                             color = bodyColor.copy(alpha = 0.9f),
-                            fontSize = 10.sp,
+                            fontSize = CcType.Micro.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -516,8 +516,9 @@ internal fun NotificationCardSlot(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "保留中 ${heldCount}件・しばらくすると戻ります",
-                    color = bodyColor.copy(alpha = 0.55f),
-                    fontSize = 11.sp
+                    // v2.3.16: 0.55 はコントラスト基準（CcAlpha.Caption=0.72）を下回っていた。
+                    color = bodyColor.copy(alpha = CcAlpha.Caption),
+                    fontSize = CcType.Caption.sp
                 )
             }
         }
@@ -727,8 +728,8 @@ internal fun PlayerNotificationArea(
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = "保留中 ${heldCount}件・しばらくすると戻ります",
-                    color = bodyColor.copy(alpha = bodyColor.alpha * 0.55f),
-                    fontSize = 11.sp
+                    color = bodyColor.copy(alpha = bodyColor.alpha * CcAlpha.Caption),
+                    fontSize = CcType.Caption.sp
                 )
             }
         }
@@ -767,8 +768,8 @@ internal fun PlayerNotificationArea(
             ) {
                 Text(
                     text = PlayerModeStyle.notificationHeaderLabel(index, cards.size),
-                    color = bodyColor.copy(alpha = bodyColor.alpha * 0.72f),
-                    fontSize = 11.sp,
+                    color = bodyColor.copy(alpha = bodyColor.alpha * CcAlpha.Caption),
+                    fontSize = CcType.Caption.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )
@@ -777,8 +778,8 @@ internal fun PlayerNotificationArea(
                 if (hint.isNotEmpty()) {
                     Text(
                         text = hint,
-                        color = bodyColor.copy(alpha = bodyColor.alpha * 0.72f),
-                        fontSize = 10.5.sp,
+                        color = bodyColor.copy(alpha = bodyColor.alpha * CcAlpha.Caption),
+                        fontSize = CcType.Caption.sp,
                         maxLines = 1
                     )
                 }
@@ -831,8 +832,8 @@ internal fun PlayerNotificationArea(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "保留中 ${heldCount}件・しばらくすると戻ります",
-                color = bodyColor.copy(alpha = 0.55f),
-                fontSize = 11.sp
+                color = bodyColor.copy(alpha = CcAlpha.Caption),
+                fontSize = CcType.Caption.sp
             )
         }
     }
@@ -1299,8 +1300,8 @@ internal fun NotificationCardView(
                     ) {
                         Text(
                             text = "左で削除・右で保留",
-                            color = bodyColor.copy(alpha = 0.65f),
-                            fontSize = 10.sp
+                            color = bodyColor.copy(alpha = CcAlpha.Caption),
+                            fontSize = CcType.Micro.sp
                         )
                     }
                 }
@@ -1327,7 +1328,7 @@ internal fun NotificationCardView(
                             val isLatest = index == 0
                             Text(
                                 text = messageLine(card, message),
-                                color = if (isLatest) bodyColor else bodyColor.copy(alpha = 0.62f),
+                                color = if (isLatest) bodyColor else bodyColor.copy(alpha = CcAlpha.Caption),
                                 fontSize = if (isLatest) bodyFontSize.sp else (bodyFontSize * 0.92f).sp,
                                 lineHeight = if (isLatest) bodyLineHeight.sp else (bodyLineHeight * 0.92f).sp,
                                 maxLines = if (isLatest) metrics.bodyMaxLines else 1,
@@ -1337,8 +1338,8 @@ internal fun NotificationCardView(
                         if (card.hiddenMessageCount > 0) {
                             Text(
                                 text = "ほか ${card.hiddenMessageCount}件",
-                                color = bodyColor.copy(alpha = 0.5f),
-                                fontSize = 10.sp,
+                                color = bodyColor.copy(alpha = CcAlpha.Caption),
+                                fontSize = CcType.Micro.sp,
                                 maxLines = 1
                             )
                         }
@@ -1413,7 +1414,7 @@ internal fun LiveTimerText(
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = "LIVE",
-                color = color.copy(alpha = 0.7f),
+                color = color.copy(alpha = CcAlpha.Caption),
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp

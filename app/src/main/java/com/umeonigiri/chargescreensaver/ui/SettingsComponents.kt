@@ -177,9 +177,9 @@ internal fun <T> SettingPills(
                 Text(
                     text = label,
                     color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
+                    fontSize = CcType.Label.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                    modifier = Modifier.padding(vertical = CcSpace.S, horizontal = CcSpace.XS),
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -206,16 +206,16 @@ internal fun LyricsTimingSlider(
     val colorScheme = MaterialTheme.colorScheme
     val haptics = currentSettingHaptics()
     val snapped = LyricsTiming.snap(offsetMs)
-    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+    Column(modifier = Modifier.padding(vertical = CcSpace.S)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(title, color = colorScheme.onSurface, fontSize = 15.sp)
+            Text(title, color = colorScheme.onSurface, fontSize = CcType.SectionTitle.sp)
             Text(
                 text = LyricsTiming.label(snapped),
                 color = if (enabled) colorScheme.primary else colorScheme.onSurfaceVariant,
-                fontSize = 14.sp,
+                fontSize = CcType.RowTitle.sp,
                 fontWeight = FontWeight.Medium
             )
         }
@@ -260,17 +260,17 @@ internal fun LyricsTimingSlider(
             Text(
                 text = "-1.00秒（遅く）",
                 color = colorScheme.onSurfaceVariant,
-                fontSize = 10.sp
+                fontSize = CcType.Micro.sp
             )
             Text(
                 text = "0.00秒",
                 color = colorScheme.onSurfaceVariant,
-                fontSize = 10.sp
+                fontSize = CcType.Micro.sp
             )
             Text(
                 text = "+1.00秒（早く）",
                 color = colorScheme.onSurfaceVariant,
-                fontSize = 10.sp
+                fontSize = CcType.Micro.sp
             )
         }
         Text(
@@ -278,7 +278,7 @@ internal fun LyricsTimingSlider(
                 "（カラオケ表示が歌より遅い／早いと感じたときに、0.05秒ずつ動かしてください。" +
                 "シークバーや残り時間は変わりません）",
             color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
+            fontSize = CcType.Caption.sp,
             lineHeight = 16.sp
         )
     }
@@ -294,17 +294,18 @@ internal fun SettingsGroupCard(
         Text(
             text = title,
             color = colorScheme.primary,
-            fontSize = 13.sp,
+            fontSize = CcType.Body.sp,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
+            modifier = Modifier.padding(start = CcSpace.S, bottom = CcSpace.S)
         )
         Surface(
             color = colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(24.dp),
+            // v2.3.16: 角丸 24 → 28（ExpressiveShapes.large = CcRadius.Large）。
+            shape = RoundedCornerShape(CcRadius.Large),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = CcSpace.CardHorizontal, vertical = CcSpace.CardVertical),
                 content = content
             )
         }
@@ -314,18 +315,18 @@ internal fun SettingsGroupCard(
 @Composable
 internal fun SettingInfoRow(title: String, subtitle: String? = null) {
     val colorScheme = MaterialTheme.colorScheme
-    Column(modifier = Modifier.padding(vertical = 8.dp)) {
+    Column(modifier = Modifier.padding(vertical = CcSpace.RowVertical)) {
         Text(
             text = title,
             color = colorScheme.onSurface,
-            fontSize = 13.sp,
+            fontSize = CcType.Body.sp,
             fontWeight = FontWeight.SemiBold
         )
         if (!subtitle.isNullOrBlank()) {
             Text(
                 text = subtitle,
                 color = colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
+                fontSize = CcType.Label.sp,
                 lineHeight = 17.sp
             )
         }
@@ -352,21 +353,21 @@ internal fun <T> SettingSegmentRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .padding(vertical = CcSpace.RowVertical)
     ) {
-        Text(title, color = colorScheme.onSurface, fontSize = 15.sp)
+        Text(title, color = colorScheme.onSurface, fontSize = CcType.SectionTitle.sp)
         if (!subtitle.isNullOrBlank()) {
             Text(
                 text = subtitle,
                 color = colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
+                fontSize = CcType.Caption.sp,
                 lineHeight = 16.sp
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(CcSpace.S))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(CcSpace.S)
         ) {
             options.forEach { (value, label) ->
                 val isSelected = value == selected
@@ -385,14 +386,14 @@ internal fun <T> SettingSegmentRow(
                     Text(
                         text = label,
                         color = when {
-                            !optionEnabled -> colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                            !optionEnabled -> colorScheme.onSurfaceVariant.copy(alpha = CcAlpha.Disabled)
                             isSelected -> colorScheme.onPrimaryContainer
                             else -> colorScheme.onSurfaceVariant
                         },
-                        fontSize = 12.sp,
+                        fontSize = CcType.Label.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier
-                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .padding(vertical = CcSpace.S, horizontal = CcSpace.XS)
                             .fillMaxWidth(),
                         textAlign = TextAlign.Center,
                         maxLines = 1
@@ -416,21 +417,21 @@ internal fun SettingToggle(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = CcSpace.RowVertical),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = CcSpace.M)) {
             Text(
                 text = label,
                 color = colorScheme.onSurface,
-                fontSize = 15.sp
+                fontSize = CcType.SectionTitle.sp
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     color = colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
+                    fontSize = CcType.Label.sp
                 )
             }
         }
@@ -635,15 +636,15 @@ internal fun LyricsProviderRow(
             }
             .background(
                 color = if (dragging) colorScheme.surfaceContainerHigh else Color.Transparent,
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(CcRadius.Small)
             )
             .onGloballyPositioned { layout -> onMeasured(layout.size.height) }
-            .padding(vertical = 8.dp),
+            .padding(vertical = CcSpace.RowVertical),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(width = 34.dp, height = 44.dp)
+                .size(width = 34.dp, height = CcTouch.CompactMin)
                 .then(dragModifier)
                 .semantics {
                     contentDescription = "${provider.displayName}の並び替え（長押しして上下に動かす）"
@@ -656,22 +657,22 @@ internal fun LyricsProviderRow(
                 tint = if (enabled) {
                     colorScheme.onSurfaceVariant
                 } else {
-                    colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    colorScheme.onSurfaceVariant.copy(alpha = CcAlpha.Disabled)
                 },
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(CcSpace.XL)
             )
         }
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = CcSpace.S)) {
             Text(
                 text = "$position. ${provider.displayName}",
                 color = colorScheme.onSurface,
-                fontSize = 15.sp,
+                fontSize = CcType.SectionTitle.sp,
                 fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
             )
             Text(
                 text = LyricsAttribution.settingsSummary(provider),
                 color = colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
+                fontSize = CcType.Caption.sp,
                 lineHeight = 15.sp
             )
         }

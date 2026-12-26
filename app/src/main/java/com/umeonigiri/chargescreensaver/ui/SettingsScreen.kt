@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -663,17 +664,20 @@ internal fun SettingsHomeScreen(
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .widthIn(max = 640.dp)
+            // v2.3.16: 最大幅（CcLayout.MaxContentWidth）をトークンにし、広幅の画面では中央に寄せる
+            //   （Ant Design / M3 のアダプティブ思考。狭幅 360dp では従来どおりいっぱいに使う）。
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = CcLayout.MaxContentWidth)
             .fillMaxWidth()
             .systemBarsPadding()
             // v2.1.2: 「最初の設定画面ではスクロールしないように」— すべての項目が1画面に収まるよう
             //   余白と高さを詰め、縦スクロールを付けない（診断を追加した3行の基本設定も含めて収まる）。
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = CcSpace.ScreenHorizontal, vertical = CcSpace.M)
     ) {
         // M3E ヘッダー
         SettingsHeader()
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(CcSpace.SectionGap))
 
         // v2.1.0: 最上部に「疑似スクリーンセーバーを起動」を目立つボタンとして配置（既存機能は維持）
         Button(
@@ -688,26 +692,27 @@ internal fun SettingsHomeScreen(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                // v2.3.16: 54 → 56（48dp + 8dp）。4dp グリッドに揃える。
+                .height(56.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.PlayArrow,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(CcSpace.XXL)
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(CcSpace.S))
             Text(
                 text = "疑似スクリーンセーバーを起動",
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
+                fontSize = CcType.SectionTitle.sp
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(CcSpace.XS))
         Text(
             text = "ケーブルを刺していないときも、バッテリー駆動のまま時計として使えます",
             color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
+            fontSize = CcType.Caption.sp,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -716,14 +721,14 @@ internal fun SettingsHomeScreen(
         Text(
             text = "プレビューは「疑似」の時間帯設定（デフォルト: $pseudoDefaultName）で開きます",
             color = colorScheme.onSurfaceVariant,
-            fontSize = 10.sp,
+            fontSize = CcType.Micro.sp,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(CcSpace.SectionGap))
 
         // 1) 画面設定（レイアウト / 時間帯切り替え）
         SettingsGroupCard(title = "画面設定") {
@@ -740,7 +745,7 @@ internal fun SettingsHomeScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(CcSpace.S))
 
         // 2) 振動  3) 診断  4) 再生統計（この順番）
         SettingsGroupCard(title = "基本設定") {
@@ -763,7 +768,7 @@ internal fun SettingsHomeScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(CcSpace.SectionGap))
 
         // v2.1.1: トップの「その他の設定」カードは削除した（依頼：「最初の設定画面からはその他の設定を消して」）。
         //   共通設定（音楽プレーヤー・歌詞・ニュース・通知・時計・画面・自動化・充電）は
@@ -772,7 +777,7 @@ internal fun SettingsHomeScreen(
         // 端末の設定へのショートカット
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(CcSpace.S)
         ) {
             FilledTonalButton(
                 onClick = {
@@ -782,15 +787,15 @@ internal fun SettingsHomeScreen(
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .height(CcTouch.CompactMin)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(CcSpace.XL)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("セーバー設定", fontSize = 13.sp, maxLines = 1)
+                Spacer(modifier = Modifier.width(CcSpace.XS))
+                Text("セーバー設定", fontSize = CcType.Body.sp, maxLines = 1)
             }
 
             FilledTonalButton(
@@ -801,31 +806,31 @@ internal fun SettingsHomeScreen(
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .height(CcTouch.CompactMin)
             ) {
                 Icon(
                     imageVector = AppIcons.MusicNote,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(CcSpace.XL)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(CcSpace.XS))
                 Text(
                     text = if (hasNotificationAccess) "音楽連携: ON" else "音楽連携を許可",
-                    fontSize = 13.sp,
+                    fontSize = CcType.Body.sp,
                     maxLines = 1
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(CcSpace.S))
         Text(
             text = "使い方：「セーバー設定」から「ChargeClock スクリーンセーバー」を選択し、起動タイミングを「充電中」に設定してください。",
             color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
+            fontSize = CcType.Caption.sp,
             lineHeight = 15.sp,
-            modifier = Modifier.padding(horizontal = 6.dp)
+            modifier = Modifier.padding(horizontal = CcSpace.S)
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(CcSpace.S))
     }
 }
 
@@ -834,32 +839,33 @@ internal fun SettingsHeader() {
     val colorScheme = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(horizontal = 4.dp)
+        modifier = Modifier.padding(horizontal = CcSpace.XS)
     ) {
         Surface(
             color = colorScheme.primaryContainer,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.size(42.dp)
+            // v2.3.16: 角丸 14 → 12（CcRadius.Small）、大きさ 42 → 44（タップ領域と揃える）。
+            shape = RoundedCornerShape(CcRadius.Small),
+            modifier = Modifier.size(CcTouch.CompactMin)
         ) {
             Icon(
                 imageVector = AppIcons.Bolt,
                 contentDescription = null,
                 tint = colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(9.dp)
+                modifier = Modifier.padding(10.dp)
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(CcSpace.M))
         Column {
             Text(
                 text = "ChargeClock",
                 color = colorScheme.onBackground,
-                fontSize = 24.sp,
+                fontSize = CcType.PageTitle.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = "M3E / Material You 対応スクリーンセーバー",
                 color = colorScheme.onSurfaceVariant,
-                fontSize = 11.sp
+                fontSize = CcType.Caption.sp
             )
         }
     }
@@ -877,9 +883,10 @@ internal fun SettingsCategoryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            // v2.3.16: 角丸 18 → 20（CcRadius.Medium）、上下余白 7 → 8（4dp グリッド）。
+            .clip(RoundedCornerShape(CcRadius.Medium))
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 7.dp),
+            .padding(horizontal = CcSpace.XS, vertical = CcSpace.RowVertical),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
@@ -892,22 +899,22 @@ internal fun SettingsCategoryRow(
                     imageVector = categoryIcon(category),
                     contentDescription = null,
                     tint = colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(CcSpace.XL)
                 )
             }
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(CcSpace.M))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = category.title,
                 color = colorScheme.onSurface,
-                fontSize = 14.sp,
+                fontSize = CcType.RowTitle.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = summary,
                 color = colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
+                fontSize = CcType.Caption.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -916,7 +923,7 @@ internal fun SettingsCategoryRow(
             imageVector = AppIcons.ChevronRight,
             contentDescription = null,
             tint = colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(CcSpace.XL)
         )
     }
 }

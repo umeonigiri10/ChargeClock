@@ -372,7 +372,7 @@ internal fun NewsSettingsEditor(
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(42.dp)
+                    .height(CcTouch.CompactMin)
             ) {
                 Icon(
                     imageVector = AppIcons.Add,

@@ -242,8 +242,8 @@ internal fun LyricProviderSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 0.dp, bottom = 18.dp)
+                            .padding(horizontal = CcSpace.L)
+                            .padding(top = 0.dp, bottom = CcSpace.L)
                     ) {
                         // 上部（つまみ・タイトル・曲名・状態・出典リンク）は下スワイプで閉じる領域。
                         //   一覧（スクロール）より上の独立した領域に draggable を付けているので、
@@ -276,11 +276,11 @@ internal fun LyricProviderSheet(
                                     )
                             )
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(CcSpace.Hair))
                         Text(
                             text = "歌詞の提供元",
                             color = colors.onSurface,
-                            fontSize = 18.sp,
+                            fontSize = CcType.SheetTitle.sp,
                             fontWeight = FontWeight.Bold
                         )
                         if (songTitle.isNotBlank()) {
@@ -289,20 +289,20 @@ internal fun LyricProviderSheet(
                             } else {
                                 songTitle
                             }
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(CcSpace.Hair))
                             Text(
                                 text = songLine,
                                 color = colors.onSurfaceVariant,
-                                fontSize = 12.5.sp,
+                                fontSize = CcType.Label.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(CcSpace.S))
                         Text(
                             text = providerSheetStatus(lyricsState, selectedProvider, availability),
                             color = colors.primary,
-                            fontSize = 12.sp,
+                            fontSize = CcType.Label.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.testTag("lyricProviderStatus")
                         )
@@ -315,7 +315,7 @@ internal fun LyricProviderSheet(
                             )
                         }
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(CcSpace.S))
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -364,12 +364,12 @@ internal fun LyricProviderSheet(
                                 onClick = { onSelect(LyricsProvider.LOCAL) }
                             )
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(CcSpace.S))
                         Text(
                             text = "選んだ提供元で、この曲の歌詞をすぐ取り直します。別の曲に替わると自動に戻ります。",
-                            color = colors.onSurfaceVariant.copy(alpha = 0.8f),
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.sp
+                            color = colors.onSurfaceVariant.copy(alpha = CcAlpha.Caption),
+                            fontSize = CcType.Caption.sp,
+                            lineHeight = 15.sp
                         )
                     }
                 }
@@ -396,12 +396,12 @@ private fun ProviderSourceLinks(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(CcSpace.Hair)
     ) {
         Text(
             text = attributionText,
             color = colors.onSurfaceVariant,
-            fontSize = 11.5.sp,
+            fontSize = CcType.Caption.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -411,17 +411,18 @@ private fun ProviderSourceLinks(
             TextButton(
                 onClick = { openUrl(link.url) },
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    horizontal = 4.dp,
+                    horizontal = CcSpace.XS,
                     vertical = 0.dp
                 ),
+                // v2.3.16: 28dp は最小タップ領域（44dp）を下回っていたため 44dp へ拡大。
                 modifier = Modifier
-                    .heightIn(min = 28.dp)
+                    .heightIn(min = CcTouch.CompactMin)
                     .testTag("lyricProviderLink_${link.text}")
             ) {
                 Text(
                     text = "🔗 ${link.text}",
                     color = colors.primary,
-                    fontSize = 12.sp,
+                    fontSize = CcType.Label.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -482,14 +483,14 @@ private fun ProviderOptionRow(
         onClick = onClick,
         color = if (selected) colors.primaryContainer else colors.surfaceContainer,
         contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(CcRadius.Row),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("lyricProviderOption_$title")
             .alpha(if (dimmed) 0.45f else 1f)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = CcSpace.M, vertical = CcSpace.M),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 選択印（丸＋チェック）
@@ -514,13 +515,13 @@ private fun ProviderOptionRow(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(CcSpace.M))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title,
                         color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-                        fontSize = 14.sp,
+                        fontSize = CcType.RowTitle.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -531,7 +532,7 @@ private fun ProviderOptionRow(
                         Text(
                             text = "表示中",
                             color = colors.primary,
-                            fontSize = 10.5.sp,
+                            fontSize = CcType.Micro.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -539,8 +540,8 @@ private fun ProviderOptionRow(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = badgeText,
-                            color = colors.onSurfaceVariant.copy(alpha = 0.8f),
-                            fontSize = 10.sp,
+                            color = colors.onSurfaceVariant.copy(alpha = CcAlpha.Caption),
+                            fontSize = CcType.Micro.sp,
                             maxLines = 1
                         )
                     }
@@ -548,11 +549,11 @@ private fun ProviderOptionRow(
                 Text(
                     text = subtitle,
                     color = if (selected) {
-                        colors.onPrimaryContainer.copy(alpha = 0.78f)
+                        colors.onPrimaryContainer.copy(alpha = CcAlpha.Secondary)
                     } else {
                         colors.onSurfaceVariant
                     },
-                    fontSize = 11.sp,
+                    fontSize = CcType.Caption.sp,
                     lineHeight = 14.5.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis

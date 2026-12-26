@@ -178,15 +178,16 @@ internal data class PlayerM3Colors(
             val containerIsLight = container.luminanceLike() * container.alpha > 0.5f
             return PlayerM3Colors(
                 onSurface = text.copy(alpha = alpha(1f)),
-                onSurfaceVariant = text.copy(alpha = alpha(0.66f)),
-                onSurfaceFaint = text.copy(alpha = alpha(0.42f)),
+                // v2.3.16: 第2階層の文字と補足の下限をコントラスト基準（CcAlpha）へ揃えた。
+                onSurfaceVariant = text.copy(alpha = alpha(CcAlpha.Secondary)),
+                onSurfaceFaint = text.copy(alpha = alpha(0.58f)),
                 // 再生ボタン＝M3E の primary（白地に黒の記号）
                 primary = PlayerM3.mix(colorScheme.primary, tint, 0.10f).copy(alpha = alpha(0.94f)),
                 onPrimary = colorScheme.onPrimary.copy(alpha = alpha(1f)),
                 // 選択中のピル＝primaryContainer（ジャケットの色を混ぜたトーン）
                 primaryContainer = container,
                 onPrimaryContainer = if (containerIsLight) {
-                    Color(0xFF101012).copy(alpha = alpha(1f))
+                    CcColor.OnLightContainer.copy(alpha = alpha(1f))
                 } else {
                     colorScheme.onPrimaryContainer.copy(alpha = alpha(1f))
                 },
@@ -198,7 +199,7 @@ internal data class PlayerM3Colors(
                 surfaceContainerHighest = PlayerM3.tonal(accent, alpha(0.22f)),
                 outline = text.copy(alpha = alpha(0.30f)),
                 outlineVariant = text.copy(alpha = alpha(0.16f)),
-                panelOverlay = PlayerM3.mix(Color(0xFF101014), tint, 0.18f).copy(alpha = alpha(1f))
+                panelOverlay = PlayerM3.mix(CcColor.PanelOverlayBase, tint, 0.18f).copy(alpha = alpha(1f))
             )
         }
     }

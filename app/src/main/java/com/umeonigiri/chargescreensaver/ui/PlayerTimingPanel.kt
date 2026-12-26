@@ -196,7 +196,8 @@ internal fun PlayerTimingPanel(
                     indication = null
                 ) { }
         ) {
-            Column(modifier = Modifier.padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 14.dp)) {
+            // v2.3.16: 余白を 4dp グリッド（CcSpace）へ揃えた（18/12/10/14 → 16/12/8/16）。
+            Column(modifier = Modifier.padding(start = CcSpace.L, end = CcSpace.M, top = CcSpace.S, bottom = CcSpace.L)) {
                 // v2.2.1: 横画面左ペイン（38%）の狭い幅でも×ボタンが押し潰されないよう、
                 //   1行目は「見出し（weight で残り幅・省略あり）＋右端に固定幅の×ボタン」だけにする。
                 Row(
@@ -206,16 +207,17 @@ internal fun PlayerTimingPanel(
                     Text(
                         text = "この曲の歌詞タイミング",
                         color = colors.onSurfaceVariant,
-                        fontSize = 12.sp,
+                        fontSize = CcType.Label.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    // v2.1.15: ⌄ から ×（Close）ボタンへ。タップしやすい 36dp の丸ボタン。
+                    // v2.1.15: ⌄ から ×（Close）ボタンへ。タップしやすい丸ボタン。
                     //   シートだけを閉じる（操作バーのボタンをもう一度押しても閉じる）。
                     // v2.2.1: 地色を一段明るく・縁取りと白いアイコンで、暗いパネル上でも
                     //   はっきり見えるようにする。
+                    // v2.3.16: 36dp は最小タップ領域（44dp）を下回っていたため 44dp へ拡大。
                     Surface(
                         onClick = onClose,
                         shape = CircleShape,
@@ -223,8 +225,8 @@ internal fun PlayerTimingPanel(
                         contentColor = colors.onSurface,
                         border = BorderStroke(1.dp, colors.outline),
                         modifier = Modifier
-                            .padding(start = 6.dp)
-                            .size(36.dp)
+                            .padding(start = CcSpace.S)
+                            .size(CcTouch.CompactMin)
                             .testTag("playerTimingClose")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -248,27 +250,31 @@ internal fun PlayerTimingPanel(
                     Text(
                         text = TrackTiming.label(offsetMs),
                         color = colors.onSurface,
-                        fontSize = 12.sp,
+                        fontSize = CcType.Label.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     if (saved && onReset != null) {
+                        // v2.3.16: 文字だけの小さな当たり判定（約20dp）だった「共通に戻す」を
+                        //   44dp の高さのタップ領域へ広げ、文字は上下中央に置く。
                         Text(
                             text = "共通に戻す",
                             color = colors.primary,
-                            fontSize = 11.sp,
+                            fontSize = CcType.Caption.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .heightIn(min = CcTouch.CompactMin)
+                                .wrapContentHeight(Alignment.CenterVertically)
+                                .clip(RoundedCornerShape(CcRadius.Small))
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                     onClick = onReset
                                 )
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .padding(horizontal = CcSpace.S)
                         )
                     }
                 }
@@ -303,16 +309,17 @@ internal fun PlayerTimingPanel(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    // v2.3.16: 薄すぎた凡例（onSurfaceFaint 10sp）を第2階層の色とサイズへ。
                     Text(
                         text = "遅く −",
-                        color = colors.onSurfaceFaint,
-                        fontSize = 10.sp
+                        color = colors.onSurfaceVariant,
+                        fontSize = CcType.Micro.sp
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
                         text = "＋ 早く",
-                        color = colors.onSurfaceFaint,
-                        fontSize = 10.sp
+                        color = colors.onSurfaceVariant,
+                        fontSize = CcType.Micro.sp
                     )
                 }
             }

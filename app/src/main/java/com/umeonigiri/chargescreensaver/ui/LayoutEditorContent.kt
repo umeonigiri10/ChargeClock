@@ -521,7 +521,7 @@ internal fun LayoutEditorContent(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(CcTouch.CompactMin)
                 ) {
                     Text("全画面でプレビュー（保存前の内容で確認）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -607,7 +607,7 @@ internal fun LayoutEditorContent(
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp)
+                            .height(CcTouch.CompactMin)
                     ) {
                         Text("プリセットに追加（マイプリセット）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -659,7 +659,7 @@ internal fun LayoutEditorContent(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(CcTouch.CompactMin)
                 ) {
                     Text("他のレイアウトから設定をコピー（取り込み）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -673,7 +673,7 @@ internal fun LayoutEditorContent(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(CcTouch.CompactMin)
                 ) {
                     Text("このレイアウトの設定を他のレイアウトへペースト", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -1093,7 +1093,7 @@ internal fun LayoutEditorContent(
                             shapes = ButtonDefaults.shapes(),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
+                                .height(CcTouch.CompactMin)
                         ) {
                             Text("配置を自由編集（Custom）に変換", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -1233,7 +1233,7 @@ internal fun LayoutEditorContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp)
-                                    .height(38.dp)
+                                    .height(CcTouch.CompactMin)
                             ) {
                                 Text(
                                     text = if (expandedWidgets[id] == true) "閉じる" else "サイズ・透明度・位置を調整",
@@ -1545,7 +1545,7 @@ internal fun LayoutEditorContent(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp)
+                            .height(CcTouch.CompactMin)
                     ) { Text("保存して戻る", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                     FilledTonalButton(
                         onClick = {
@@ -1562,7 +1562,7 @@ internal fun LayoutEditorContent(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp)
+                            .height(CcTouch.CompactMin)
                     ) { Text("破棄して戻る", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                     TextButton(
                         onClick = {
@@ -1886,7 +1886,7 @@ internal fun LayoutNotificationEditor(
                 },
                 enabled = detail.notificationEnabled,
                 shapes = ButtonDefaults.shapes(),
-                modifier = Modifier.height(40.dp)
+                modifier = Modifier.height(CcTouch.CompactMin)
             ) {
                 Text("選ぶ", fontSize = 13.sp)
             }

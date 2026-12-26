@@ -36,16 +36,19 @@ internal data class CardMetrics(
 )
 
 /** 画面下部に並ぶ枚数 [count] に応じた寸法。 */
+// v2.3.16: 余白・角丸・文字サイズを 4dp グリッド / Typography Scale（CcSpace / CcRadius / CcType）へ寄せた。
+//   13/7/9/3 などの端数を 12/8/8/4 へ揃え、3枚以上はさらに一段詰める（垂直余白 6）ことで
+//   枚数が増えるほど小さくなる階層は保っている。
 internal fun cardMetrics(count: Int): CardMetrics = when {
     count <= 1 -> CardMetrics(
         avatarSize = 46.dp,
         cornerRadius = 22.dp,
-        paddingHorizontal = 16.dp,
-        paddingVertical = 13.dp,
-        headerGap = 7.dp,
+        paddingHorizontal = CcSpace.CardHorizontal,
+        paddingVertical = CcSpace.CardVertical,
+        headerGap = CcSpace.S,
         badgeFontSize = 11f,
-        badgePaddingHorizontal = 8.dp,
-        badgePaddingVertical = 3.dp,
+        badgePaddingHorizontal = CcSpace.S,
+        badgePaddingVertical = CcSpace.XS,
         titleFontSize = 17f,
         bodyFontSize = 14f,
         bodyLineHeight = 19f,
@@ -56,15 +59,15 @@ internal fun cardMetrics(count: Int): CardMetrics = when {
     )
     count == 2 -> CardMetrics(
         avatarSize = 34.dp,
-        cornerRadius = 18.dp,
-        paddingHorizontal = 13.dp,
-        paddingVertical = 9.dp,
-        headerGap = 4.dp,
+        cornerRadius = 20.dp,
+        paddingHorizontal = CcSpace.M,
+        paddingVertical = CcSpace.S,
+        headerGap = CcSpace.XS,
         badgeFontSize = 10f,
-        badgePaddingHorizontal = 7.dp,
-        badgePaddingVertical = 2.dp,
-        titleFontSize = 14.5f,
-        bodyFontSize = 12.5f,
+        badgePaddingHorizontal = CcSpace.S,
+        badgePaddingVertical = CcSpace.Hair,
+        titleFontSize = 14f,
+        bodyFontSize = 12f,
         bodyLineHeight = 16f,
         bodyMaxLines = 1,
         elevation = 3.dp,
@@ -74,12 +77,12 @@ internal fun cardMetrics(count: Int): CardMetrics = when {
     else -> CardMetrics(
         avatarSize = 30.dp,
         cornerRadius = 16.dp,
-        paddingHorizontal = 12.dp,
-        paddingVertical = 8.dp,
-        headerGap = 3.dp,
+        paddingHorizontal = CcSpace.M,
+        paddingVertical = 6.dp,
+        headerGap = CcSpace.XS,
         badgeFontSize = 9.5f,
-        badgePaddingHorizontal = 6.dp,
-        badgePaddingVertical = 1.dp,
+        badgePaddingHorizontal = CcSpace.S,
+        badgePaddingVertical = CcSpace.Hair,
         titleFontSize = 13.5f,
         bodyFontSize = 11.5f,
         bodyLineHeight = 14.5f,
@@ -108,16 +111,16 @@ internal fun cardMetrics(count: Int): CardMetrics = when {
  */
 internal fun playerCardMetrics(): CardMetrics = cardMetrics(1).copy(
     paddingVertical = 10.dp,
-    headerGap = 5.dp,
+    headerGap = CcSpace.XS,
     bodyLineHeight = 18f,
     elevation = 0.dp
 )
 
-/** カード同士の間隔。1枚のときは不要なので 0。 */
+/** カード同士の間隔。1枚のときは不要なので 0。v2.3.16: 7/6 → 8/4（4dp グリッド）。 */
 internal fun cardGap(count: Int): Dp = when {
     count <= 1 -> 0.dp
-    count == 2 -> 7.dp
-    else -> 6.dp
+    count == 2 -> CcSpace.CardGap
+    else -> CcSpace.XS
 }
 
 /**

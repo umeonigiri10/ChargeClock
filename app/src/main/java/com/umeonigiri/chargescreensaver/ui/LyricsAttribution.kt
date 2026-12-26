@@ -79,7 +79,7 @@ object LyricsAttribution {
     const val FONT_SIZE_SP = 9.5f
 
     /** クレジットの不透明度（前後行の色に対してさらに薄くする）。 */
-    const val ALPHA = 0.65f
+    const val ALPHA = 0.72f
 
     /** クレジットをタップできるときの最小の高さ（dp・v2.2.5）。 */
     const val MIN_TOUCH_DP = 24f

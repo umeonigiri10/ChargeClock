@@ -308,7 +308,7 @@ internal fun LayoutScheduleCategory(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(CcTouch.CompactMin)
                 ) {
                     Text("デフォルトレイアウトを変更（現在: $defaultName）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -407,7 +407,7 @@ internal fun LayoutScheduleCategory(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(CcTouch.CompactMin)
                 ) {
                     Text(
                         text = if (plan.bands.size >= LayoutTimeBandRules.MAX_BANDS) {

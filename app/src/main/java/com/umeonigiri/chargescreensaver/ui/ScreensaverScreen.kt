@@ -2272,16 +2272,18 @@ fun ScreensaverScreen(
                     }
                 }
                 if (layoutEditMode) {
-                    val barShape = RoundedCornerShape(26.dp)
-                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 44.dp) {
+                    // v2.3.16: 編集バーの地色・角丸・余白をトークンへ揃えた
+                    //   （角丸 26 → 28 = CcRadius.Large、余白 6/3 → 8/4、地色 = CcColor.EditBarSurface）。
+                    val barShape = RoundedCornerShape(CcRadius.Large)
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides CcTouch.CompactMin) {
                         FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF1B1B1F).copy(alpha = 0.97f), barShape)
+                                .background(CcColor.EditBarSurface.copy(alpha = CcAlpha.Smoke), barShape)
                                 .border(1.dp, Color.White.copy(alpha = 0.22f), barShape)
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                .padding(horizontal = CcSpace.S, vertical = CcSpace.XS),
+                            horizontalArrangement = Arrangement.spacedBy(CcSpace.XS),
+                            verticalArrangement = Arrangement.spacedBy(CcSpace.Hair)
                         ) {
                             barItems.forEach { item -> item() }
                         }
@@ -2314,23 +2316,24 @@ fun ScreensaverScreen(
                         .fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+                        modifier = Modifier.padding(start = CcSpace.L, end = CcSpace.XS, top = CcSpace.XS, bottom = CcSpace.XS),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "レイアウト編集：タップで選択（選択中のカードをもう一度タップでカード設定、またはクイックパネルの「カード設定」）→ そのままドラッグで移動（未選択は長押し）、別のカードに重ねて離すとスタックに合体（上部の合体 ON/OFF で切替・本番は上下スワイプで交代）、右辺=幅・下辺=高さ・右下=両方のハンドルで自由リサイズ、クイックパネルは左のグリップで移動、上部の＋でパーツ追加",
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = CcType.Caption.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(vertical = 4.dp)
+                                .padding(vertical = CcSpace.XS)
                         )
                         // 案内カードの右上（右端）の「×」ボタン。タップで確認ポップアップを出す。
+                        // v2.3.16: 36dp → 44dp（最小タップ領域）。
                         IconButton(
                             onClick = { layoutEditGuideDialogOpen = true },
                             shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(CcTouch.CompactMin)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,

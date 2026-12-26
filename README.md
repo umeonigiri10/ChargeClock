@@ -16,7 +16,7 @@ Android 標準の `DreamService` を使い、充電中に起動します。AMOLE
 - **歌詞提供元**：LRC.RED / AMLL / Better Lyrics / Unison / LRCLIB / lrcmux と「自分のファイル」（v2.2.10 で非公式ルートの QQ Music・NetEase Cloud Music・KuGou をコードから削除。v2.3.0 で lrcmux の KuGou 等由来も除外し、Unison は ETag / `If-None-Match` で再検証）。設定で有効・無効と優先順を変更可能。`Lyrics by 〜` のクレジットから曲単位で提供元を切り替え可能
 - **オーディオビジュアライザー**：Android 標準 `Visualizer` による 30fps 対数バンド FFT（曲タブと通常画面）
 - **メッセージ通知**：選択したアプリの通知をカード表示。アプリ・会話単位のまとめ、スワイプ削除／保留
-- **デザイン**：Material You ダイナミックカラー、モノクロ表示、壁紙／アルバムアート由来の配色、アンビエント、動きの強さ調整
+- **デザイン**：Material You ダイナミックカラー、モノクロ表示、壁紙／アルバムアート由来の配色、アンビエント、動きの強さ調整。v2.3.16 から、Material 3 Expressive を主軸に 6 つのデザインシステムの考え方（Apple HIG / Google Material Design 3 / Microsoft Fluent 2 / IBM Carbon / Atlassian Design System / Ant Design）をまとめたデザインシステム基準（[`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md)）でトークン・余白・タップ領域・コントラストを統一しています
 - **明るさ・焼き付き防止**：画面輝度、ピクセルシフト、夜間減光、省電力表示、充電ケーブル抜去での終了
 - **RSS ニュース**：RSS 2.0 / RSS 1.0 / Atom の汎用ビューア（カード／テロップ）。フィードは利用者が登録
 - **再生統計**：再生時間・回数、月別／年別、Top 曲・アーティスト、直近 7 日グラフ、共有カード
@@ -134,6 +134,7 @@ gradle testDebugUnitTest
 ## ドキュメント
 
 - [`docs/LYRICS_AUDIT.md`](docs/LYRICS_AUDIT.md) — 歌詞提供元の全経路監査（利用条件・クレジット・キャッシュ・v2.3.0 での lrcmux 除外と Unison ETag 対応）
+- [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) — デザインシステム基準（M3E 主軸・6つの公式デザインシステムの参照・トークン・スペーシング・タイポグラフィ・アクセシビリティ・レスポンシブ、v2.3.16）
 - [`docs/LYRICS_METADATA_DESIGN.md`](docs/LYRICS_METADATA_DESIGN.md) — 提供元情報（provider / songId / providerUrl / submitter / submitterUrl / etag / fetchedAt / licenseStatus）を失わないデータ設計と v2.3.0 実装状況
 - [`docs/LICENSES_AUDIT.md`](docs/LICENSES_AUDIT.md) — 依存ライブラリと AMLL・各プロジェクトのライセンス監査、GPL-3.0-only 確定の記録
 - [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) — プライバシーポリシー（ドラフト）

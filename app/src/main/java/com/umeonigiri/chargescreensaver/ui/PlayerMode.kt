@@ -1137,7 +1137,7 @@ internal fun PlayerMode(
                                                         LyricsAttributionStack(
                                                             credit = lyrics.effectiveCreditStack,
                                                             color = colors.onSurfaceFaint,
-                                                            fontSize = 10.sp,
+                                                            fontSize = CcType.Micro.sp,
                                                             modifier = Modifier
                                                                 .fillMaxWidth(
                                                                     PlayerModeStyle
@@ -1438,11 +1438,11 @@ internal fun PlayerHeaderRow(
                 )
             }
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(CcSpace.M))
         Text(
             text = timeText,
             color = colors.onSurface,
-            fontSize = 25.sp,
+            fontSize = CcType.ClockHeader.sp,
             fontWeight = FontWeight.SemiBold,
             style = TextStyle(fontFeatureSettings = "tnum", letterSpacing = (-0.4).sp),
             maxLines = 1
@@ -1453,13 +1453,13 @@ internal fun PlayerHeaderRow(
                 imageVector = AppIcons.Bolt,
                 contentDescription = null,
                 tint = colors.onSurface.copy(alpha = colors.onSurface.alpha * 0.92f),
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(CcSpace.L)
             )
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(CcSpace.XS))
             Text(
                 text = batteryLine,
                 color = colors.onSurfaceVariant,
-                fontSize = 12.5.sp,
+                fontSize = CcType.Label.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 softWrap = false,

@@ -98,11 +98,17 @@ internal object PlayerModeStyle {
         return if (inset > 0f) max(CONTENT_BOTTOM_PADDING_DP, inset + 8f) else CONTENT_BOTTOM_PADDING_DP
     }
 
-    /** ヘッダー行の高さ（dp）。閉じるボタンの直径で決まる。 */
-    const val HEADER_HEIGHT_DP = 40f
+    /**
+     * ヘッダー行の高さ（dp）。閉じるボタンの直径で決まる。
+     * v2.3.16: 38dp → 44dp のタップ領域（[CcTouch.CompactMin]）に合わせて 40 → 44。
+     */
+    const val HEADER_HEIGHT_DP = 44f
 
-    /** 閉じるボタン（⌄）の直径（dp）。 */
-    const val CLOSE_BUTTON_SIZE_DP = 38f
+    /**
+     * 閉じるボタン（⌄）の直径（dp）。
+     * v2.3.16: 38 → 44。HIG 44pt / Atlassian 44px に合わせた最小タップ領域。
+     */
+    const val CLOSE_BUTTON_SIZE_DP = 44f
 
     /** 閉じるボタンの中の記号の大きさ（dp）。 */
     const val CLOSE_ICON_SIZE_DP = 22f
@@ -124,8 +130,8 @@ internal object PlayerModeStyle {
     /** 曲名の文字サイズ（sp）。 */
     const val TITLE_FONT_SIZE_SP = 26f
 
-    /** 歌手名の文字サイズ（sp）。 */
-    const val ARTIST_FONT_SIZE_SP = 14.5f
+    /** 歌手名の文字サイズ（sp）。v2.3.16: 14.5 → 14（[CcType.RowTitle] の役割に統一）。 */
+    const val ARTIST_FONT_SIZE_SP = 14f
 
     /** ジャケットと曲名のあいだ（dp）。 */
     const val ART_TO_TITLE_GAP_DP = 20f
@@ -185,11 +191,14 @@ internal object PlayerModeStyle {
     /** 再生／一時停止の記号が、ボタンの直径に占める割合（v1.9.7）。 */
     const val PLAY_ICON_FRACTION = PLAY_ICON_DP / PLAY_BUTTON_DP
 
-    /** 外側の機能ボタン（-10秒・タイミング調整）のタップ領域（dp）。 */
-    const val OUTER_BUTTON_DP = 46f
+    /**
+     * 外側の機能ボタン（-10秒・タイミング調整）のタップ領域（dp）。
+     * v2.3.16: 46 → 48。M3 の最小タップ領域（[CcTouch.MinTarget]）へ揃えた。
+     */
+    const val OUTER_BUTTON_DP = 48f
 
-    /** ジャケットの角丸（dp）。上品な丸み。 */
-    const val ART_CORNER_DP = 18f
+    /** ジャケットの角丸（dp）。上品な丸み。v2.3.16: 18 → 20（[CcRadius.Artwork]）。 */
+    const val ART_CORNER_DP = 20f
 
     /** ジャケットの影の高さ（dp）。 */
     const val ART_SHADOW_DP = 26f

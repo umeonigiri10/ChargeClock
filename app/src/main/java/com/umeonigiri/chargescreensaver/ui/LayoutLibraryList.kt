@@ -239,7 +239,7 @@ internal fun LayoutLibraryCategory(
                         repository?.dismissMigrationNotices()
                     },
                     shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.height(38.dp)
+                    modifier = Modifier.height(CcTouch.CompactMin)
                 ) { Text("確認して閉じる", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
             }
             Spacer(modifier = Modifier.height(14.dp))
@@ -486,7 +486,7 @@ internal fun LayoutLibraryCategory(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(CcTouch.CompactMin)
                 ) {
                     Text(
                         text = if (library.savedLayouts.size >= LayoutLibrary.MAX_SAVED_LAYOUTS) {
@@ -650,7 +650,7 @@ internal fun LayoutLibraryCategory(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(CcTouch.CompactMin)
                 ) { Text("すべて初期状態にリセット", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
