@@ -149,6 +149,7 @@ data class LyricsPreferences(
     val alignment: LyricsAlignment = LyricsAlignment.CENTER,
     val boldCurrent: Boolean = true,
     val showInterludeDots: Boolean = true,
+    /** v2.3.17: 提供元表記は必須表示のため常に true（保存値が false でも読み込み時に true に戻す）。 */
     val showAttribution: Boolean = true,
     val attributionPosition: LyricsAttributionPosition = LyricsAttributionPosition.MEDIA_TOP_RIGHT,
     val providerOrder: List<LyricsProvider> = LyricsProvider.DEFAULT_ORDER,
@@ -234,7 +235,8 @@ object LyricsPreferencesStorage {
         ),
         boldCurrent = getBoolean(KEY_BOLD_CURRENT, true),
         showInterludeDots = getBoolean(KEY_INTERLUDE_DOTS, true),
-        showAttribution = getBoolean(KEY_ATTRIBUTION, true),
+        // v2.3.17: 提供元表記は必須表示。古い保存値が false でも常に true として読む。
+        showAttribution = true,
         attributionPosition = enumOrDefault(
             name = getString(KEY_ATTRIBUTION_POSITION),
             fallback = LyricsAttributionPosition.MEDIA_TOP_RIGHT
@@ -289,7 +291,8 @@ object LyricsPreferencesStorage {
         KEY_SHOW to preferences.showLyrics,
         KEY_BOLD_CURRENT to preferences.boldCurrent,
         KEY_INTERLUDE_DOTS to preferences.showInterludeDots,
-        KEY_ATTRIBUTION to preferences.showAttribution
+        // v2.3.17: 保存済みの false も true で上書きする（提供元表記は常に表示）。
+        KEY_ATTRIBUTION to true
     )
 
     /** v1.6.9: 数値の設定（歌詞のタイミング調整・v1.9.2 の歌詞の大きさ）。 */

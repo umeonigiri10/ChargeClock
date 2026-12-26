@@ -121,7 +121,12 @@ internal fun PlayerLyricShelfView(
      * もう一度計測しないための入れ物）。呼び側（[PlayerMode]）が持ち回る。
      * 渡さないときはこの画面の中だけで覚える。
      */
-    metricsCache: LyricShelfMetricsCache? = null
+    metricsCache: LyricShelfMetricsCache? = null,
+    /**
+     * v2.3.17: 現在行を置く上余白（dp）。既定は歌詞タブの [PlayerModeStyle.LYRIC_TOP_PADDING_DP]。
+     * 縦画面ジャケット拡大のコンパクトな複数行歌詞では小さくして 2〜3 行が見えるようにする。
+     */
+    topPaddingDp: Float = PlayerModeStyle.LYRIC_TOP_PADDING_DP
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -484,7 +489,7 @@ internal fun PlayerLyricShelfView(
             }
         }
         val offsetsPx = PlayerLyricShelf.offsetsPx(rowHeightsDp, density.density)
-        val topPaddingPx = with(density) { PlayerModeStyle.LYRIC_TOP_PADDING_DP.dp.toPx() }
+        val topPaddingPx = with(density) { topPaddingDp.dp.toPx() }
         val viewportPx = with(density) { maxHeight.toPx() }
         // 手動スクロールの可動範囲の計算に使う（状態ではないので組み直しは起きない）。
         scrollBounds.offsetsPx = offsetsPx

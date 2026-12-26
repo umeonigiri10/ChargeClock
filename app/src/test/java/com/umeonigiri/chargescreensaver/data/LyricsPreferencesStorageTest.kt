@@ -60,10 +60,23 @@ class LyricsPreferencesStorageTest {
             alignment = LyricsAlignment.LEFT,
             boldCurrent = false,
             showInterludeDots = false,
-            showAttribution = false
+            showAttribution = true
         )
         val prefs = FakePrefs().apply { write(saved) }
         assertEquals(saved, prefs.read())
+    }
+
+    @Test
+    fun `v2_3_17_提供元クレジットの保存値がfalseでも常にtrueになる`() {
+        // 古い端末に残った false：書き込むと true で上書きし、読み込んでも true になる。
+        val saved = LyricsPreferences(showAttribution = false)
+        val prefs = FakePrefs().apply {
+            booleans[LyricsPreferencesStorage.KEY_ATTRIBUTION] = false
+        }
+        assertTrue("読み込みは常に true", prefs.read().showAttribution)
+        prefs.write(saved)
+        assertEquals(true, prefs.booleans[LyricsPreferencesStorage.KEY_ATTRIBUTION])
+        assertTrue(prefs.read().showAttribution)
     }
 
     @Test
@@ -124,7 +137,8 @@ class LyricsPreferencesStorageTest {
         assertEquals(LyricsAlignment.LEFT, lyrics.alignment)
         assertFalse(lyrics.boldCurrent)
         assertFalse(lyrics.showInterludeDots)
-        assertFalse(lyrics.showAttribution)
+        // v2.3.17: 提供元表記は必須表示のため、古い設定が false でも常に true。
+        assertTrue(lyrics.showAttribution)
     }
 
     @Test

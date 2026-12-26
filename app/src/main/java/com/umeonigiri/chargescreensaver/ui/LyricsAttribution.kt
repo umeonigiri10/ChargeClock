@@ -57,8 +57,9 @@ data class LyricsCreditStack(
  *
  * 歌詞は複数の提供元（LRC.RED / AMLL / Better Lyrics / Unison / LRCLIB / lrcmux、
  * および自分のファイル）から取得している。
- * どこから来た歌詞かを画面に控えめに添えておく。lrc.red の歌詞は利用条件として、
- * 設定の「提供元を表示」がOFFでも必ず出す。
+ * どこから来た歌詞かを画面に控えめに添えておく。
+ * v2.3.17: 依頼「歌詞の提供元は必ず表記するようにし、消せないように変更」により、
+ * 提供元に関係なく **歌詞を表示しているときは必ず表示する必須表示** にした（OFFにできない）。
  * 文字の大きさ・薄さ・表示条件をここにまとめ、パネルと設定画面の両方で同じ文言を使う。
  */
 object LyricsAttribution {
@@ -96,26 +97,32 @@ object LyricsAttribution {
     /** クレジットをタップしたときに開くサイト。 */
     fun urlFor(provider: LyricsProvider): String = provider.siteUrl
 
-    /** クレジットを出すか。歌詞自体が非表示なら一緒に消える。 */
-    fun isVisible(showLyrics: Boolean, showAttribution: Boolean): Boolean =
-        showLyrics && showAttribution
+    /**
+     * クレジットを出すか。歌詞自体が非表示なら一緒に消える。
+     * v2.3.17: 提供元表記は必須表示のため、[showAttribution] の値に関係なく
+     * 歌詞が表示されているとき（[showLyrics]）は常に出す（引数は互換のために残す）。
+     */
+    fun isVisible(showLyrics: Boolean, showAttribution: Boolean): Boolean = showLyrics
 
     /**
      * 提供元を踏まえてクレジットを出すか（v1.6.0）。
-     * lrc.red のようにクレジット必須の提供元は、設定がOFFでも必ず出す。
      *
      * v1.6.7: [hasLyrics]（いま画面に出している歌詞があるか）を必須にした。
      * 「歌詞取得中…」のあいだや、歌詞が無い曲・インスト曲・通信失敗のときは、
      * 前に出した曲の提供元が残っていてもクレジットを出さない。
+     *
+     * v2.3.17: すべての提供元のクレジットを必須表示にしたため、
+     * [showAttribution] の値（古い設定の OFF）に関係なく、歌詞を表示しているときは必ず出す
+     * （引数は互換のために残す）。
      */
     fun isVisibleFor(
         provider: LyricsProvider,
         showLyrics: Boolean,
         showAttribution: Boolean,
         hasLyrics: Boolean
-    ): Boolean = showLyrics && hasLyrics && (provider.attributionRequired || showAttribution)
+    ): Boolean = showLyrics && hasLyrics
 
-    /** 設定画面に並べる提供元の一覧（クレジット必須かどうかの注記付き）。 */
+    /** 設定画面に並べる提供元の一覧（v2.3.17: クレジットは全提供元で常に表示）。 */
     fun settingsSummary(provider: LyricsProvider): String =
         if (provider.attributionRequired) {
             "${provider.description}（クレジット表示は必須）"

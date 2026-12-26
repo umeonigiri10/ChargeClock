@@ -202,7 +202,8 @@ data class AppSettings(
         alignment = lyricsAlignment,
         boldCurrent = lyricsBoldCurrent,
         showInterludeDots = showInterludeDots,
-        showAttribution = showLyricsAttribution,
+        // v2.3.17: 提供元表記は常に表示（必須）。古い設定が false でも true に揃える。
+        showAttribution = true,
         attributionPosition = lyricsAttributionPosition,
         providerOrder = lyricsProviderOrder,
         enabledProviders = lyricsEnabledProviders,
@@ -326,7 +327,8 @@ class SettingsRepository(context: Context) {
             lyricsAlignment = lyrics.alignment,
             lyricsBoldCurrent = lyrics.boldCurrent,
             showInterludeDots = lyrics.showInterludeDots,
-            showLyricsAttribution = lyrics.showAttribution,
+            // v2.3.17: 提供元表記は必須表示のため常に true。
+            showLyricsAttribution = true,
             lyricsAttributionPosition = lyrics.attributionPosition,
             lyricsProviderOrder = lyrics.providerOrder,
             lyricsEnabledProviders = lyrics.enabledProviders,

@@ -1085,10 +1085,12 @@ fun ScreensaverScreen(
     val lyricAttributionLinks = readyLyrics?.song?.let { LyricsAttribution.linksFor(it) }.orEmpty()
     // v2.2.10: 歌詞拡大モードの2行クレジット（上＝投稿者、下＝提供元）。
     val lyricAttributionStack = readyLyrics?.song?.let { LyricsAttribution.creditStackFor(it) }
+    // v2.3.17: 提供元表記は必須表示（依頼「歌詞の提供元は必ず表記するようにし、消せないように変更」）。
+    //   古い設定の false に関係なく、歌詞を表示しているときは常に出す。
     val lyricsAttributionVisible = LyricsAttribution.isVisibleFor(
         provider = lyricProvider,
         showLyrics = settings.showLyrics,
-        showAttribution = settings.showLyricsAttribution,
+        showAttribution = true,
         hasLyrics = lyricsContent is LyricsPanelContent.Lines && lyricLines.isNotEmpty()
     )
     val openLyricSource = rememberLyricSourceOpener()

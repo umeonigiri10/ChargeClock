@@ -85,10 +85,11 @@ class LyricsDisplaySettingsTest {
     }
 
     @Test
-    fun `提供元クレジットは歌詞がONでクレジットもONのときだけ出る`() {
+    fun `v2_3_17_提供元クレジットは歌詞がONなら常に出る`() {
         assertTrue(LyricsAttribution.isVisible(showLyrics = true, showAttribution = true))
         assertFalse(LyricsAttribution.isVisible(showLyrics = false, showAttribution = true))
-        assertFalse(LyricsAttribution.isVisible(showLyrics = true, showAttribution = false))
+        // v2.3.17: 提供元表記は必須表示。古い設定が OFF でも、歌詞が ON なら出す。
+        assertTrue(LyricsAttribution.isVisible(showLyrics = true, showAttribution = false))
         assertFalse(LyricsAttribution.isVisible(showLyrics = false, showAttribution = false))
     }
 

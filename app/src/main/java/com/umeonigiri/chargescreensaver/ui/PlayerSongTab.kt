@@ -335,10 +335,15 @@ internal fun PlayerSongTab(
         //   設定で従来の1行ライブ歌詞プレビューにも切り替えられる。
         if (jacketLyricsDisplay == JacketLyricsDisplay.MULTI_LINE) {
             Spacer(modifier = Modifier.height(PlayerModeStyle.PORTRAIT_JACKET_LYRICS_TOP_GAP_DP.dp))
+            // v2.3.17: 依頼「ジャケットをもっと大きくし、歌詞のエリアは小さくして」。
+            //   weight(1f) で残りの高さを全部食うのをやめ、コンパクトな高さ（約112dp）を
+            //   上限にして、余った縦スペースはジャケットへ回す（残りは操作バーの下に空く）。
+            //   fill = false なので、画面が低くて残りが上限に届かないときは縮んで収まる。
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .weight(1f, fill = false)
+                    .heightIn(max = PlayerModeStyle.portraitJacketLyricsHeightDp(lyricsFontScalePercent).dp)
                     .testTag("playerJacketLyricsShelf")
             ) {
                 when {
@@ -357,6 +362,11 @@ internal fun PlayerSongTab(
                         centerFitContent = false,
                         // 左右スワイプは曲タブの playerTabSwipe（左で歌詞タブへ）に任せる。
                         allowBackSwipe = false,
+                        // v2.3.17: コンパクトな歌詞エリアでも 2〜3 行が見えるよう、上下のフェードと
+                        //   上余白を詰める（歌詞タブの広い表示は従来のまま）。
+                        topFadeDp = PlayerModeStyle.JACKET_LYRICS_TOP_FADE_DP,
+                        topPaddingDp = PlayerModeStyle.JACKET_LYRICS_TOP_PADDING_DP,
+                        bottomFadeDp = PlayerModeStyle.JACKET_LYRICS_BOTTOM_FADE_DP,
                         modifier = Modifier.fillMaxSize()
                     )
                     lyrics.loading -> Box(

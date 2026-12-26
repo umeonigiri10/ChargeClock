@@ -218,7 +218,8 @@ object LayoutCopyItems {
                 lyricsAlignment = srcDetail.lyricsAlignment,
                 lyricsBoldCurrent = srcDetail.lyricsBoldCurrent,
                 showInterludeDots = srcDetail.showInterludeDots,
-                showLyricsAttribution = srcDetail.showLyricsAttribution,
+                // v2.3.17: 提供元表記は必須表示のため常に true。
+                showLyricsAttribution = true,
                 lyricsAttributionPosition = srcDetail.lyricsAttributionPosition,
                 lyricsSizeTarget = srcDetail.lyricsSizeTarget,
                 playerLyricsScalePercent = srcDetail.playerLyricsScalePercent,

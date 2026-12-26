@@ -84,7 +84,7 @@ class LyricsLoadingTest {
     }
 
     @Test
-    fun `ほかの提供元は設定ONのときだけクレジットを出す`() {
+    fun `v2_3_17_ほかの提供元も歌詞を出しているときは常にクレジットを出す`() {
         assertTrue(
             LyricsAttribution.isVisibleFor(
                 provider = LyricsProvider.LRCLIB,
@@ -93,7 +93,8 @@ class LyricsLoadingTest {
                 hasLyrics = true
             )
         )
-        assertFalse(
+        // v2.3.17: 提供元表記は必須表示のため、古い設定が OFF でも歌詞を出していれば常に出す。
+        assertTrue(
             LyricsAttribution.isVisibleFor(
                 provider = LyricsProvider.LRCLIB,
                 showLyrics = true,

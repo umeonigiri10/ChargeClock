@@ -130,8 +130,11 @@ class ChargeClockV2315TransitionTest {
             lyricsStyle = JacketLyricsDisplay.MULTI_LINE
         )
         assertEquals(348.7f, singleArt, 1f)
-        assertTrue("複数行の方がジャケットは少し小さい（$multiArt < $singleArt）", multiArt < singleArt)
-        assertTrue("複数行でもジャケットは十分大きい（$multiArt dp）", multiArt >= 240f)
+        // v2.3.17: 依頼「ジャケットをもっと大きくし、歌詞のエリアは小さくして」。
+        //   複数行でも1行表示と同等以上（幅の98%＝約363.6dp・左右約24dp余白）まで拡大する。
+        assertTrue("複数行は1行表示と同等以上の大きさ（$multiArt >= $singleArt）", multiArt >= singleArt)
+        assertEquals(363.6f, multiArt, 1f)
+        assertTrue("複数行でもジャケットは十分大きい（$multiArt dp）", multiArt >= 350f)
 
         // 実際のタブの高さ（通知1件ぶんを引いた高さ）で絞った後も、歌詞エリアの高さが残る
         val available = tabHeight - PlayerModeStyle.NOTIFICATION_AREA_HEIGHT_DP -

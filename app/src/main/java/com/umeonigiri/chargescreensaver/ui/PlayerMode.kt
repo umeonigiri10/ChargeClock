@@ -1264,7 +1264,9 @@ internal fun PlayerMode(
                                 PlayerModeStyle.CONTENT_BOTTOM_PADDING_DP -
                                 PlayerModeStyle.PORTRAIT_HEADER_BLOCK_DP,
                             // v2.3.15: 複数行の歌詞表示のときは、歌詞エリアの高さも見込んでジャケットを少し小さくする。
-                            lyricsStyle = portraitLyricsStyle
+                            lyricsStyle = portraitLyricsStyle,
+                            // v2.3.17: 複数行の歌詞エリアの高さは歌詞の大きさ設定（%）に連動する。
+                            lyricsFontScalePercent = settings.playerLyricsScalePercent
                         )
 
                         // ④ タブの中身（残りの高さ）
@@ -1278,7 +1280,8 @@ internal fun PlayerMode(
                             val portraitArtSizeDp = PlayerModeStyle.fittedPortraitArtSizeDp(
                                 wantedDp = portraitArtWantedDp,
                                 availableHeightDp = contentHeightDp,
-                                lyricsStyle = portraitLyricsStyle
+                                lyricsStyle = portraitLyricsStyle,
+                                lyricsFontScalePercent = settings.playerLyricsScalePercent
                             )
                             AnimatedContent(
                                 targetState = tab,

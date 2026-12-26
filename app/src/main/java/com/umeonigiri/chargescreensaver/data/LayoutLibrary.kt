@@ -723,7 +723,8 @@ fun AppSettings.withLayoutVisibility(layout: LayoutDefinition): AppSettings {
         lyricsAlignment = d.lyricsAlignment,
         lyricsBoldCurrent = d.lyricsBoldCurrent,
         showInterludeDots = d.showInterludeDots,
-        showLyricsAttribution = d.showLyricsAttribution,
+        // v2.3.17: 提供元表記は必須表示のため常に true。
+        showLyricsAttribution = true,
         lyricsAttributionPosition = d.lyricsAttributionPosition,
         lyricsProviderOrder = d.lyricsProviderOrder,
         lyricsEnabledProviders = d.lyricsEnabledProviders,

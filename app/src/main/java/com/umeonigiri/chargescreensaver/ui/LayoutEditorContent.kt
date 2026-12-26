@@ -1753,21 +1753,16 @@ internal fun LayoutLyricsEditor(
         enabled = enabled
     ) { v -> onChange { it.copy(showInterludeDots = v) } }
     SettingsGroupDivider()
-    SettingToggle(
-        label = "提供元を表示",
-        subtitle = "「Lyrics by lrc.red」などを小さく添えます（位置は下で選べます）",
-        checked = detail.showLyricsAttribution,
-        enabled = enabled
-    ) { v -> onChange { it.copy(showLyricsAttribution = v) } }
-    SettingsGroupDivider()
     SettingSegmentRow(
         title = "提供元の表示位置",
+        // v2.3.17: 提供元表記は必須表示になったため、表示するかどうかのトグルは外した。
         subtitle = LyricsAttributionPosition.entries
             .firstOrNull { it == detail.lyricsAttributionPosition }
-            ?.description,
+            ?.description
+            ?.let { "$it（提供元のクレジットは常に表示・OFF不可）" },
         options = LyricsAttributionPosition.entries.map { it to it.label },
         selected = detail.lyricsAttributionPosition,
-        enabled = enabled && detail.showLyricsAttribution
+        enabled = enabled
     ) { position -> onChange { it.copy(lyricsAttributionPosition = position) } }
     SettingsGroupDivider()
     Column(modifier = Modifier.padding(top = 8.dp)) {
@@ -1779,7 +1774,7 @@ internal fun LayoutLyricsEditor(
         Text(
             text = "上から順に検索し、最初に同期歌詞が見つかった提供元を使います。" +
                 "左端の≡を長押しして上下に動かすと、順番を入れ替えられます。" +
-                "lrc.red の歌詞はクレジット表示が必須のため、OFFにしても必ず出ます。",
+                "歌詞の提供元のクレジットは、どの提供元でも常に表示されます。",
             color = colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             lineHeight = 16.sp

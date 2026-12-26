@@ -57,6 +57,8 @@ data class LayoutDetailSettings(
 ) {
     /** 保存値が壊れていても範囲内に収める。 */
     fun sanitized(): LayoutDetailSettings = copy(
+        // v2.3.17: 提供元表記は必須表示のため常に true。
+        showLyricsAttribution = true,
         lyricsTimingOffsetMs = LyricsTiming.snap(lyricsTimingOffsetMs),
         playerLyricsScalePercent = LyricsSizeScale.snap(playerLyricsScalePercent),
         mainLyricsScalePercent = LyricsSizeScale.snap(mainLyricsScalePercent),
@@ -85,7 +87,8 @@ data class LayoutDetailSettings(
             lyricsAlignment = settings.lyricsAlignment,
             lyricsBoldCurrent = settings.lyricsBoldCurrent,
             showInterludeDots = settings.showInterludeDots,
-            showLyricsAttribution = settings.showLyricsAttribution,
+            // v2.3.17: 提供元表記は必須表示のため常に true。
+            showLyricsAttribution = true,
             lyricsAttributionPosition = settings.lyricsAttributionPosition,
             lyricsProviderOrder = settings.lyricsProviderOrder,
             lyricsEnabledProviders = settings.lyricsEnabledProviders,
@@ -122,7 +125,8 @@ object LayoutDetailCodec {
         put("lyricsAlignment", d.lyricsAlignment.name)
         put("lyricsBoldCurrent", d.lyricsBoldCurrent)
         put("showInterludeDots", d.showInterludeDots)
-        put("showLyricsAttribution", d.showLyricsAttribution)
+        // v2.3.17: 提供元表記は必須表示のため常に true を保存する。
+        put("showLyricsAttribution", true)
         put("lyricsAttributionPosition", d.lyricsAttributionPosition.name)
         put("lyricsProviderOrder", LyricsProviderSettings.encodeOrder(d.lyricsProviderOrder))
         put("lyricsEnabledProviders", LyricsProviderSettings.encodeEnabled(d.lyricsEnabledProviders))
@@ -186,7 +190,8 @@ object LayoutDetailCodec {
             ),
             lyricsBoldCurrent = o.optBoolean("lyricsBoldCurrent", defaults.lyricsBoldCurrent),
             showInterludeDots = o.optBoolean("showInterludeDots", defaults.showInterludeDots),
-            showLyricsAttribution = o.optBoolean("showLyricsAttribution", defaults.showLyricsAttribution),
+            // v2.3.17: 古いレイアウトに false が保存されていても常に true で読む。
+            showLyricsAttribution = true,
             lyricsAttributionPosition = LyricsPreferencesStorage.enumOrDefault(
                 name = o.optString("lyricsAttributionPosition", "").ifBlank { null },
                 fallback = defaults.lyricsAttributionPosition

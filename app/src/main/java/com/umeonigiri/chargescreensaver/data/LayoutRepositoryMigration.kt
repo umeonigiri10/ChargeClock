@@ -81,7 +81,8 @@ internal fun LayoutRepository.readLegacyDetail(prefs: SharedPreferences): Layout
         lyricsAlignment = lyrics.alignment,
         lyricsBoldCurrent = lyrics.boldCurrent,
         showInterludeDots = lyrics.showInterludeDots,
-        showLyricsAttribution = lyrics.showAttribution,
+        // v2.3.17: 提供元表記は必須表示のため常に true。
+        showLyricsAttribution = true,
         lyricsAttributionPosition = lyrics.attributionPosition,
         lyricsProviderOrder = lyrics.providerOrder,
         lyricsEnabledProviders = lyrics.enabledProviders,

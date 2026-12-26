@@ -302,6 +302,10 @@ internal fun PlayerLyricsViewportHost(
     fitWidthCache: LyricFitWidthCache? = null,
     centerFitContent: Boolean = false,
     allowBackSwipe: Boolean = true,
+    /** v2.3.17: 上端のフェード・現在行の上余白・下端のフェード（dp）。コンパクトな歌詞エリア用。 */
+    topFadeDp: Float = PlayerModeStyle.LYRIC_FADE_DP,
+    topPaddingDp: Float = PlayerModeStyle.LYRIC_TOP_PADDING_DP,
+    bottomFadeDp: Float = PlayerModeStyle.LYRIC_BOTTOM_FADE_DP,
     modifier: Modifier = Modifier
 ) {
     // v1.9.16: 行切り替え判定の取りこぼしをなくすため 250ms → 50ms に短縮。
@@ -342,7 +346,10 @@ internal fun PlayerLyricsViewportHost(
         centerFitContent = centerFitContent,
         metricsCache = metricsCache,
         fitWidthCache = fitWidthCache,
-        allowBackSwipe = allowBackSwipe
+        allowBackSwipe = allowBackSwipe,
+        topFadeDp = topFadeDp,
+        topPaddingDp = topPaddingDp,
+        bottomFadeDp = bottomFadeDp
     )
 }
 
@@ -835,7 +842,11 @@ internal fun PlayerLyricsViewport(
      * 横画面の曲タブ（ジャケット拡大）の中に同じ歌詞表示を置くときは false にする
      * （親の左右スワイプで歌詞タブへ移る操作と競合させない）。
      */
-    allowBackSwipe: Boolean = true
+    allowBackSwipe: Boolean = true,
+    /** v2.3.17: 上端のフェード・現在行の上余白・下端のフェード（dp）。 */
+    topFadeDp: Float = PlayerModeStyle.LYRIC_FADE_DP,
+    topPaddingDp: Float = PlayerModeStyle.LYRIC_TOP_PADDING_DP,
+    bottomFadeDp: Float = PlayerModeStyle.LYRIC_BOTTOM_FADE_DP
 ) {
     var dragTotal by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
@@ -866,8 +877,8 @@ internal fun PlayerLyricsViewport(
             .drawWithCache {
                 // v2.3.9: 上下のフェード用ブラシを描画のたびに作らず、大きさが変わるまで使い回す
                 //   （以前は drawWithContent の中で毎フレーム Brush を 2 つ作っていた）。
-                val fade = PlayerModeStyle.LYRIC_FADE_DP.dp.toPx()
-                val bottomFade = PlayerModeStyle.LYRIC_BOTTOM_FADE_DP.dp.toPx()
+                val fade = topFadeDp.dp.toPx()
+                val bottomFade = bottomFadeDp.dp.toPx()
                 val topBrush = Brush.verticalGradient(
                     0f to Color.Transparent,
                     1f to Color.Black,
@@ -979,7 +990,8 @@ internal fun PlayerLyricsViewport(
                             .fillMaxHeight()
                             .testTag("playerLyricsWideShelf"),
                         fontScalePercent = fontScalePercent,
-                        metricsCache = metricsCache
+                        metricsCache = metricsCache,
+                        topPaddingDp = topPaddingDp
                     )
                 }
             } else {
@@ -998,7 +1010,8 @@ internal fun PlayerLyricsViewport(
                     haptics = haptics,
                     onSeekTo = onSeekTo,
                     fontScalePercent = fontScalePercent,
-                    metricsCache = metricsCache
+                    metricsCache = metricsCache,
+                    topPaddingDp = topPaddingDp
                 )
             }
             lyrics.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
