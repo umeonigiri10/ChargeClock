@@ -115,7 +115,13 @@ internal fun PlayerLyricShelfView(
      * 依頼：「歌詞の大きさを調整できるように（その場プレビュー付き＆個別/両方対応）」。
      * 行の高さ・行間・間奏の行の高さも同じ倍率で動かすので、文字だけが枠からはみ出さない。
      */
-    fontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT
+    fontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
+    /**
+     * v2.3.9: 行の計測結果のキャッシュ（曲⇄歌詞タブを切り替えて歌詞タブを出し直すとき、
+     * もう一度計測しないための入れ物）。呼び側（[PlayerMode]）が持ち回る。
+     * 渡さないときはこの画面の中だけで覚える。
+     */
+    metricsCache: LyricShelfMetricsCache? = null
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -334,8 +340,18 @@ internal fun PlayerLyricShelfView(
         val mainExtraLiftPx = with(density) { LyricLongTone.extraLiftDp(lyricFontSp).dp.toPx() }
         val bgExtraLiftPx = with(density) { LyricLongTone.extraLiftDp(bgFontSp).dp.toPx() }
         val heightCache = remember(
-            lines, widthPx, gapDp, currentStyle, backgroundStyle, fontScalePercent
-        ) { HashMap<Int, ShelfRowMetrics>() }
+            lines, widthPx, gapDp, currentStyle, backgroundStyle, fontScalePercent, metricsCache
+        ) {
+            metricsCache?.forConfig(
+                lines = lines,
+                widthPx = widthPx,
+                gapDp = gapDp,
+                currentStyle = currentStyle,
+                backgroundStyle = backgroundStyle,
+                fontScalePercent = fontScalePercent,
+                density = density.density
+            ) ?: HashMap<Int, ShelfRowMetrics>()
+        }
         val singleRowDp = PlayerLyricShelf.rowHeightDp(
             textHeightDp = lyricLineHeightSp,
             gapDp = gapDp
@@ -365,17 +381,26 @@ internal fun PlayerLyricShelfView(
         if (range.isEmpty()) return@BoxWithConstraints
 
         val first = range.first
-        val rangeCount = range.last - first + 1
-        // v1.9.15: 行ごとの「地の高さ」と背景ボーカルの区間・高さを先に測る。
-        //   実際の行の高さは、いま表示しているか（再生位置）に応じて 0〜本来の高さへ
-        //   滑らかに動かす（背景ボーカル前・「・・・」非表示の空白を残さない）。
-        val metrics = remember(
-            first, range.last, widthPx, gapDp, currentStyle, backgroundStyle,
-            heightCache, interludeFullHeightDp, density.density
+        val candidateCount = range.last - first + 1
+        val viewportDp = maxHeight.value
+        // v2.3.9: 計測（TextMeasurer）を全部先にやらず、画面の高さが実際に埋まるまでにする。
+        //   英語歌詞のように1行が2〜3行に折り返す行は1行ぶんの高さが大きいので、
+        //   歌詞タブを開いた瞬間に最大20〜30行を一気に計測していたのが、タブ切り替えや
+        //   歌詞タブ表示の最初のフレームのカクつきの原因になっていた。
+        //   現在行から下へ積み上げた高さがビューポート＋2行を超えたところで打ち切る
+        //   （画面外の行は描いても見えない。段ずれのあいだも下が空かないよう 2行分の余裕を持たせる）。
+        //   手動スクロール中は曲全体を並べるので打ち切らない。
+        val anchorStart = maxOf(first, currentIndex)
+        val metrics: Array<ShelfRowMetrics> = remember(
+            first, range.last, currentIndex, widthPx, gapDp, currentStyle, backgroundStyle,
+            heightCache, interludeFullHeightDp, density.density, viewportDp, manualActive, singleRowDp
         ) {
-            Array(rangeCount) { offset ->
+            val out = ArrayList<ShelfRowMetrics>(candidateCount)
+            var visibleDp = 0f
+            val limitDp = viewportDp + singleRowDp * 2f
+            for (offset in 0 until candidateCount) {
                 val index = first + offset
-                heightCache.getOrPut(index) {
+                val metric = heightCache.getOrPut(index) {
                     measureShelfRow(
                         index = index,
                         lines = lines,
@@ -393,8 +418,21 @@ internal fun PlayerLyricShelfView(
                         interludeFullHeightDp = interludeFullHeightDp
                     )
                 }
+                out += metric
+                if (index >= anchorStart) {
+                    visibleDp += if (metric.isInterludeRow) {
+                        metric.interludeHeightDp
+                    } else {
+                        var rowDp = metric.mainHeightDp
+                        metric.backgroundHeightsDp.forEach { h -> rowDp += h }
+                        rowDp
+                    }
+                }
+                if (!manualActive && index >= anchorStart && visibleDp >= limitDp) break
             }
+            out.toTypedArray()
         }
+        val rangeCount = metrics.size
         // 大きく飛んだ位置（シーク）では、アニメーションを再生し直さず即座に合わせる。
         val seekTracker = remember { ShelfSeekTracker() }
         val isJump = remember(positionMs) { seekTracker.isJump(positionMs) }
@@ -495,12 +533,12 @@ internal fun PlayerLyricShelfView(
                     }
                 }
         ) {
-            for (index in range) {
+            for (offset in 0 until rangeCount) {
+                val index = first + offset
                 // v1.7.6: 曲（歌詞のリスト）が変わったら行の状態（「・・・」を保っているかなど）も
                 //   作り直す。添字だけで覚えていると、前の曲で「・・・」を出していた行が
                 //   新しい曲でも文字を出さないままになる。
                 key(index, songKey) {
-                    val offset = index - first
                     val line = if (index < 0) null else lines.getOrNull(index)
                     val metric = metrics[offset]
                     // v1.9.17: いま再生位置で動く行（現在行・表示中の背景ボーカル）だけに
@@ -590,13 +628,63 @@ private class ShelfScrollBounds {
 }
 
 /**
+ * v2.3.9: 歌詞の行の計測結果（[ShelfRowMetrics]）を、曲⇄歌詞タブを切り替えても覚えておく入れ物。
+ *
+ * 歌詞タブは開くたびに組み立て直されるため、計測結果をこの中に残さないと、タブを
+ * 切り替えるたびに同じ行を `TextMeasurer` で測り直していた（タブ切替の最初のフレームが重くなる）。
+ * 曲（歌詞のリストの実体）・幅・文字設定・倍率・密度のどれかが変わったら、古い結果は捨てて測り直す。
+ *
+ * 状態ではないので、読み書きしても再コンポーズは起きない（UI スレッドだけで使う）。
+ */
+internal class LyricShelfMetricsCache {
+    private var linesRef: List<LyricLine>? = null
+    private var widthPx: Int = -1
+    private var gapDp: Float = Float.NaN
+    private var currentStyle: TextStyle? = null
+    private var backgroundStyle: TextStyle? = null
+    private var fontScalePercent: Int = -1
+    private var density: Float = Float.NaN
+    private var map: HashMap<Int, ShelfRowMetrics> = HashMap()
+
+    /** いまの設定に合う計測結果の入れ物を返す。設定が変わっていたら作り直す。 */
+    fun forConfig(
+        lines: List<LyricLine>,
+        widthPx: Int,
+        gapDp: Float,
+        currentStyle: TextStyle,
+        backgroundStyle: TextStyle,
+        fontScalePercent: Int,
+        density: Float
+    ): HashMap<Int, ShelfRowMetrics> {
+        val same = linesRef === lines &&
+            this.widthPx == widthPx &&
+            this.gapDp == gapDp &&
+            this.currentStyle == currentStyle &&
+            this.backgroundStyle == backgroundStyle &&
+            this.fontScalePercent == fontScalePercent &&
+            this.density == density
+        if (!same) {
+            linesRef = lines
+            this.widthPx = widthPx
+            this.gapDp = gapDp
+            this.currentStyle = currentStyle
+            this.backgroundStyle = backgroundStyle
+            this.fontScalePercent = fontScalePercent
+            this.density = density
+            map = HashMap()
+        }
+        return map
+    }
+}
+
+/**
  * 歌詞タブの1行ぶんの計測結果（v1.9.15）。
  *
  * 高さは再生位置で変わるので、ここには「地の高さ（メインの歌詞）」「間奏のときに
  * 出す高さ」「背景ボーカルの区間とその高さ」だけを持つ。[mainHeightDp] には
  * 行間（gap）を含む（従来の [PlayerLyricShelf.measuredRowHeightDp] と同じ）。
  */
-private data class ShelfRowMetrics(
+internal data class ShelfRowMetrics(
     val isInterludeRow: Boolean,
     val mainHeightDp: Float,
     val interludeHeightDp: Float,
@@ -987,7 +1075,15 @@ private fun PlayerLyricRow(
                                     PlayerModeStyle.LYRIC_CURRENT_LINE_HEIGHT_SP,
                                     fontScalePercent
                                 ).sp,
-                                fontWeight = FontWeight(if (isCurrent) 600 else 400),
+                                // v2.3.9（依頼「歌詞拡大時、小さい時だと1行に収まってても大きくなると2行に
+                                //   なるときがあるから大きい時に合わせるようにして」）:
+                                //   以前は前後の行だけ FontWeight 400（Normal）で描いていたが、行の計測と
+                                //   現在行（SweptLyricRow・Text とも SemiBold）は 600 だった。Normal は
+                                //   SemiBold よりわずかに狭いため、小さい（非アクティブ）ときは1行に
+                                //   収まる行が、アクティブになって SemiBold になると2行に折り返していた。
+                                //   前後の行も計測・現在行と同じ SemiBold で描き、折り返しの行数・位置を
+                                //   大きい時にそろえる（区別は濃さと拡大率のまま）。
+                                fontWeight = FontWeight.SemiBold,
                                 textAlign = textAlign,
                                 maxLines = LyricsMetrics.CURRENT_MAX_LINES,
                                 overflow = TextOverflow.Ellipsis,

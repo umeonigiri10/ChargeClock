@@ -184,7 +184,13 @@ internal fun PlayerSongTab(
     /** v1.9.6: 移動のあいだ大ジャケットを隠す（0f）。 */
     artAlpha: Float = 1f,
     /** v2.2.5: 提供元クレジット（Lyrics by 〜）をタップしたとき（提供元の切り替えシートを開く）。 */
-    onAttributionClick: (() -> Unit)? = null
+    onAttributionClick: (() -> Unit)? = null,
+    /**
+     * v2.3.9: 縦画面の曲⇄歌詞タブ切替で、ジャケット・曲名/歌手名・操作バーの移動を
+     * タブ本体と同じ時間・曲線（0.75倍速の tween）にするための差し替え。
+     * null のときは従来の既定のバネ。
+     */
+    sharedBoundsTransform: BoundsTransform? = null
 ) {
     val artBitmap = media.albumArt
     val artImage: ImageBitmap? = remember(artBitmap) { artBitmap?.asImageBitmap() }
@@ -252,7 +258,8 @@ internal fun PlayerSongTab(
             modifier = Modifier.playerSharedBounds(
                 key = PlayerSharedKeys.ART,
                 shared = shared,
-                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds()
+                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
+                boundsTransform = sharedBoundsTransform
             )
         )
 
@@ -287,7 +294,8 @@ internal fun PlayerSongTab(
                         resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
                             contentScale = ContentScale.Fit,
                             alignment = Alignment.Center
-                        )
+                        ),
+                        boundsTransform = sharedBoundsTransform
                     )
             )
 
@@ -367,7 +375,8 @@ internal fun PlayerSongTab(
             // v1.9.1: 歌詞タブの操作バーへ、同じ場所・同じ大きさのまま入れ替わる
             modifier = Modifier.playerSharedBounds(
                 key = PlayerSharedKeys.TRANSPORT,
-                shared = shared
+                shared = shared,
+                boundsTransform = sharedBoundsTransform
             )
         )
 
@@ -944,8 +953,16 @@ internal fun PlayerSongTabWide(
     /** v1.9.7: 通常画面⇄プレーヤーの移動のために、曲情報・3ボタンの位置を記録する。 */
     jacketFlight: JacketFlightState? = null,
     /** v2.2.5: 提供元クレジットをタップしたとき（提供元の切り替えシートを開く）。 */
-    onAttributionClick: (() -> Unit)? = null
+    onAttributionClick: (() -> Unit)? = null,
+    /** v2.3.9: 複数行の歌詞表示で使う、行の計測結果の持ち回り。 */
+    metricsCache: LyricShelfMetricsCache? = null,
+    /** v2.3.9: 複数行の歌詞表示で使う、いちばん長い行の実測幅の持ち回り。 */
+    fitWidthCache: LyricFitWidthCache? = null,
+    /** v2.3.9: 複数行の歌詞の文字サイズ倍率（歌詞タブの横画面と同じ値を受け取る）。 */
+    lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT
 ) {
+    // v2.3.9: 複数行の歌詞の行タップ（シーク）に使うハプティクス。
+    val haptics = rememberSettingHaptics(enabled = hapticsEnabled, strength = hapticStrength)
     // v1.9.16: 横向きの1行プレビューも行切り替えを 50ms ごとに判定する。
     var lyricTickMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(media.isPlaying, media.title, media.durationMs) {
@@ -1063,21 +1080,50 @@ internal fun PlayerSongTabWide(
             }
         }
 
-        PlayerLyricPreviewSlot(
-            lyrics = lyrics,
-            lyricWindow = lyricWindow,
-            currentLine = lyricWindow.current,
-            lyricPosition = lyricPosition,
-            timingOffsetMs = timingOffsetMs,
-            media = media,
-            showInterludeDots = showInterludeDots,
-            colors = colors,
-            baseAlpha = baseAlpha,
-            onOpenLyrics = onOpenLyrics,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.weight(1f))
+        // v2.3.9: 依頼「右側のデッドスペースが大きいから歌詞拡大モードの歌詞表示に変更しよう」。
+        //   1行のピル型ライブ歌詞をやめ、アーティスト名の下〜シークバーの上を使う
+        //   複数行の歌詞表示（歌詞拡大モードと同じ PlayerLyricShelfView）にした。
+        //   左右スワイプは親の playerTabSwipe（左で歌詞タブへ）に任せるため allowBackSwipe は false。
+        //   歌詞が無い曲（インスト等）では何も出さず、今までどおり空白を残す。
+        when {
+            lyrics.hasLines -> {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    PlayerLyricsViewport(
+                        lyrics = lyrics,
+                        currentIndex = lyricWindow.index,
+                        lyricWindow = lyricWindow,
+                        media = media,
+                        lyricPosition = lyricPosition,
+                        timingOffsetMs = timingOffsetMs,
+                        showInterludeDots = showInterludeDots,
+                        colors = colors,
+                        baseAlpha = baseAlpha,
+                        haptics = haptics,
+                        onSeekTo = onSeekTo,
+                        onBackToSong = onOpenLyrics,
+                        modifier = Modifier.fillMaxSize(),
+                        fontScalePercent = lyricsFontScalePercent,
+                        centerFitContent = true,
+                        metricsCache = metricsCache,
+                        fitWidthCache = fitWidthCache,
+                        allowBackSwipe = false
+                    )
+                }
+            }
+            lyrics.loading -> {
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "歌詞取得中…",
+                        color = colors.onSurfaceFaint,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+            else -> Spacer(modifier = Modifier.weight(1f))
+        }
 
         PlayerTransport(
             media = media,

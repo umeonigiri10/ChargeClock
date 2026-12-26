@@ -516,6 +516,44 @@ internal object LyricRise {
     const val RISE_SPRING_SPAN_SEC = 2.5f
 
     /**
+     * v2.3.9: 浮き上がりのバネを「もう止まった」とみなす進み（0f..1f）と、見た目に分からない
+     * 残りの持ち上がり（px）。
+     *
+     * 減衰バネ（[riseSpringProgress]）は 2.5秒までは 1 に達しないが、`t = 1.2秒` で 0.96、
+     * `t = 1.5秒` で 0.989 になり、そのあいだ残っている移動は 1.25dp の浮き上がりの 1〜4%
+     * （0.03〜0.13px）しかない＝**画面には止まって見えている**。
+     * それでも以前の描画は `progress < 1f` を「動いている」とみなしていたため、英語歌詞のように
+     * 1行の文字数・1秒あたりの文字数が多い行では、同時に「移動中」の文字が何十個も生まれ、
+     * 小数Y用のテクスチャ（[LyricSubpixel.MAX_LAYERS] 枚）を使い切って残りを1文字ずつ
+     * 直接描き直していた（v2.3.9 のカクつきの主因のひとつ）。
+     * ここで 0.96 以上を 1 に丸め、残りの移動が [SETTLE_EPSILON_PX] 以下になった文字は
+     * 静止した文字と同じ扱い（まとめて1回描く・テクスチャを使わない）にする。
+     */
+    const val SETTLE_PROGRESS = 0.96f
+
+    /** これ以下しか動かない文字は [SETTLE_PROGRESS] で止まった扱いにする（px）。 */
+    const val SETTLE_EPSILON_PX = 0.15f
+
+    /**
+     * v2.3.9: バネの進みを描画用に整える。
+     *
+     * ほぼ上がりきった所（[SETTLE_PROGRESS] 以上）は 1 に丸める。丸めで位置が変わるのは
+     * 残り [SETTLE_EPSILON_PX] px 未満（15sp で 0.13px）だけで、目には見えない。
+     * その代わり、上がりきった文字はすべて同じ高さ（ぴったり `liftPx`）になるので、隣り合う
+     * 文字を1つのまとまりとして1回で描ける。
+     */
+    fun settleProgress(progress: Float): Float = when {
+        !progress.isFinite() -> 1f
+        progress >= SETTLE_PROGRESS -> 1f
+        progress <= 0f -> 0f
+        else -> progress
+    }
+
+    /** その文字がいま滑らかに動いている最中か（0 より大きく [SETTLE_PROGRESS] 未満）。v2.3.9 */
+    fun isMovingProgress(progress: Float): Boolean =
+        progress.isFinite() && progress > 0f && progress < SETTLE_PROGRESS
+
+    /**
      * v1.9.32: 減衰バネ（通常 rise）の進捗（0f..1f）。
      * 本家 `AmLyrics.ts` の式をそのまま使う。v2.0.8 から全言語の文字で使う。
      */
@@ -1451,7 +1489,7 @@ internal object LyricLongTone {
      *    文節全体の [Span.startMs]〜[Span.endMs] を文字数で均等に配り直す。
      *    タイミング情報が不足していても、文字単位で順に上がり・下がる。
      */
-    private fun animationChars(span: Span): List<CharSpan> {
+    internal fun animationChars(span: Span): List<CharSpan> {
         val raw = span.chars.filter { it.endChar > it.startChar }
         val baseItems = if (raw.isEmpty()) {
             listOf(CharSpan(span.startChar, span.endChar, span.startMs, span.endMs))
@@ -1504,15 +1542,33 @@ internal object LyricLongTone {
     }
 
     /**
+     * v2.3.9: 文節 [span] を文字単位に分けたときの文字数（[animationChars] と同じ数え方）。
+     *
+     * 以前の [spanEnvelopeDurationMs] と [activeSpans] は毎フレーム [animationChars] を呼んで
+     * いたため、リスト（と filter / map の結果）をフレームごとに確保していた。
+     * 数だけなら確保せずに数えられる。
+     */
+    fun charCount(span: Span): Int {
+        var count = 0
+        span.chars.forEach { item ->
+            val spanChars = item.endChar - item.startChar
+            if (spanChars <= 0) return@forEach
+            count += if (item.grapheme || spanChars <= 1) 1 else spanChars
+        }
+        return if (count <= 0) 1 else count
+    }
+
+    /**
      * v1.9.32: 文節 [span] のロングトーンのバネの山が終わるまでの長さ（ms）。
      *
      * `durationSec = span の長さ（秒）`、`count = 文字数`、`hold = 2 * durationSec / count`、
      * `response = min(3, durationSec)`、`spanDuration = max(hold + response * 2, 3)`。
      * 本家 `AmLyrics.ts` の式をそのまま使う（v2.0.8 から全言語で最短 3秒）。
+     * v2.3.9: 文字数は [charCount] で数え、毎フレームのリスト確保をなくした。
      */
     fun spanEnvelopeDurationMs(span: Span): Long {
         val durationSec = (span.endMs - span.startMs).coerceAtLeast(0L) / 1000f
-        val count = animationChars(span).size.coerceAtLeast(1)
+        val count = charCount(span)
         val hold = 2f * durationSec / count
         val response = min(3f, durationSec)
         // v2.0.8: 言語による分岐（cjk なら最短 3秒）をやめ、いつも最短 3秒。
@@ -1530,12 +1586,21 @@ internal object LyricLongTone {
     fun activeSpans(spans: List<Span>, positionMs: Long): List<Span> {
         if (spans.isEmpty()) return emptyList()
         val out = ArrayList<Span>(2)
+        activeSpansInto(out, spans, positionMs)
+        return out
+    }
+
+    /**
+     * v2.3.9: [activeSpans] の確保なし版。呼び側が持っている [out] を空にして詰め直す。
+     * 描画のフレームごとに呼ばれるので、毎フレーム新しいリストを作らない。
+     */
+    fun activeSpansInto(out: MutableList<Span>, spans: List<Span>, positionMs: Long) {
+        out.clear()
         spans.forEach { span ->
             if (positionMs > span.startMs && positionMs < span.startMs + spanEnvelopeDurationMs(span)) {
                 out += span
             }
         }
-        return out
     }
 
     /**
@@ -1561,9 +1626,11 @@ internal object LyricLongTone {
         positionMs: Long,
         liftPx: Float,
         extraPx: Float,
-        revealedChars: Float
+        revealedChars: Float,
+        // v2.3.9: 呼び側（SweptLyricRow）が行ごとに1回だけ作って覚えておく文字単位の並び。
+        //   渡されないときは従来どおりここで作る。
+        items: List<CharSpan> = animationChars(span)
     ): List<CharRise> {
-        val items = animationChars(span)
         if (items.isEmpty()) return emptyList()
         val out = ArrayList<CharRise>(items.size)
         val lift = if (liftPx.isFinite()) liftPx.coerceAtLeast(0f) else 0f

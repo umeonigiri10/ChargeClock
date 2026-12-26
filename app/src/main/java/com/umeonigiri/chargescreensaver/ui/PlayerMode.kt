@@ -313,6 +313,22 @@ internal fun rememberWideArtBoundsTransform(delayMillis: Int): BoundsTransform =
     }
 
 /**
+ * 縦画面の曲⇄歌詞タブ切替で使う、共有部品（ジャケット・曲名/歌手名・操作バー）の移動（v2.3.9）。
+ *
+ * これまでは `sharedBounds` の既定のバネ（stiffness 380）のままだったため、タブ本体の
+ * 0.75倍速 tween（[playerTabTransitionSpec]）と速さ・止まり方がずれていた。
+ * 共有部品もタブ本体と同じ時間・曲線の tween にそろえ、3つが同じテンポで滑らかに着地する。
+ */
+@Composable
+internal fun rememberTabBoundsTransform(): BoundsTransform = remember {
+    val spec: FiniteAnimationSpec<Rect> = tween(
+        durationMillis = PlayerModeStyle.TAB_BOUNDS_MOVE_MS.motionMillis(),
+        easing = FastOutSlowInEasing
+    )
+    BoundsTransform { _, _ -> spec }
+}
+
+/**
  * 横画面の曲⇄歌詞タブ切替で使う、共有ジャケットの移動（v2.1.20）。
  *
  * 縦画面の [playerSharedBounds] とちがい、縮小・移動の時間を [PlayerModeStyle.WIDE_TAB_ART_MOVE_MS]
@@ -456,6 +472,12 @@ internal fun PlayerMode(
     //   依頼：「縦横切り替えでも同じ画面・タブをキープ」。
     var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var adjustOpen by rememberSaveable { mutableStateOf(false) }
+    // v2.3.9: 歌詞タブを開き直すたびに同じ行を測り直さないよう、行の計測結果と横画面の行幅の
+    //   実測を持ち回る（タブを切り替えても [PlayerMode] は生きているので、ここに置く）。
+    val lyricMetricsCache = remember { LyricShelfMetricsCache() }
+    val lyricFitWidthCache = remember { LyricFitWidthCache() }
+    // v2.3.9: 縦画面のタブ切替で、共有部品をタブ本体と同じ 0.75倍速の tween で動かす。
+    val tabBoundsTransform = rememberTabBoundsTransform()
     // v2.1.15: 通知スロットの中身の自然な高さ（px）。通知が来たときのジャケット縮小サイズを
     //   先に計算し、スロットの高さアニメーションと同じ曲線で補間するために親へ引き上げる。
     var notificationSlotNaturalHeightPx by remember { mutableIntStateOf(0) }
@@ -1048,7 +1070,12 @@ internal fun PlayerMode(
                                             shared = shared,
                                             sharedBoundsTransform = wideArtBoundsTransform,
                                             jacketFlight = jacketFlight,
-                                            onAttributionClick = { onAttributionClick(lyrics.provider) }
+                                            onAttributionClick = { onAttributionClick(lyrics.provider) },
+                                            // v2.3.9: 複数行の歌詞表示。歌詞タブと同じ計測キャッシュと倍率を使う。
+                                            metricsCache = lyricMetricsCache,
+                                            fitWidthCache = lyricFitWidthCache,
+                                            lyricsFontScalePercent = PlayerModeStyle
+                                                .wideLyricsScalePercent(settings.playerLyricsScalePercent)
                                         )
 
                                         PlayerTab.LYRICS -> {
@@ -1150,7 +1177,9 @@ internal fun PlayerMode(
                                                             .wideLyricsScalePercent(
                                                                 settings.playerLyricsScalePercent
                                                             ),
-                                                        centerFitContent = true
+                                                        centerFitContent = true,
+                                                        metricsCache = lyricMetricsCache,
+                                                        fitWidthCache = lyricFitWidthCache
                                                     )
                                                 }
                                             }
@@ -1268,6 +1297,7 @@ internal fun PlayerMode(
                                         onToggleAdjust = { adjustOpen = !adjustOpen },
                                         dragRatio = artDrag,
                                         shared = shared,
+                                        sharedBoundsTransform = tabBoundsTransform,
                                         jacketFlight = jacketFlight,
                                         artAlpha = artAlpha,
                                         onAttributionClick = { onAttributionClick(lyrics.provider) }
@@ -1291,10 +1321,12 @@ internal fun PlayerMode(
                                         onToggleAdjust = { adjustOpen = !adjustOpen },
                                         onBackToSong = { tab = PlayerTab.SONG },
                                         shared = shared,
+                                        sharedBoundsTransform = tabBoundsTransform,
                                         jacketFlight = jacketFlight,
                                         artAlpha = artAlpha,
                                         fontScalePercent = settings.playerLyricsScalePercent,
-                                        onAttributionClick = { onAttributionClick(lyrics.provider) }
+                                        onAttributionClick = { onAttributionClick(lyrics.provider) },
+                                        metricsCache = lyricMetricsCache
                                     )
                                 }
                             }

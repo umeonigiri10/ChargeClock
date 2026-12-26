@@ -440,6 +440,8 @@ internal fun JacketFlightOverlay(
     val nextPainter = rememberVectorPainter(AppIcons.SkipNext)
     val playPainter = rememberVectorPainter(AppIcons.PlayArrow)
     val pausePainter = rememberVectorPainter(AppIcons.Pause)
+    // v2.3.9: 移動中のジャケットを切り取る角丸パスを使い回す（毎フレーム Path を作らない）。
+    val flightArtPath = remember { Path() }
     val playerColors = flight.playerColors
 
     // v1.9.11: 移動の向き（出どころが通常画面なら開く向き）。
@@ -608,7 +610,7 @@ internal fun JacketFlightOverlay(
 
                 rectOf(FlightPart.ART)?.let { rect ->
                     if (image != null) {
-                        drawFlightArt(flight, image, colorFilter, rect, t)
+                        drawFlightArt(flight, image, colorFilter, rect, t, flightArtPath)
                     }
                 }
 
@@ -714,7 +716,9 @@ private fun DrawScope.drawFlightArt(
     image: ImageBitmap,
     colorFilter: ColorFilter?,
     rect: Rect,
-    t: Float
+    t: Float,
+    // v2.3.9: 角丸パスの使い回し（フレームごとに Path() を作らない）。
+    path: Path = Path()
 ) {
     val from = flight.from(FlightPart.ART) ?: return
     val to = flight.to(FlightPart.ART) ?: return
@@ -729,9 +733,8 @@ private fun DrawScope.drawFlightArt(
         imageHeight = image.height,
         dstAspect = rect.width / rect.height
     )
-    val path = Path().apply {
-        addRoundRect(RoundRect(rect, CornerRadius(corner)))
-    }
+    path.reset()
+    path.addRoundRect(RoundRect(rect, CornerRadius(corner)))
     clipPath(path) {
         drawImage(
             image = image,

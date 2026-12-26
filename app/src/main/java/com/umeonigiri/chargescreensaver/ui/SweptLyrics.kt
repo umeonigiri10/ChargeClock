@@ -264,6 +264,20 @@ internal fun SweptLyricRow(
                 dpToPx = { dp -> with(density) { dp.dp.toPx() } }
             )
         }
+        // v2.3.9: 描くたびに使う配列と、ロングトーンの文字単位の並びを使い回す
+        //   （英語歌詞のように文字数の多い行で、毎フレームの確保とリスト作りをなくす）。
+        val drawScratch = remember(layout) {
+            SweptDrawScratch(layout.layoutInput.text.length)
+        }
+        val toneCharItems = remember(longTones) {
+            if (longTones.isEmpty()) emptyMap() else {
+                val map = HashMap<LyricLongTone.Span, List<LyricLongTone.CharSpan>>(longTones.size)
+                longTones.forEach { span -> map[span] = LyricLongTone.animationChars(span) }
+                map
+            }
+        }
+        // v2.3.9: いま動いているロングトーンの文節を詰め直す入れ物（毎フレーム新しいリストを作らない）。
+        val activeToneBuffer = remember { ArrayList<LyricLongTone.Span>(2) }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -286,6 +300,8 @@ internal fun SweptLyricRow(
                 positionMs = positionMs,
                 spans = spans
             )
+            // v1.9.32: いま動いているロングトーンの文節（複数可）。
+            LyricLongTone.activeSpansInto(activeToneBuffer, longTones, positionMs)
             drawSweptLyric(
                 layout = layout,
                 revealedChars = revealed,
@@ -297,15 +313,17 @@ internal fun SweptLyricRow(
                 smoothLayers = smoothLayers,
                 originXPx = gutterPx,
                 clipRightPx = size.width - gutterPx,
-                // v1.9.32: いま動いているロングトーンの文節（複数可）。
-                tones = LyricLongTone.activeSpans(longTones, positionMs),
+                tones = activeToneBuffer,
                 // v1.9.24: 文節内の各文字の開始・終了時刻から、文字ごとの進みを作る。
                 positionMs = positionMs,
                 longToneExtraPx = extraLiftPx,
                 // v1.9.22: ロングトーンの文字だけの組（グローもこの組から描く）。
                 toneSegments = toneSegments,
                 // v1.9.32: 全文字の歌唱時刻（通常 rise のバネ物理用）。
-                timeline = charTimeline
+                timeline = charTimeline,
+                // v2.3.9: 配列の使い回しと、文節ごとの文字単位の並び。
+                scratch = drawScratch,
+                toneCharItems = toneCharItems
             )
         }
     }
@@ -383,7 +401,13 @@ internal fun DrawScope.drawSweptLyric(
     // v1.9.22: ロングトーンの文字だけを組んだもの（持ち上げ描画もグローもこれを描く）
     toneSegments: List<LongToneSegment> = emptyList(),
     // v1.9.32: 行の全文字の歌唱時刻（通常 rise のバネ物理用）
-    timeline: LyricLongTone.CharTimeline? = null
+    timeline: LyricLongTone.CharTimeline? = null,
+    // v2.3.9: フレームごとに使う配列の使い回し（呼び側の [SweptLyricRow] が1行ぶん用意する）。
+    //   渡されないとき（テストなどで直接呼ぶとき）は、この呼び出しの中だけで作る。
+    scratch: SweptDrawScratch? = null,
+    // v2.3.9: ロングトーンの文節ごとの文字単位の並び（[LyricLongTone.animationChars] の結果を
+    //   呼び側で1回だけ作って覚えておいたもの）。無い文節はここで作る。
+    toneCharItems: Map<LyricLongTone.Span, List<LyricLongTone.CharSpan>> = emptyMap()
 ) {
     if (layout.lineCount == 0) return
     val multiLine = layout.lineCount > 1
@@ -392,26 +416,45 @@ internal fun DrawScope.drawSweptLyric(
     if (textLength <= 0) return
     var smoothIndex = 0
 
+    // v2.3.9: 描くたびに確保していた配列（行の文字数ぶんの FloatArray / BooleanArray と
+    //   まとまりの配列）を使い回す。英語歌詞のように文字数が多く2〜3行に折り返す行では、
+    //   この確保と GC が毎フレーム積み重なってカクつきの原因になっていた。
+    val sc = if (scratch != null && scratch.capacity >= textLength) scratch else SweptDrawScratch(textLength)
+    val raiseArr = sc.raiseArr
+    val movingArr = sc.movingArr
+
     // v1.9.32: いま動いているロングトーンの文節ごとに、文字ごとのバネの盛り上がり・
     //   追加の持ち上がり・グローを計算する。重なっている文節は全部合成する。
-    // v2.3.8: ロングトーンが 1 つも無いフレーム（普通の歌のほとんど）では配列を作らない。
-    //   以前は毎フレーム（1行の文字数ぶんの）FloatArray と BooleanArray を 3 つずつ確保し、
-    //   文字を走査していた。描くたびの確保を減らして GC によるカクつきを抑える。
+    // v2.3.8: ロングトーンが 1 つも無いフレーム（普通の歌のほとんど）では配列を触らない。
     val hasTones = tones.isNotEmpty()
-    val toneRisesList = if (!hasTones) emptyList() else tones.map { span ->
-        span to LyricLongTone.charRises(span, positionMs, liftPx, longToneExtraPx, revealedChars)
+    val toneRisesList = if (!hasTones) {
+        emptyList()
+    } else {
+        tones.map { span ->
+            span to LyricLongTone.charRises(
+                span = span,
+                positionMs = positionMs,
+                liftPx = liftPx,
+                extraPx = longToneExtraPx,
+                revealedChars = revealedChars,
+                items = toneCharItems[span] ?: LyricLongTone.animationChars(span)
+            )
+        }
     }
-    val extraArr = if (hasTones) FloatArray(textLength) else null
-    val toneMovingArr = if (hasTones) BooleanArray(textLength) else null
-    toneRisesList.forEach { (_, rises) ->
-        val extra = extraArr ?: return@forEach
-        val moving = toneMovingArr ?: return@forEach
-        rises.forEach { rise ->
-            val first = rise.chars.first.coerceIn(0, textLength - 1)
-            val last = rise.chars.last.coerceIn(0, textLength - 1)
-            for (i in first..last) {
-                if (rise.extraPx > extra[i]) extra[i] = rise.extraPx
-                if (rise.moving) moving[i] = true
+    val extraArr = sc.toneExtraArr
+    val toneMovingArr = sc.toneMovingArr
+    if (hasTones) {
+        // 前のフレームの値が残らないように、使う範囲だけ0に戻す（確保はしない）。
+        java.util.Arrays.fill(extraArr, 0, textLength, 0f)
+        java.util.Arrays.fill(toneMovingArr, 0, textLength, false)
+        toneRisesList.forEach { (_, rises) ->
+            rises.forEach { rise ->
+                val first = rise.chars.first.coerceIn(0, textLength - 1)
+                val last = rise.chars.last.coerceIn(0, textLength - 1)
+                for (i in first..last) {
+                    if (rise.extraPx > extraArr[i]) extraArr[i] = rise.extraPx
+                    if (rise.moving) toneMovingArr[i] = true
+                }
             }
         }
     }
@@ -437,14 +480,8 @@ internal fun DrawScope.drawSweptLyric(
         )
         val lineTop = top + layout.getLineTop(line)
         val lineBottom = top + layout.getLineBottom(line)
-        // v1.9.32: この行に重なるロングトーンの文字だけの組（グローも文字もこの組から描く）。
-        val lineSegments = if (toneRisesList.isEmpty()) emptyList() else toneSegments.filter { segment ->
-            segment.line == line && tones.any { tone ->
-                segment.startChar >= tone.startChar && segment.endChar <= tone.endChar
-            }
-        }
         var lineExtraMax = 0f
-        if (extraArr != null) {
+        if (hasTones) {
             for (i in lineStart until minOf(lineEnd, textLength)) {
                 if (extraArr[i] > lineExtraMax) lineExtraMax = extraArr[i]
             }
@@ -458,12 +495,22 @@ internal fun DrawScope.drawSweptLyric(
             // v1.9.21: グローは文字より先（後ろ）に、1回だけ薄く置く。
             // v1.9.32: 本家のキーフレーム（0%→0, 15%→0.8, 30%→1, 60%→0.3, 100%→0）で
             //   光って自然に消える。文字ごとの組を、その文字の高さで描く。
-            if (lineSegments.isNotEmpty()) {
+            // v2.3.9: 行ごとのフィルタ結果（リスト）を作らず、文節ごとにその行のグロー組を
+            //   直接さがす（ロングトーンが無いフレームでは何もしない）。
+            if (hasTones && toneSegments.isNotEmpty()) {
                 toneRisesList.forEach { (span, rises) ->
-                    val segment = lineSegments.firstOrNull { seg ->
-                        seg.startChar >= span.startChar && seg.endChar <= span.endChar
+                    var anyGlow = false
+                    for (i in rises.indices) {
+                        if (rises[i].glow > 0f) {
+                            anyGlow = true
+                            break
+                        }
                     }
-                    if (segment != null && rises.any { rise -> rise.glow > 0f }) {
+                    if (!anyGlow) return@forEach
+                    val segment = toneSegments.firstOrNull { seg ->
+                        seg.line == line && seg.startChar >= span.startChar && seg.endChar <= span.endChar
+                    }
+                    if (segment != null) {
                         drawLongToneGlow(
                             segment = segment,
                             rises = rises,
@@ -479,34 +526,34 @@ internal fun DrawScope.drawSweptLyric(
             clipRect(left = 0f, top = bandTop, right = clipRight, bottom = bandBottom) {
                 // v1.9.32: 文字ごとに、通常 rise（バネ物理）+ ロングトーンの追加リフトを合成し、
                 //   高さ・移動中か・使う組が同じ隣り合う文字は1つのまとまりにまとめて描く。
-                val count = lineEnd - lineStart
-                val raiseArr = FloatArray(count)
-                val movingArr = BooleanArray(count)
-                for (k in 0 until count) {
-                    val charIndex = lineStart + k
-                    val idx = charIndex.coerceIn(0, textLength - 1)
+                // v2.3.9: 配列は使い回し（[SweptDrawScratch]）。ほぼ上がりきった文字は 1 に丸めて
+                //   静止した文字と同じまとまりにし、動いている文字は近い高さどうしを1まとまりに
+                //   まとめて、テクスチャ（小数Y）の枚数と描画回数を減らす。
+                for (charIndex in lineStart until minOf(lineEnd, textLength)) {
                     val normalProgress = if (timeline != null && timeline.hasTiming) {
-                        timeline.normalProgress(idx, positionMs)
+                        timeline.normalProgress(charIndex, positionMs)
                     } else {
                         LyricRise.riseFraction(charIndex, revealedChars)
                     }
-                    raiseArr[k] = liftPx * normalProgress + (extraArr?.get(idx) ?: 0f)
-                    movingArr[k] = (normalProgress > 0f && normalProgress < 1f) ||
-                        (toneMovingArr?.get(idx) == true)
+                    val settled = LyricRise.settleProgress(normalProgress)
+                    val extra = if (hasTones) extraArr[charIndex] else 0f
+                    raiseArr[charIndex] = liftPx * settled + extra
+                    movingArr[charIndex] = LyricRise.isMovingProgress(normalProgress) ||
+                        (hasTones && toneMovingArr[charIndex])
                 }
-                var k = 0
-                while (k < count) {
-                    var endK = k + 1
-                    while (endK < count &&
-                        raiseArr[endK] == raiseArr[k] &&
-                        movingArr[endK] == movingArr[k]
-                    ) {
-                        endK++
-                    }
-                    val runStart = lineStart + k
-                    val runEnd = lineStart + endK
-                    val raisePx = raiseArr[k]
-                    val moving = movingArr[k]
+                SweptRunGrouping.build(
+                    raiseArr = raiseArr,
+                    movingArr = movingArr,
+                    from = lineStart,
+                    to = minOf(lineEnd, textLength),
+                    out = sc.runs
+                )
+                val runs = sc.runs
+                for (r in 0 until runs.count) {
+                    val runStart = runs.start[r]
+                    val runEnd = runs.end[r]
+                    val raisePx = runs.raise[r]
+                    val moving = runs.moving[r]
                     // v1.6.10: 行頭・行末は箱の端まで広げて切り、端の文字が欠けないようにする。
                     val bounds = LyricRowFit.clipBounds(
                         runStart = runStart,
@@ -517,10 +564,7 @@ internal fun DrawScope.drawSweptLyric(
                         runRightPx = charX(layout, runEnd, line, lineLeft, lineRight),
                         canvasWidthPx = clipRight
                     )
-                    if (bounds.isEmpty) {
-                        k = endK
-                        continue
-                    }
+                    if (bounds.isEmpty) continue
                     val cellLeft = bounds.left.coerceAtLeast(0f)
                     val cellRight = bounds.right.coerceAtMost(clipRight)
                     if (cellRight > cellLeft) {
@@ -569,9 +613,102 @@ internal fun DrawScope.drawSweptLyric(
                             }
                         }
                     }
-                    k = endK
                 }
             }
+        }
+    }
+}
+
+/**
+ * v2.3.9: カラオケ描画（[drawSweptLyric]）がフレームごとに使う配列の使い回し。
+ *
+ * 以前は、1フレーム＝1視覚行ごとに `FloatArray(count)` と `BooleanArray(count)` を確保して
+ * いた。日本語の短い行では目立たないが、英語歌詞のように文字数が多く2〜3行に折り返す行では、
+ * 毎フレーム数十個の配列を捨てることになり、GC によるカクつきの原因になっていた。
+ * 行の文字列ごとに1個作って、描くたびに中身だけ書き換える。
+ *
+ * [capacity] は行の文字列の UTF-16 長。ロングトーンの配列（[toneExtraArr]・[toneMovingArr]）は
+ * ロングトーンのあるフレームでだけ読み書きする。
+ */
+internal class SweptDrawScratch(val capacity: Int) {
+    val raiseArr = FloatArray(capacity.coerceAtLeast(1))
+    val movingArr = BooleanArray(capacity.coerceAtLeast(1))
+    val toneExtraArr = FloatArray(capacity.coerceAtLeast(1))
+    val toneMovingArr = BooleanArray(capacity.coerceAtLeast(1))
+    val runs = SweptRunBuffer(capacity.coerceAtLeast(1))
+}
+
+/** v2.3.9: 描くまとまり（[SweptRunGrouping.build] の結果）を入れる使い回しの入れ物。 */
+internal class SweptRunBuffer(capacity: Int) {
+    val start = IntArray(capacity)
+    val end = IntArray(capacity)
+    val raise = FloatArray(capacity)
+    val moving = BooleanArray(capacity)
+    var count: Int = 0
+}
+
+/**
+ * v2.3.9: 文字ごとの持ち上がり量 [raiseArr] と「動いている最中か」[movingArr] から、
+ * 実際に描くまとまりにグループ化する（純粋な計算・端末なしでテストできる）。
+ *
+ * - 動いていない文字（上の例では「上がりきった文字」と「まだ歌っていない文字」）は、
+ *   高さが完全に同じ隣り合う文字をまとめて1回で描く。
+ * - 動いている文字は、隣り合う文字どうしの高さの幅が [MERGE_SPAN_PX] 以内なら1まとまりに
+ *   まとめ、そのまとまりの平均の高さで描く。1文字の位置の誤差は最大で半分の
+ *   [MERGE_SPAN_PX] / 2（0.175px）で、15sp の文字では目に見えない。そのかわり、
+ *   英語歌詞の速い行でも小数Y用のテクスチャ（[LyricSubpixel.MAX_LAYERS] 枚）と
+ *   描画回数が 2〜3分の1になり、はみ出した文字が1文字ずつ直接描かれることも減る。
+ */
+internal object SweptRunGrouping {
+
+    /** 動いている文字を1まとまりにまとめてよい、高さの幅の上限（px）。 */
+    const val MERGE_SPAN_PX = 0.35f
+
+    /** [from]..[to]（後ろは含まない）の文字をまとまりへ区切り、[out] に詰める。 */
+    fun build(
+        raiseArr: FloatArray,
+        movingArr: BooleanArray,
+        from: Int,
+        to: Int,
+        out: SweptRunBuffer
+    ) {
+        out.count = 0
+        var k = from
+        while (k < to) {
+            val isMoving = movingArr[k]
+            var endK = k + 1
+            var raisePx = raiseArr[k]
+            if (!isMoving) {
+                val base = raiseArr[k]
+                while (endK < to && !movingArr[endK] && raiseArr[endK] == base) endK++
+            } else {
+                var minRaise = raiseArr[k]
+                var maxRaise = raiseArr[k]
+                var sum = raiseArr[k]
+                while (endK < to && movingArr[endK]) {
+                    val r = raiseArr[endK]
+                    val lo = if (r < minRaise) r else minRaise
+                    val hi = if (r > maxRaise) r else maxRaise
+                    if (hi - lo > MERGE_SPAN_PX) break
+                    minRaise = lo
+                    maxRaise = hi
+                    sum += r
+                    endK++
+                }
+                raisePx = sum / (endK - k)
+            }
+            if (out.count <= out.start.size - 1) {
+                val index = out.count
+                out.start[index] = k
+                out.end[index] = endK
+                out.raise[index] = raisePx
+                out.moving[index] = isMoving
+                out.count = index + 1
+            } else {
+                // 容量を超えることはない（1文字につき最大1まとまり）が、念のため蓄積をやめる。
+                break
+            }
+            k = endK
         }
     }
 }

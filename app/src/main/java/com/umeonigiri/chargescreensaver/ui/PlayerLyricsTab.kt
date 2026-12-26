@@ -98,7 +98,7 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -179,7 +179,14 @@ internal fun PlayerLyricsTab(
     /** v1.9.2: 歌詞の大きさの倍率（%）。 */
     fontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
     /** v2.2.5: 提供元クレジット（Lyrics by 〜）をタップしたとき（提供元の切り替えシートを開く）。 */
-    onAttributionClick: (() -> Unit)? = null
+    onAttributionClick: (() -> Unit)? = null,
+    /**
+     * v2.3.9: 縦画面の曲⇄歌詞タブ切替で、ミニジャケット・曲名/歌手名・操作バーの移動を
+     * タブ本体と同じ時間・曲線（0.75倍速の tween）にするための差し替え。
+     */
+    sharedBoundsTransform: BoundsTransform? = null,
+    /** v2.3.9: 歌詞の行の計測結果を持ち回る入れ物（タブを切り替えても測り直さない）。 */
+    metricsCache: LyricShelfMetricsCache? = null
 ) {
     val haptics = rememberSettingHaptics(enabled = hapticsEnabled, strength = hapticStrength)
 
@@ -195,7 +202,8 @@ internal fun PlayerLyricsTab(
             onArtClick = onBackToSong,
             shared = shared,
             jacketFlight = jacketFlight,
-            artAlpha = artAlpha
+            artAlpha = artAlpha,
+            sharedBoundsTransform = sharedBoundsTransform
         )
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -233,6 +241,7 @@ internal fun PlayerLyricsTab(
             onSeekTo = onSeekTo,
             onBackToSong = onBackToSong,
             fontScalePercent = fontScalePercent,
+            metricsCache = metricsCache,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -261,7 +270,8 @@ internal fun PlayerLyricsTab(
             // v1.9.1: 曲タブのシークバー・再生コントロールと入れ替わる
             modifier = Modifier.playerSharedBounds(
                 key = PlayerSharedKeys.TRANSPORT,
-                shared = shared
+                shared = shared,
+                boundsTransform = sharedBoundsTransform
             )
         )
     }
@@ -283,6 +293,8 @@ private fun PlayerLyricsViewportHost(
     onSeekTo: (Long) -> Unit,
     onBackToSong: () -> Unit,
     fontScalePercent: Int,
+    /** v2.3.9: 行の計測結果の持ち回り。 */
+    metricsCache: LyricShelfMetricsCache? = null,
     modifier: Modifier = Modifier
 ) {
     // v1.9.16: 行切り替え判定の取りこぼしをなくすため 250ms → 50ms に短縮。
@@ -319,7 +331,8 @@ private fun PlayerLyricsViewportHost(
         onSeekTo = onSeekTo,
         onBackToSong = onBackToSong,
         modifier = modifier,
-        fontScalePercent = fontScalePercent
+        fontScalePercent = fontScalePercent,
+        metricsCache = metricsCache
     )
 }
 
@@ -748,7 +761,17 @@ internal fun PlayerLyricsViewport(
      * v2.1.20: 横画面の歌詞タブ用。歌詞ブロックの幅を「いちばん長い行」の幅に合わせて
      * 中央に置く（行頭・文字自体は左揃えのまま）。呼び出し側が渡す幅が最大幅の上限になる。
      */
-    centerFitContent: Boolean = false
+    centerFitContent: Boolean = false,
+    /** v2.3.9: 歌詞の行の計測結果を持ち回る入れ物（タブを切り替えても測り直さない）。 */
+    metricsCache: LyricShelfMetricsCache? = null,
+    /** v2.3.9: 横画面の「いちばん長い行」の実測幅を持ち回る入れ物。 */
+    fitWidthCache: LyricFitWidthCache? = null,
+    /**
+     * v2.3.9: 右スワイプで曲タブへ戻る操作を付けるか。
+     * 横画面の曲タブ（ジャケット拡大）の中に同じ歌詞表示を置くときは false にする
+     * （親の左右スワイプで歌詞タブへ移る操作と競合させない）。
+     */
+    allowBackSwipe: Boolean = true
 ) {
     var dragTotal by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
@@ -761,7 +784,8 @@ internal fun PlayerLyricsViewport(
             //   背景が透ける（実機では壁紙が見える）ことがある。
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .clipToBounds()
-            .pointerInput(Unit) {
+            .pointerInput(allowBackSwipe) {
+                if (!allowBackSwipe) return@pointerInput
                 // 右へスワイプすると「曲」タブへ戻る（左は何もしない）。
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -775,31 +799,31 @@ internal fun PlayerLyricsViewport(
                     }
                 )
             }
-            .drawWithContent {
-                drawContent()
+            .drawWithCache {
+                // v2.3.9: 上下のフェード用ブラシを描画のたびに作らず、大きさが変わるまで使い回す
+                //   （以前は drawWithContent の中で毎フレーム Brush を 2 つ作っていた）。
                 val fade = PlayerModeStyle.LYRIC_FADE_DP.dp.toPx()
-                // 上下端を滑らかに消す（BlendMode.DstIn の縦グラデーションマスク）
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        1f to Color.Black,
-                        startY = 0f,
-                        endY = fade
-                    ),
-                    blendMode = BlendMode.DstIn
-                )
-                // v1.7.5: 下端はごく控えめに（v1.7.4 は上端と同じ 28dp で、
-                //   シークバーまで不自然に空いていた）。
                 val bottomFade = PlayerModeStyle.LYRIC_BOTTOM_FADE_DP.dp.toPx()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Black,
-                        1f to Color.Transparent,
-                        startY = size.height - bottomFade,
-                        endY = size.height
-                    ),
-                    blendMode = BlendMode.DstIn
+                val topBrush = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    1f to Color.Black,
+                    startY = 0f,
+                    endY = fade
                 )
+                val bottomBrush = Brush.verticalGradient(
+                    0f to Color.Black,
+                    1f to Color.Transparent,
+                    startY = size.height - bottomFade,
+                    endY = size.height
+                )
+                onDrawWithContent {
+                    drawContent()
+                    // 上下端を滑らかに消す（BlendMode.DstIn の縦グラデーションマスク）
+                    drawRect(brush = topBrush, blendMode = BlendMode.DstIn)
+                    // v1.7.5: 下端はごく控えめに（v1.7.4 は上端と同じ 28dp で、
+                    //   シークバーまで不自然に空いていた）。
+                    drawRect(brush = bottomBrush, blendMode = BlendMode.DstIn)
+                }
             }
     ) {
         when {
@@ -832,17 +856,34 @@ internal fun PlayerLyricsViewport(
                             textAlign = TextAlign.Start
                         )
                     }
-                    val widestLinePx = remember(lyrics.lines, fitStyle, fitDensity) {
-                        lyrics.lines.maxOfOrNull { line ->
-                            if (line.text.isBlank()) {
-                                0f
-                            } else {
-                                fitMeasurer.measure(
-                                    text = AnnotatedString(line.text),
-                                    style = fitStyle
-                                ).size.width.toFloat()
+                    val fitSignature = remember(fitStyle, fitDensity) {
+                        var h = fitStyle.hashCode().toLong()
+                        h = h * 31L + fitDensity.density.toBits()
+                        h = h * 31L + fitDensity.fontScale.toBits()
+                        h
+                    }
+                    val widestLinePx = remember(lyrics.lines, fitStyle, fitDensity, fitWidthCache) {
+                        // v2.3.9: 曲の全行を1行ずつ組み直していたため、横画面で歌詞タブを開くと
+                        //   最初のフレームで最大100行以上を測っていた（切り替えのカクつきの原因）。
+                        //   実測結果を持ち回る入れ物に残し、2回目以降は計算しない。
+                        //   計測も1行の折り返しをしない `maxLines = 1, softWrap = false` にする。
+                        val measure = {
+                            var widest = 0f
+                            lyrics.lines.forEach { line ->
+                                if (line.text.isNotBlank()) {
+                                    val w = fitMeasurer.measure(
+                                        text = AnnotatedString(line.text),
+                                        style = fitStyle,
+                                        overflow = TextOverflow.Clip,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    ).size.width.toFloat()
+                                    if (w > widest) widest = w
+                                }
                             }
-                        } ?: 0f
+                            widest
+                        }
+                        fitWidthCache?.getOrMeasure(lyrics.lines, fitSignature, measure) ?: measure()
                     }
                     val maxBlockPx = with(fitDensity) { maxWidth.toPx() }
                     val gutterPx = with(fitDensity) { LyricRowFit.SIDE_GUTTER_DP.dp.toPx() }
@@ -873,7 +914,8 @@ internal fun PlayerLyricsViewport(
                             .width(blockWidthDp)
                             .fillMaxHeight()
                             .testTag("playerLyricsWideShelf"),
-                        fontScalePercent = fontScalePercent
+                        fontScalePercent = fontScalePercent,
+                        metricsCache = metricsCache
                     )
                 }
             } else {
@@ -891,7 +933,8 @@ internal fun PlayerLyricsViewport(
                     baseAlpha = baseAlpha,
                     haptics = haptics,
                     onSeekTo = onSeekTo,
-                    fontScalePercent = fontScalePercent
+                    fontScalePercent = fontScalePercent,
+                    metricsCache = metricsCache
                 )
             }
             lyrics.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -978,5 +1021,26 @@ internal fun PlayerReservedNotificationSlot(
         ) {
             content(Modifier.fillMaxWidth())
         }
+    }
+}
+
+/**
+ * v2.3.9: 横画面の歌詞ブロック幅に使う「いちばん長い行」の実測幅を、タブを切り替えても覚えておく入れ物。
+ *
+ * 歌詞の行の並び（リストの実体）と文字設定（[signature]）が同じあいだは、前の実測値をそのまま返す。
+ * 状態ではないので、読み書きしても再コンポーズは起きない。
+ */
+internal class LyricFitWidthCache {
+    private var linesRef: List<LyricLine>? = null
+    private var signature: Long = 0L
+    private var value: Float = Float.NaN
+
+    fun getOrMeasure(lines: List<LyricLine>, signature: Long, measure: () -> Float): Float {
+        if (linesRef === lines && this.signature == signature && !value.isNaN()) return value
+        val measured = measure()
+        linesRef = lines
+        this.signature = signature
+        value = measured
+        return measured
     }
 }

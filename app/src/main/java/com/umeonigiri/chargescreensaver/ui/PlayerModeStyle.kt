@@ -502,6 +502,14 @@ internal object PlayerModeStyle {
      */
     const val WIDE_TAB_ART_MOVE_MS = 180
 
+    /**
+     * 縦画面の曲⇄歌詞タブ切替で、共有部品（ジャケット・曲名/歌手名・操作バー）が
+     * 新しい枠へ移動する時間（ms・0.75倍速前の値・v2.3.9）。
+     * タブ本体のスライド（`playerTabTransitionSpec` の 320）と同じ時間・同じ曲線にそろえ、
+     * 共有部品と中身がバラバラに動かないようにする。
+     */
+    const val TAB_BOUNDS_MOVE_MS = 320
+
     /** 前後の行の文字サイズ（sp）。 */
     const val LYRIC_NEIGHBOR_FONT_SIZE_SP = 15f
     const val LYRIC_NEIGHBOR_LINE_HEIGHT_SP = 22f
