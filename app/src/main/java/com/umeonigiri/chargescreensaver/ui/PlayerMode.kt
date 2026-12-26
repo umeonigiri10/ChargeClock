@@ -1316,8 +1316,10 @@ internal fun PlayerMode(
                                         onAttributionClick = { onAttributionClick(lyrics.provider) },
                                         // v2.3.15: 縦画面のジャケット拡大中の歌詞表示スタイル（設定で 1行⇄複数行）と、
                                         //   複数行のときに歌詞タブと計測結果を持ち回るキャッシュ。
+                                        //   文字サイズの倍率も歌詞タブと同じ設定を使う。
                                         jacketLyricsDisplay = portraitLyricsStyle,
-                                        metricsCache = lyricMetricsCache
+                                        metricsCache = lyricMetricsCache,
+                                        lyricsFontScalePercent = settings.playerLyricsScalePercent
                                     )
 
                                     PlayerTab.LYRICS -> PlayerLyricsTab(
