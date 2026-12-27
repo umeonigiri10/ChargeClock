@@ -199,6 +199,10 @@ internal fun resolveCardSurfaceColors(
     )
     val container = Color(result.cardArgb)
     val charging = Color(result.chargingArgb)
+    // v2.4.3: 標準（黒）以外のピルはカード面の色相をそのまま 85% の不透明度で使う。
+    // ジャケット連動の曲情報なしフォールバックも不透明RGBのテーマ面（surfaceContainerHigh 系）
+    // になったので、ここで translucent な白（従来の White α0.10）から α0.85 の白ピルが
+    // できてしまうことはなくなった。
     val pill = if (settings.cardBackgroundMode == CardBackgroundMode.STANDARD) {
         legacyPillColor
     } else {

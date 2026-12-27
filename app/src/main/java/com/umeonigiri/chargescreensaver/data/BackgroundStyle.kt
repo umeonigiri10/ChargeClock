@@ -44,7 +44,7 @@ enum class CardBackgroundMode(val label: String, val description: String) {
     MATERIAL_YOU("Material You", "Material You のテーマ色（壁紙・ジャケット由来）をカードに使います"),
 
     /** 再生中のアルバムジャケットの色をカードに使う（再生中・ジャケットありのとき）。 */
-    ALBUM_ART("ジャケット連動", "再生中のアルバムジャケットの色をカードに溶かし込みます（無いときは標準）"),
+    ALBUM_ART("ジャケット連動", "再生中のアルバムジャケットの色をカードに溶かし込みます（曲情報・ジャケットが無いときはテーマ面）"),
 
     /** 自由な色を指定（プリセット／カラーピッカー＋透明度）。 */
     CUSTOM("色を指定", "定番色または自由な色と透明度でカードの背景を指定します");
@@ -95,6 +95,15 @@ object BackgroundColorRules {
 
     const val BLACK = 0xFF000000.toInt()
     const val WHITE = 0xFFFFFFFF.toInt()
+
+    /**
+     * v2.4.3: 「テーマ面」（Material You の surfaceContainerHigh / surfaceContainer 系）を
+     * カードに重ねるときの不透明度。曲情報がないときのフォールバックと有彩ジャケット時の
+     * 下地で同じ値を使い、曲の停止・再開でアルファが飛ばないようにする。
+     */
+    const val THEME_SURFACE_CARD_ALPHA = 0.94f
+    const val THEME_SURFACE_CHARGING_ALPHA = 0.90f
+    const val THEME_SURFACE_PLACEHOLDER_ALPHA = 0.90f
 
     /** 明るいカードの上でのメイン文字色（ほぼ黒）。 */
     const val LIGHT_CARD_TEXT_ARGB = 0xFF111111.toInt()
@@ -259,15 +268,15 @@ object BackgroundColorRules {
                 // 壁紙／ジャケットの色味がはっきり分かるカードにする。
                 val card = withAlpha(
                     blendArgb(scheme.surfaceContainerHighArgb, scheme.primaryContainerArgb, 0.65f),
-                    0.94f
+                    THEME_SURFACE_CARD_ALPHA
                 )
                 val charging = withAlpha(
                     blendArgb(scheme.surfaceContainerArgb, scheme.primaryContainerArgb, 0.65f),
-                    0.90f
+                    THEME_SURFACE_CHARGING_ALPHA
                 )
                 val placeholder = withAlpha(
                     blendArgb(scheme.surfaceContainerArgb, scheme.primaryContainerArgb, 0.45f),
-                    0.90f
+                    THEME_SURFACE_PLACEHOLDER_ALPHA
                 )
                 result(card, charging, placeholder)
             }
@@ -275,19 +284,36 @@ object BackgroundColorRules {
             CardBackgroundMode.ALBUM_ART -> {
                 val primary = albumPrimaryArgb
                 if (albumTintNeutral || primary == null) {
-                    // ジャケットが無い・白黒のときは標準（黒）と同じ見た目にする。
-                    CardBackgroundResult(
-                        cardArgb = legacyCardArgb,
-                        chargingArgb = legacyChargingArgb,
-                        placeholderArgb = legacyPlaceholderArgb,
-                        isLight = isLightCard(legacyCardArgb, screenBackgroundArgb),
-                        isCustomized = true
+                    // v2.4.3: 曲情報・ジャケットが無い・白黒（albumTintNeutral || primary == null）の
+                    // ときは、純黒に溶かさずカードの輪郭が残る「テーマ面」（Material You の
+                    // surfaceContainerHigh / surfaceContainer 系のダークグレー）に統一する
+                    // （依頼「曲情報がないときはカードは黒くなるようにしてるんだよね」→
+                    // 「カードの輪郭は残したい」）。Material You の ON/OFF に関係なく同じ式で、
+                    // OFF のときは FallbackDarkColors（surfaceContainerHigh #1E1E1E /
+                    // surfaceContainer #141414）が届くので真っ黒にはならない。
+                    // 有彩ジャケット時の計算（この下地に primary を混ぜる）と同じ下地・同じ
+                    // 不透明度なので、曲の停止・再開や曲切替でも面やアルファが飛ばずに溶け合う。
+                    val card = withAlpha(scheme.surfaceContainerHighArgb, THEME_SURFACE_CARD_ALPHA)
+                    val charging = withAlpha(scheme.surfaceContainerArgb, THEME_SURFACE_CHARGING_ALPHA)
+                    val placeholder = withAlpha(
+                        scheme.surfaceContainerArgb,
+                        THEME_SURFACE_PLACEHOLDER_ALPHA
                     )
+                    result(card, charging, placeholder)
                 } else {
                     val accent = albumAccentArgb ?: primary
-                    val card = withAlpha(blendArgb(scheme.surfaceContainerHighArgb, primary, 0.42f), 0.94f)
-                    val charging = withAlpha(blendArgb(scheme.surfaceContainerArgb, accent, 0.34f), 0.90f)
-                    val placeholder = withAlpha(blendArgb(scheme.surfaceContainerArgb, primary, 0.28f), 0.90f)
+                    val card = withAlpha(
+                        blendArgb(scheme.surfaceContainerHighArgb, primary, 0.42f),
+                        THEME_SURFACE_CARD_ALPHA
+                    )
+                    val charging = withAlpha(
+                        blendArgb(scheme.surfaceContainerArgb, accent, 0.34f),
+                        THEME_SURFACE_CHARGING_ALPHA
+                    )
+                    val placeholder = withAlpha(
+                        blendArgb(scheme.surfaceContainerArgb, primary, 0.28f),
+                        THEME_SURFACE_PLACEHOLDER_ALPHA
+                    )
                     result(card, charging, placeholder)
                 }
             }
