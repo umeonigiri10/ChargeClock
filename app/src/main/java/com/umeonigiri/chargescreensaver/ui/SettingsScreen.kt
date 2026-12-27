@@ -194,7 +194,13 @@ fun SettingsScreen(
     onOpenLayoutEditorRequestConsumed: () -> Unit = {},
     /** v2.1.13: プレビューのカード設定シートから、編集画面の詳細設定を開く要求（レイアウトIDとウィジェット）。 */
     openWidgetSettingsRequest: Pair<String, WidgetId>? = null,
-    onOpenWidgetSettingsRequestConsumed: () -> Unit = {}
+    onOpenWidgetSettingsRequestConsumed: () -> Unit = {},
+    /**
+     * v2.4.2: レイアウト編集画面・レイアウト一覧からの全画面プレビューの表示状態と、
+     * そのプレビューに映しているレイアウトの「横向きを許可する」を MainActivity へ知らせる
+     * （MainActivity が requestedOrientation を切り替える）。
+     */
+    onFullPreviewOrientationChange: (active: Boolean, allowLandscape: Boolean) -> Unit = { _, _ -> }
 ) {
     // 振動のON/OFFと強さは設定画面全体で1つのハプティクスに集約する
     val haptics = rememberSettingHaptics(
@@ -230,7 +236,8 @@ fun SettingsScreen(
             openLayoutEditorRequest = openLayoutEditorRequest,
             onOpenLayoutEditorRequestConsumed = onOpenLayoutEditorRequestConsumed,
             openWidgetSettingsRequest = openWidgetSettingsRequest,
-            onOpenWidgetSettingsRequestConsumed = onOpenWidgetSettingsRequestConsumed
+            onOpenWidgetSettingsRequestConsumed = onOpenWidgetSettingsRequestConsumed,
+            onFullPreviewOrientationChange = onFullPreviewOrientationChange
         )
     }
 }
@@ -265,7 +272,8 @@ internal fun SettingsScreenContent(
     openLayoutEditorRequest: String?,
     onOpenLayoutEditorRequestConsumed: () -> Unit,
     openWidgetSettingsRequest: Pair<String, WidgetId>? = null,
-    onOpenWidgetSettingsRequestConsumed: () -> Unit = {}
+    onOpenWidgetSettingsRequestConsumed: () -> Unit = {},
+    onFullPreviewOrientationChange: (active: Boolean, allowLandscape: Boolean) -> Unit = { _, _ -> }
 ) {
     val haptics = currentSettingHaptics()
     val context = LocalContext.current
@@ -347,6 +355,19 @@ internal fun SettingsScreenContent(
         is LayoutFullPreviewTarget.BuiltIn -> target.definition
         is LayoutFullPreviewTarget.Draft -> target.draftState.value
         is LayoutFullPreviewTarget.Saved -> layoutLibrary.findSaved(target.layoutId) ?: target.initial
+    }
+
+    // v2.4.2: 全画面プレビュー（レイアウト編集画面の「全画面でプレビュー」・レイアウト一覧の
+    //   「プレビュー」）でも、ドラッグ配置編集と同じく、映しているレイアウトの
+    //   「横向きを許可する」に従って回転できるよう、表示状態と許可を MainActivity へ知らせる。
+    //   閉じて編集画面へ戻ると非表示（＝縦固定）を伝え、向きが縦へ戻る。
+    val fullPreviewActive = fullPreviewTarget != null && previewDefinition != null
+    val fullPreviewAllowLandscape = PreviewOrientationPolicy.fullPreviewAllowsLandscape(
+        fullPreviewActive,
+        previewDefinition
+    )
+    LaunchedEffect(fullPreviewActive, fullPreviewAllowLandscape) {
+        onFullPreviewOrientationChange(fullPreviewActive, fullPreviewAllowLandscape)
     }
 
     fun openFullPreview(target: LayoutFullPreviewTarget) {

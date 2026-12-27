@@ -1,7 +1,6 @@
 package com.umeonigiri.chargescreensaver
 
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
@@ -65,6 +64,7 @@ import com.umeonigiri.chargescreensaver.service.WindowBrightnessController
 import com.umeonigiri.chargescreensaver.ui.BackGestureMotion
 import com.umeonigiri.chargescreensaver.ui.ChargeClockTheme
 import com.umeonigiri.chargescreensaver.ui.LayoutPreviewConfig
+import com.umeonigiri.chargescreensaver.ui.PreviewOrientationPolicy
 import com.umeonigiri.chargescreensaver.ui.ScreensaverScreen
 import com.umeonigiri.chargescreensaver.ui.SettingsScreen
 import kotlinx.coroutines.delay
@@ -137,6 +137,11 @@ class MainActivity : ComponentActivity() {
             // v2.1.13: プレビューのカード設定シートから「レイアウト編集で詳細設定を開く」を要求した
             //   ウィジェット名。pendingLayoutEditorRequest と一緒に使う。
             var pendingWidgetSettingsWidget by rememberSaveable { mutableStateOf<String?>(null) }
+            // v2.4.2: レイアウト編集画面・レイアウト一覧から開く全画面プレビュー（SettingsScreen 側の
+            //   オーバーレイ）も向きの制御に含める。表示中かどうかと、映しているレイアウトの
+            //   「横向きを許可する」を SettingsScreen が知らせる。
+            var fullPreviewActive by remember { mutableStateOf(false) }
+            var fullPreviewAllowLandscape by remember { mutableStateOf(false) }
 
             // 設定画面でどちらのプロファイルを編集しているか（回転しても保つ）
             var editingProfileName by rememberSaveable {
@@ -202,12 +207,20 @@ class MainActivity : ComponentActivity() {
             // v2.1.2: アクティブなレイアウトの画面の向き（allowLandscape）を使う。
             // v2.1.10: 設定画面・レイアウト編集画面は縦向きで表示する（横画面プレビューから
             //   歯車／終了で戻ったときも、横のままにせず縦向きへ戻す）。
-            LaunchedEffect(isPreviewMode, previewSettings.allowLandscape) {
-                requestedOrientation = when {
-                    !isPreviewMode -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    previewSettings.allowLandscape -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-                    else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                }
+            // v2.4.2: 編集画面・レイアウト一覧からの全画面プレビュー（fullPreviewActive）も、
+            //   ドラッグ配置編集と同じく映しているレイアウトの「横向きを許可する」に従う。
+            LaunchedEffect(
+                isPreviewMode,
+                previewSettings.allowLandscape,
+                fullPreviewActive,
+                fullPreviewAllowLandscape
+            ) {
+                requestedOrientation = PreviewOrientationPolicy.requestedOrientation(
+                    previewOverlayActive = isPreviewMode,
+                    previewAllowLandscape = previewSettings.allowLandscape,
+                    fullPreviewActive = fullPreviewActive,
+                    fullPreviewAllowLandscape = fullPreviewAllowLandscape
+                )
             }
 
             // v1.9.24: 画面のバー表示・常時点灯・輝度をまとめて扱う。
@@ -505,6 +518,11 @@ class MainActivity : ComponentActivity() {
                             dragEditLayoutId = layoutId
                             startLayoutEdit = true
                             isPreviewMode = true
+                        },
+                        // v2.4.2: 編集画面・一覧の全画面プレビューの向き（横向き可否）をここへ受け取る。
+                        onFullPreviewOrientationChange = { active, allowLandscape ->
+                            fullPreviewActive = active
+                            fullPreviewAllowLandscape = allowLandscape
                         }
                     )
                     AnimatedVisibility(

@@ -32,8 +32,14 @@
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.ChargeScreensaver">
 
+        <!-- v2.4.2: 画面の回転・ウィンドウサイズ変更は Activity 自身で処理し、回転のたびに
+             作り直さない（Compose は onConfigurationChanged で新しい構成を受け取る）。
+             レイアウト編集画面や一覧からの全画面プレビューでも横向きにできるようにしたとき、
+             作り直しがあると編集中の下書き（remember）・全画面プレビューの対象・スクロール位置が
+             消えて、回転した瞬間に編集画面へ戻ってしまうため。 -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
