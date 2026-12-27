@@ -354,10 +354,9 @@ internal fun ScreensaverWidgetCard(
         val cardWidthFraction = widgetCardWidthFraction(widgetId, widgetCfg.widthPercent)
         // v2.1.1: 高さは幅とは独立した軸。自然な高さに heightScale を掛けた枠に中身を収める。
         val heightScaleForWidget = if (caps.canAdjustHeight) widgetCfg.heightScale else 1f
-        // v2.1.6: カードの実サイズ（基準幅に対する比・高さの比）に連動して、中の文字・アイコン・
-        //   バー・余白も一緒に拡大縮小する。
-        // v2.1.12: 幅を広げたときも中身が枠に合わせて大きくなるよう link を刷新。
-        //   枠の高さは linkedHeightFrameScale で「中身が切れない高さ」に合わせる。
+        // v2.4.4: 中身の連動倍率は「枠が基準より小さいときだけ縮める」倍率（min(1, 幅比, 高さ比)）。
+        //   幅・高さのリサイズでは中身を拡大しない（拡大はカードサイズ・文字サイズで行う）。
+        //   これにより幅を広げても中身の高さが伸びず、高さを伸ばしても中身が横に広がらない。
         val widthRatioForWidget = if (caps.canAdjustWidth) {
             (widgetCfg.widthPercent / widthBaselinePercent.coerceAtLeast(1f)).coerceIn(0.05f, 8f)
         } else {
@@ -365,11 +364,8 @@ internal fun ScreensaverWidgetCard(
         }
         val rawLinkScaleForWidget = WidgetConfig.contentLinkScale(widthRatioForWidget, heightScaleForWidget)
         // v2.1.12: 時計と歌詞は高さ方向に伸ばしたときも枠に合わせて中身を大きくできる
-        //   （時計は幅に合わせた自動縮小、歌詞は折り返しで収まる）。それ以外の固定幅レイアウトの
-        //   カードは、横に伸ばさず高さだけ伸ばすと中身が横にはみ出すため、拡大は幅の比までに抑える。
-        // v2.1.13: 幅を狭くした状態で高さだけ大きくした場合に、時計と歌詞でも内容が
-        //   幅に対して過剰に拡大されないよう、全ウィジェットで「幅が基準未満なら幅の比まで」に
-        //   抑える（狭い幅×大きい高さで文字が枠からはみ出して切れるのを防ぐ）。
+        //   （時計は幅に合わせた自動縮小、歌詞は折り返しで収まる）。v2.4.4 からは拡大に使わない。
+        // v2.1.13: 幅が基準未満なら幅の比で頭打ちにする（狭い幅で文字がはみ出して切れないように）。
         val linkScaleForWidget = if (widthRatioForWidget < 1f) {
             rawLinkScaleForWidget.coerceAtMost(widthRatioForWidget.coerceAtLeast(0.15f))
         } else {

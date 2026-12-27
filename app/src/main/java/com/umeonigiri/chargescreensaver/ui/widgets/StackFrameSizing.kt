@@ -7,19 +7,27 @@ import com.umeonigiri.chargescreensaver.data.WidgetId
 import kotlin.math.roundToInt
 
 /**
- * v2.3.10: スタック（合体カード）の枠サイズと、その中のカードの中身が描かれる大きさの関係を
- * 計算する純粋関数群（[StackPagesHost] から切り出し。挙動・式は従来どおり）。
+ * スタック（合体カード）の枠サイズと、その中のカードの中身が描かれる大きさの関係を
+ * 計算する純粋関数群（[StackPagesHost] から切り出し）。
  *
- * v2.3.10 の不具合（自由配置でニュースカードと通知カードを合体していると、配置プレビューでは
- * 大きく見えるのに、実際の通常会画面では下が削れて見えない）の根本原因は、
- * スタックの基準高さ計測（[StackBaseKey.contentRevision]）が通知の変化しか見ていなかったこと:
- * 起動直後にニュースが「ニュースを取得中…」の小さい枠（基準幅で自然な高さ約 45dp）で
- * 計測されると、記事が届いても枠がその高さのまま固定され（幅100%・高さ110%・カードサイズ70%の
- * 設定では約 75dp）、実際の中身（自然な高さ約 89dp → 描画時 約 136dp）が枠に収まらず
- * 潰れて切れていた。
+ * v2.3.10: スタックの基準高さ計測（[StackBaseKey.contentRevision]）を導入。
+ * v2.4.1: 横向きニュースカードの縦潰れを根本修正するため、枠の高さが常に
+ *   中身の描かれる高さ以上になるよう `max(幅比×高さ比, 連動倍率)` を使っていた。
+ * v2.4.4（縦横リサイズ独立化）: 中身の連動倍率 [WidgetConfig.contentLinkScale] を
+ *   「枠が基準より小さいときだけ縮める」倍率（`min(1, 幅比, 高さ比)`）に変更し、
+ *   枠の高さは **高さ比だけで決まる** ようにした。
  *
- * ここに切り出した式を使い、ユニットテストで
- *  「枠の高さ >= 中身が描かれる高さ（＝切れない）」を設定値ごとに確かめられるようにしている。
+ * 新しい関係:
+ *  - 枠の幅 = 幅設定だけで決まる（[stackFrameWidthPx]。高さ設定の影響を受けない）。
+ *  - 枠の高さ = 基準の自然な高さ × 高さ比 × カードサイズ比
+ *    （[stackScaledBaseHeightPx]。幅設定の影響を受けない）。
+ *  - 中身の高さ = 基準の自然な高さ × カードサイズ比 × 連動倍率
+ *    （[stackMemberContentHeightPx]）。連動倍率は `min(1, 幅比, 高さ比)` なので
+ *    常に `連動倍率 <= 高さ比` → **枠の高さ >= 中身の高さ** が式として常に成立する。
+ *    したがって v2.4.1 で直した「横向きニュースカードの縦潰れ」も起きない
+ *    （幅を広げても連動倍率が上がらず、高さ比を下げたときは中身も同じ比まで縮む）。
+ *
+ * つまり幅ドラッグでは高さが変わらず、高さドラッグでは幅が変わらない。
  */
 
 /** メンバーの幅比（基準幅に対する幅%の比）。[StackPagesHost] の widthRatioOf と同じ式。 */
@@ -40,7 +48,8 @@ internal fun stackMemberCardScale(member: EffectiveWidget): Float =
  * メンバーの中身が描画時に掛けられる連動倍率（[WidgetConfig.contentLinkScale] と
  * [com.umeonigiri.chargescreensaver.ui.ScreensaverWidgetCard] の頭打ちを同じ式で表したもの）。
  *
- * 幅比が 1 未満のときは拡大を幅比までに抑える。
+ * v2.4.4: 「枠が基準より小さいときだけ縮める」倍率（`min(1, 幅比, 高さ比)`）。
+ * 幅比・高さ比がどちらも 1 以上のときは 1.0 のまま（拡大しない）。
  */
 internal fun stackMemberContentLinkScale(member: EffectiveWidget, landscape: Boolean): Float {
     val w = stackMemberWidthRatio(member, landscape)
@@ -52,27 +61,17 @@ internal fun stackMemberContentLinkScale(member: EffectiveWidget, landscape: Boo
 /**
  * 基準計測で得たメンバーの自然な高さ（基準幅・等倍）に掛ける、枠の高さの倍率。
  *
- * v2.4.1（横向きニュースカードの縦潰れ根本修正）:
- * 以前は「幅比 × 高さ比 × カードサイズ比」だった。これは中身が
- * `カードサイズ比 × contentLinkScale(幅比, 高さ比)` 倍で描かれるのと食い違い、
- * **幅を広げつつ高さを 100% 未満に下げた**（例: 横向きで幅100%・高さ45%・カードサイズ70%）ときに
- * 枠だけが極端に低く計算され（89dp × 2.17 × 0.45 × 0.70 ≒ 61dp）、中身は約101dp必要なので
- * 記事本体の行が 20dp ほどに潰れて切れていた。
- * そこで「実際に中身が描かれる高さ（カードサイズ比 × 連動倍率）」を下限として保証する。
- * 幅比・高さ比がどちらも 100% 以上のときは従来どおり 幅比 × 高さ比（≥ 連動倍率）なので
- * 既存の見た目は変わらない。
+ * v2.4.4: 高さ比だけで決まる（幅比は使わない）。カードサイズ比は [stackScaledBaseHeightPx] で掛ける。
  */
-internal fun stackMemberFrameHeightScale(member: EffectiveWidget, landscape: Boolean): Float {
-    val w = stackMemberWidthRatio(member, landscape)
-    val h = stackMemberHeightRatio(member)
-    val link = stackMemberContentLinkScale(member, landscape)
-    return maxOf(w * h, link)
-}
+internal fun stackMemberFrameHeightScale(member: EffectiveWidget, landscape: Boolean): Float =
+    stackMemberHeightRatio(member)
 
 /**
  * 基準計測で得たメンバーの自然な高さ（基準幅・等倍）に、
  * 枠の高さの倍率（[stackMemberFrameHeightScale]）とカードサイズ比を掛けた高さ（px）。
- * 必ず中身が描かれる高さ（[stackMemberContentHeightPx]）以上になる。
+ *
+ * v2.4.4: `基準高さ × 高さ比 × カードサイズ比`。幅設定には依存しない。
+ * これは常に中身が描かれる高さ（[stackMemberContentHeightPx]）以上になる。
  */
 internal fun stackScaledBaseHeightPx(
     baseHeightPx: Int,
@@ -81,7 +80,7 @@ internal fun stackScaledBaseHeightPx(
 ): Int = (baseHeightPx * stackMemberFrameHeightScale(member, landscape) *
     stackMemberCardScale(member)).roundToInt()
 
-/** スタックの枠幅（各メンバーの幅割合の最大値 × 上限幅、上限内にクランプ）。 */
+/** スタックの枠幅（各メンバーの幅割合の最大値 × 上限幅、上限内にクランプ）。高さ設定には依存しない。 */
 internal fun stackFrameWidthPx(members: List<EffectiveWidget>, capWidth: Int): Int {
     val safeCap = capWidth.coerceAtLeast(1)
     return members.maxOf { widgetCardWidthFraction(it.id, it.config.widthPercent) * safeCap }

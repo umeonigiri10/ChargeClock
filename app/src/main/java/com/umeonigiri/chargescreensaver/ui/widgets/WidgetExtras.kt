@@ -100,15 +100,16 @@ import kotlin.math.roundToInt
 /**
  * v2.0.7: カードサイズ（全体スケール）と文字サイズを分けて描画する。
  *
- *  - [cardScale]（0.25〜3.0。v2.1.6 からカードサイズ連動の [WidgetConfig.contentLinkScale] を
- *    掛けた合計 0.15〜4.0 も受け取る）: `density` と `fontScale` の **両方** に掛ける。
+ *  - [cardScale]（0.25〜3.0。v2.1.6 から縮小ガード [WidgetConfig.contentLinkScale] を
+ *    掛けた合計 0.15〜4.0 も受け取る。v2.4.4 から連動倍率は枠が小さいときだけ 1 未満になる）:
+ *    `density` と `fontScale` の **両方** に掛ける。
  *    dp（余白・アイコン・枠）も sp（文字）も一緒に拡大縮小するので、
- *    カード全体がバランスよく大きくなる（幅だけ広がって文字が小さいままにならない）。
+ *    カード全体がバランスよく大きくなる。
  *  - [fontScale]（0.30〜3.0）: `fontScale` にだけ追加で掛ける。
  *    カードの枠や幅（dp）は変えず、中の文字だけを拡大縮小する。
  *
- * これにより「右下ハンドル＝カードの大きさ（文字も連動）」と
- * 「下部パネルの文字 −/＋＝文字サイズだけ（カード枠はそのまま）」の役割が分かれる。
+ * これにより「カードサイズ＝中身の大きさ」「幅・高さ＝枠の寸法」「文字 −/＋＝文字サイズだけ」の
+ * 役割が分かれる（v2.4.4 から幅・高さのドラッグでは中身を拡大しない）。
  */
 @Composable
 fun WidgetRenderScale(
@@ -136,11 +137,10 @@ fun WidgetRenderScale(
 }
 
 /**
- * v2.1.6: カードの幅・高さに連動する内容スケール。
+ * v2.1.6 / v2.4.4: カードの幅・高さに連動する「中のもの」の縮小倍率（[WidgetConfig.contentLinkScale]）。
  *
  * [WidgetRenderScale] に渡す cardScale に掛ける（`cardScale * link`）。
- * 高さの枠（[WidgetHeightScale]）を使うときは、内容が link 倍された分を打ち消して
- * 枠の高さは heightRatio のままにするため、[linkedHeightFrameScale] を渡す。
+ * v2.4.4 から link は「枠が基準より小さいときだけ縮める」値なので、拡大には使われない。
  */
 @Composable
 fun WidgetCardScale(
@@ -150,14 +150,7 @@ fun WidgetCardScale(
     heightRatio: Float = 1f,
     content: @Composable () -> Unit
 ) {
-    val baseLink = WidgetConfig.contentLinkScale(widthRatio, heightRatio)
-    // v2.1.12: 幅が基準より狭いときは、高さを伸ばしても幅の比を超えて拡大しない
-    //   （インライン／流し込みレイアウトで横にはみ出さないように）。
-    val link = if (widthRatio < 1f && widthRatio.isFinite() && widthRatio > 0f) {
-        minOf(baseLink, widthRatio)
-    } else {
-        baseLink
-    }
+    val link = WidgetConfig.contentLinkScale(widthRatio, heightRatio)
     WidgetRenderScale(
         cardScale = (cardScale * link).coerceIn(0.15f, 4f),
         fontScale = fontScale,
@@ -166,13 +159,15 @@ fun WidgetCardScale(
 }
 
 /**
- * v2.1.6: [WidgetHeightScale] に渡す高さの倍率。
+ * [WidgetHeightScale] に渡す高さの倍率。
  *
- * 中の内容を link 倍したので、そのまま heightRatio を渡すと高さが二重に掛かる。
- * `heightRatio / link` にすることで、枠の高さは従来どおり「自然な高さ × heightRatio」のまま保つ。
+ * 中の内容を link 倍で描いているので、そのまま heightRatio を渡すと高さに二重に掛かる。
+ * `heightRatio / link` にすることで、枠の高さは「自然な高さ × カードサイズ比 × 高さ比」になる。
  *
- * v2.1.12: 幅を広げて中身が heightRatio より大きくなったときは、中身が枠から
- * 切れないよう、枠の高さを中身に合わせて広げる（1 未満にしない）。
+ * v2.4.4: [WidgetConfig.contentLinkScale] は「枠が基準より小さいときだけ縮める」倍率に
+ * なったため常に link <= heightRatio（heightRatio / link >= 1）。高さ比を 100% 未満に
+ * 絞ったときは link も同じ比まで下がるので中身は縮んで枠に収まり、100% 以上のときは
+ * 枠だけが高くなる（中身の拡大は「カードサイズ」で行う）。
  */
 fun linkedHeightFrameScale(heightRatio: Float, link: Float): Float {
     if (!heightRatio.isFinite() || !link.isFinite() || link <= 0f) return 1f

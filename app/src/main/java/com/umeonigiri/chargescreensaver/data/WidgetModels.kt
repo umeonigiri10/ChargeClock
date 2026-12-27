@@ -310,33 +310,25 @@ data class WidgetConfig(
         fun snapCardScaleInt(value: Float): Int = snapCardScale(value).roundToInt()
 
         /**
-         * v2.1.6: カードの実サイズ（幅・高さ）に連動する「中のもの」の拡大縮小率。
+         * 枠が基準より小さいときだけ中身を縮める「はみ出し防止」の倍率（v2.4.4）。
          *
          * [widthRatio] はそのウィジェットの基準幅（既定の幅 %）に対する比、
          * [heightRatio] は高さ % / 100。どちらも基準サイズで 1.0 になる。
          *
-         *  - 小さくするとき（幅か高さが基準未満）: 小さい方の比に合わせて縮め、
-         *    文字・アイコン・バー・余白が枠内に収まるようにする（はみ出して切れない）。
-         *  - 大きくするとき（両方とも基準以上）: 伸ばした方の比に合わせて拡大する。
-         *    片方だけ小さい場合は、もう片方を伸ばした分だけ少し持ち上げて連続的にする。
-         *
-         * v2.1.12: 以前は「高さを伸ばしたときだけ拡大（幅を広げても拡大しない）」ルールで、
-         * 横に広げた時計の枠だけが広がって中身が小さいまま残る不具合があった。
-         * 幅を広げても中身が枠に合わせて大きくなるようにし、範囲も 0.15〜3.5 倍へ広げた。
+         * v2.4.4（リサイズの縦横独立化）:
+         *  - 枠を **大きく** したときは中身を拡大しない（1.0 のまま）。拡大は「カードサイズ」
+         *    （[cardScalePercent]）と「文字サイズ」（[fontScalePercent]）で行う。
+         *    以前は伸ばした方の比に合わせて中身を拡大していたため、横に引っ張ると連動倍率が
+         *    上がって中身の自然な高さも増え縦まで伸び、縦に引っ張ると中身が横にも広がっていた。
+         *  - 枠を **小さく** したとき（幅か高さが基準未満）だけ、小さい方の比に合わせて縮め、
+         *    文字・アイコン・バー・余白が枠内に収まるようにする（はみ出して切れない下限安全ガード）。
          *
          * この値はカード全体（文字はさらに「文字 %」の微調整が掛け算で効く）に掛ける。
          */
         fun contentLinkScale(widthRatio: Float, heightRatio: Float): Float {
             val w = if (widthRatio.isFinite()) widthRatio.coerceIn(0.1f, 8f) else 1f
             val h = if (heightRatio.isFinite()) heightRatio.coerceIn(0.1f, 8f) else 1f
-            val lo = minOf(w, h)
-            val hi = maxOf(w, h)
-            val raw = if (lo >= 1f) {
-                hi
-            } else {
-                lo + (hi - 1f).coerceAtLeast(0f)
-            }
-            return raw.coerceIn(0.15f, 3.5f)
+            return minOf(1f, w, h).coerceIn(0.15f, 1f)
         }
 
         private fun snapToStep(value: Float, min: Int, max: Int, step: Int): Float {
@@ -1123,7 +1115,10 @@ object WidgetLayoutEngine {
  */
 object LayoutConfigCodec {
     // v2.1.17: stackEnabled / portraitStacks / landscapeStacks を追加（旧 version 1〜5 も読める）。
-    private const val VERSION = 6
+    // v2.4.4: version 7。サイズの意味を「幅=枠の幅・高さ=枠の高さ・拡大はカードサイズ」に変更し、
+    //   旧 version 1〜6 の (heightPercent, cardScalePercent) を同じ見た目になる値へ読み替える。
+    private const val VERSION = 7
+    internal const val LEGACY_SIZING_MAX_VERSION = 6
 
     fun encode(layout: LayoutConfig): String {
         val root = JSONObject()
@@ -1211,6 +1206,7 @@ object LayoutConfigCodec {
         if (raw.isNullOrBlank()) return null
         return try {
             val root = JSONObject(raw)
+            val storedVersion = root.optInt("version", 0)
             val preset = LayoutPreset.fromName(root.optString("preset", "").ifBlank { null })
                 ?: LayoutPreset.DASHBOARD
             val order = decodeOrder(root.optJSONArray("customOrder"))
@@ -1305,15 +1301,38 @@ object LayoutConfigCodec {
             // v2.1.17: スタック（旧 JSON には無いので空、stackEnabled の既定は true）。
             val portraitStacks = decodeStacks(root.optJSONArray("portraitStacks"), normalizedPortraitOrder)
             val landscapeStacks = decodeStacks(root.optJSONArray("landscapeStacks"), normalizedLandscapeOrder)
+            // v2.4.4: 旧方式（version 6 以下）のサイズ設定を、新方式でも同じ見た目になる値へ移行する。
+            val migratedWidgets = if (storedVersion <= LEGACY_SIZING_MAX_VERSION) {
+                WidgetSizingMigration.migrateWidgetMap(widgets, portraitStacks, landscape = false)
+            } else {
+                widgets
+            }
+            val migratedLandscapeWidgets = if (storedVersion <= LEGACY_SIZING_MAX_VERSION) {
+                WidgetSizingMigration.migrateWidgetMap(landscapeWidgets, landscapeStacks, landscape = true)
+            } else {
+                landscapeWidgets
+            }
+            val migratedSlots = if (storedVersion <= LEGACY_SIZING_MAX_VERSION) {
+                slots.map { slot ->
+                    slot.copy(
+                        widgets = WidgetSizingMigration.migrateWidgetMap(slot.widgets, emptyList(), landscape = false),
+                        landscapeWidgets = WidgetSizingMigration.migrateWidgetMap(
+                            slot.landscapeWidgets, emptyList(), landscape = true
+                        )
+                    )
+                }
+            } else {
+                slots
+            }
             return LayoutConfig(
                 preset = preset,
                 customOrder = normalizedPortraitOrder,
-                widgets = widgets,
+                widgets = migratedWidgets,
                 landscapeOrder = normalizedLandscapeOrder,
-                landscapeWidgets = landscapeWidgets,
+                landscapeWidgets = migratedLandscapeWidgets,
                 freePlacement = root.optBoolean("freePlacement", false),
                 snapEnabled = root.optBoolean("snapEnabled", true),
-                customSlots = slots,
+                customSlots = migratedSlots,
                 activeCustomSlotId = activeId,
                 scheduleEnabled = root.optBoolean("scheduleEnabled", false),
                 scheduleRules = scheduleRules,
