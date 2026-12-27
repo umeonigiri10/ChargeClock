@@ -1130,14 +1130,23 @@ fun ScreensaverScreen(
     val jacketAlpha = if (jacketFlight.flying) 0f else 1f
     val zoomArt = media.albumArt
     val zoomArtFilter = rememberAlbumArtFilter(settings.albumArtColorMode)
-    // 設定でジャケット非表示・再生停止・ジャケット無しのときは開かない／自動で閉じる。
+    // 設定でジャケット非表示・再生停止・ジャケット無しのときは開かない。
     val albumZoomAvailable = AlbumArtZoom.canZoom(
         showAlbumArt = settings.showAlbumArt,
         mediaActive = media.isActive,
         hasArt = zoomArt != null
     )
-    LaunchedEffect(albumZoomAvailable) {
-        if (AlbumArtZoom.shouldAutoClose(media.isActive, zoomArt != null)) playerModeVisible = false
+    // v2.3.19: プレーヤーモードを自動で閉じるのは、再生が本当に終わったときだけ。
+    //   曲切替の直後は新しい曲のジャケットをバックグラウンドで取得するあいだ
+    //   albumArt が一瞬 null になるため（v2.3.18 の非同期化）、ジャケットの有無で閉じると
+    //   次の曲へ進むだけで通常画面へ戻ってしまう（縦横共通の不具合）。
+    //   ジャケットの無い曲はプレーヤー内の音符プレースホルダーを出す。
+    //   また曲切替の途中で isActive が一瞬 false に揺らぐことがあるので、
+    //   猶予（AUTO_CLOSE_GRACE_MS）の間に true へ戻れば LaunchedEffect の取り直しで閉じない。
+    LaunchedEffect(media.isActive) {
+        if (!AlbumArtZoom.shouldAutoClose(media.isActive)) return@LaunchedEffect
+        delay(AlbumArtZoom.AUTO_CLOSE_GRACE_MS)
+        playerModeVisible = false
     }
     // 戻る操作で閉じる。DreamService（本番）には dispatcher が無いので、
     //   プレビューの Activity のときだけ登録する。
