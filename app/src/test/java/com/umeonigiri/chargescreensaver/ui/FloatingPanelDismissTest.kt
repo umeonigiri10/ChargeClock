@@ -324,4 +324,133 @@ class FloatingPanelDismissTest {
         assertFalse(visibility.isHidden)
         assertNull(visibility.hiddenEdge)
     }
+
+    // ---- v2.4.1: つまみのドラッグ（端に沿った位置移動 vs 内側への復元スワイプ） ----
+
+    @Test
+    fun `つまみのドラッグは優勢軸が内側なら復元スワイプ、それ以外は位置移動と判定する`() {
+        // 上端のつまみ: 下（内側）へ強く引けば復元、横へ引けば移動
+        assertEquals(FloatingHandleDragMode.RESTORE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.TOP, 0f, 30f))
+        assertEquals(FloatingHandleDragMode.RESTORE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.TOP, 5f, 30f))
+        assertEquals(FloatingHandleDragMode.MOVE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.TOP, 40f, 5f))
+        // 斜め45度に近い（優勢軸が決まらない）ときは誤復元を避けて移動
+        assertEquals(FloatingHandleDragMode.MOVE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.TOP, 20f, 20f))
+        // 外側へ引いただけでは復元しない
+        assertEquals(FloatingHandleDragMode.MOVE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.TOP, 0f, -40f))
+
+        // 下端のつまみ: 上（内側）へ引けば復元、横へ引けば移動
+        assertEquals(FloatingHandleDragMode.RESTORE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.BOTTOM, 0f, -30f))
+        assertEquals(FloatingHandleDragMode.MOVE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.BOTTOM, 30f, -5f))
+        assertEquals(FloatingHandleDragMode.MOVE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.BOTTOM, 0f, 30f))
+
+        // 左端のつまみ: 右（内側）へ引けば復元、縦へ引けば移動
+        assertEquals(FloatingHandleDragMode.RESTORE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.LEFT, 30f, 0f))
+        assertEquals(FloatingHandleDragMode.RESTORE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.LEFT, 30f, 5f))
+        assertEquals(FloatingHandleDragMode.MOVE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.LEFT, 5f, 40f))
+        assertEquals(FloatingHandleDragMode.MOVE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.LEFT, 20f, 20f))
+
+        // 右端のつまみ: 左（内側）へ引けば復元、縦へ引けば移動
+        assertEquals(FloatingHandleDragMode.RESTORE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.RIGHT, -30f, 0f))
+        assertEquals(FloatingHandleDragMode.MOVE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.RIGHT, -5f, 30f))
+        assertEquals(FloatingHandleDragMode.MOVE, FloatingPanelDismiss.decideHandleDragMode(FloatingHideEdge.RIGHT, 30f, 0f))
+    }
+
+    @Test
+    fun `端に沿う移動量は上下端なら横、左右端なら縦`() {
+        assertEquals(12f, FloatingPanelDismiss.handleAlongDelta(FloatingHideEdge.TOP, 12f, 99f), 0.001f)
+        assertEquals(-7f, FloatingPanelDismiss.handleAlongDelta(FloatingHideEdge.BOTTOM, -7f, 99f), 0.001f)
+        assertEquals(15f, FloatingPanelDismiss.handleAlongDelta(FloatingHideEdge.LEFT, 99f, 15f), 0.001f)
+        assertEquals(-3f, FloatingPanelDismiss.handleAlongDelta(FloatingHideEdge.RIGHT, 99f, -3f), 0.001f)
+        assertTrue(FloatingHideEdge.TOP.handleSlidesHorizontally())
+        assertTrue(FloatingHideEdge.BOTTOM.handleSlidesHorizontally())
+        assertTrue(!FloatingHideEdge.LEFT.handleSlidesHorizontally())
+        assertTrue(!FloatingHideEdge.RIGHT.handleSlidesHorizontally())
+    }
+
+    @Test
+    fun `つまみを端に沿って動かすと安全領域の内側へクランプされる`() {
+        // 画面 360x780、安全領域は上 40・下 24、inset 4、つまみの長辺 48
+        val common = arrayOf(360f, 780f, 0f, 40f, 0f, 24f, 4f)
+        fun moved(edge: FloatingHideEdge, current: Float, delta: Float): Float =
+            FloatingPanelDismiss.movedHandleCenter(
+                edge = edge, currentCenter = current, alongDelta = delta, handleLong = 48f,
+                screenWidth = common[0], screenHeight = common[1],
+                safeLeft = common[2], safeTop = common[3], safeRight = common[4], safeBottom = common[5],
+                inset = common[6]
+            )
+        // 上端のつまみは横に動く: 中心の範囲は [4+24, 360-4-24] = [28, 332]
+        assertEquals(180f + 50f, moved(FloatingHideEdge.TOP, 180f, 50f), 0.001f)
+        assertEquals(332f, moved(FloatingHideEdge.TOP, 180f, 500f), 0.001f)
+        assertEquals(28f, moved(FloatingHideEdge.TOP, 180f, -500f), 0.001f)
+        // 下端も横、範囲は同じ
+        assertEquals(332f, moved(FloatingHideEdge.BOTTOM, 100f, 1000f), 0.001f)
+        // 左端のつまみは縦に動く: 中心の範囲は [40+4+24, 780-24-4-24] = [68, 728]
+        assertEquals(400f + 30f, moved(FloatingHideEdge.LEFT, 400f, 30f), 0.001f)
+        assertEquals(728f, moved(FloatingHideEdge.LEFT, 400f, 1000f), 0.001f)
+        assertEquals(68f, moved(FloatingHideEdge.LEFT, 400f, -1000f), 0.001f)
+        assertEquals(68f, moved(FloatingHideEdge.RIGHT, 300f, -1000f), 0.001f)
+    }
+
+    @Test
+    fun `つまみの矩形は移動した中心の位置に置かれ画面外へはみ出さない`() {
+        // 上端: 中心 x=200 に置く → left=200-24=176、top=safeTop+inset=44
+        val top = FloatingPanelDismiss.handleRect(
+            FloatingHideEdge.TOP, anchorX = 60f, anchorY = 100f,
+            handleLong = 48f, handleThick = 28f,
+            screenWidth = 360f, screenHeight = 780f,
+            safeLeft = 0f, safeTop = 40f, safeRight = 0f, safeBottom = 24f, inset = 4f,
+            crossCenter = 200f
+        )
+        assertEquals(176f, top.left, 0.001f)
+        assertEquals(44f, top.top, 0.001f)
+        // 範囲外の中心は端へクランプ
+        val topClamped = FloatingPanelDismiss.handleRect(
+            FloatingHideEdge.TOP, anchorX = 60f, anchorY = 100f,
+            handleLong = 48f, handleThick = 28f,
+            screenWidth = 360f, screenHeight = 780f,
+            safeLeft = 0f, safeTop = 40f, safeRight = 0f, safeBottom = 24f, inset = 4f,
+            crossCenter = 9999f
+        )
+        assertEquals(360f - 4f - 48f, topClamped.left, 0.001f)
+        // 右端: 中心 y=300 → top=300-24=276、left=360-4-28=328
+        val right = FloatingPanelDismiss.handleRect(
+            FloatingHideEdge.RIGHT, anchorX = 100f, anchorY = 100f,
+            handleLong = 48f, handleThick = 28f,
+            screenWidth = 360f, screenHeight = 780f,
+            safeLeft = 0f, safeTop = 40f, safeRight = 0f, safeBottom = 24f, inset = 4f,
+            crossCenter = 300f
+        )
+        assertEquals(328f, right.left, 0.001f)
+        assertEquals(276f, right.top, 0.001f)
+        assertEquals(48f, right.height, 0.001f)
+        // crossCenter は crossFraction より優先される
+        val priority = FloatingPanelDismiss.handleRect(
+            FloatingHideEdge.TOP, anchorX = 60f, anchorY = 100f,
+            handleLong = 48f, handleThick = 28f,
+            screenWidth = 360f, screenHeight = 780f,
+            safeLeft = 0f, safeTop = 40f, safeRight = 0f, safeBottom = 24f, inset = 4f,
+            crossFraction = 0.75f, crossCenter = 100f
+        )
+        assertEquals(100f - 24f, priority.left, 0.001f)
+    }
+
+    @Test
+    fun `動かしたつまみの位置は再表示して同じ端へ再度投げても覚えていてリセットで消える`() {
+        var visibility = FloatingPanelVisibility()
+        visibility = visibility.flingTo(FloatingHideEdge.TOP)
+        visibility = visibility.moveHandle(FloatingHideEdge.TOP, 280f)
+        assertEquals(280f, visibility.handleCenterFor(FloatingHideEdge.TOP)!!, 0.001f)
+        // 再表示しても覚えたまま
+        visibility = visibility.reveal()
+        assertFalse(visibility.isHidden)
+        assertEquals(280f, visibility.handleCenterFor(FloatingHideEdge.TOP)!!, 0.001f)
+        // 同じ端へ再度投げても覚えた位置
+        visibility = visibility.flingTo(FloatingHideEdge.TOP)
+        assertEquals(280f, visibility.handleCenterFor(FloatingHideEdge.TOP)!!, 0.001f)
+        // 別の端にはまだ位置がない（初期位置のまま）
+        assertNull(visibility.handleCenterFor(FloatingHideEdge.LEFT))
+        // リセットで消える
+        visibility = visibility.reset()
+        assertNull(visibility.handleCenterFor(FloatingHideEdge.TOP))
+    }
 }

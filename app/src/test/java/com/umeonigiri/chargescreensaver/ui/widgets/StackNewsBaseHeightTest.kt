@@ -185,10 +185,57 @@ class StackNewsBaseHeightTest {
     }
 
     @Test
-    fun `高さを100パーセント未満に絞ったときは枠が中身より低くなる（ユーザーが高さを下げる指定＝上下がクリップされる）`() {
-        val news = member(WidgetId.NEWS_CARDS, newsConfig(heightPercent = 50f))
+    fun `v2_4_1 幅を広げたまま高さを100パーセント未満に絞っても枠は中身の高さを下回らない（縦潰れの根本修正）`() {
+        // v2.4.1 の実機不具合（横向きで「ニュース」カードの記事本体行が 20dp ほどに潰れる）の設定:
+        // 幅100%（基準幅46%→幅比2.174）・高さ45%・カードサイズ70%。
+        // 中身は カードサイズ比 × 連動倍率（0.70 × (0.45 + (2.174 - 1)) = 1.137）倍で描かれるため
+        // 自然な高さ 89dp のとき約101dp 必要。旧式の枠は 89 × 2.174 × 0.45 × 0.70 ≒ 61dp で
+        // 記事本体が 20dp ほどしか見えなかった。
+        val news = member(WidgetId.NEWS_CARDS, newsConfig(widthPercent = 100f, heightPercent = 45f, cardScalePercent = 70f))
         val frame = stackFrameHeightPx(listOf(news), mapOf(WidgetId.NEWS_CARDS to 89), landscape = true, capHeight = 4000)
         val content = stackMemberContentHeightPx(89, news, landscape = true)
-        assertTrue("高さ50パーセントは意図どおり中身より低い枠になる: frame=$frame content=$content", frame < content)
+        assertEquals("89 × 0.70 × (0.45 + 1.174) ≒ 101", 101, content)
+        assertTrue("枠($frame) >= 中身($content): 記事本体が潰れずに収まる", frame >= content)
+        assertEquals("縦潰れの設定では枠=中身（余りも切れもない）", content, frame)
+    }
+
+    @Test
+    fun `v2_4_1 旧式の枠（61dp）では記事本体が潰れていたことを回帰として示す`() {
+        val news = member(WidgetId.NEWS_CARDS, newsConfig(widthPercent = 100f, heightPercent = 45f, cardScalePercent = 70f))
+        val w = stackMemberWidthRatio(news, landscape = true)
+        val h = stackMemberHeightRatio(news)
+        val cs = stackMemberCardScale(news)
+        val oldFrame = (89 * w * h * cs).toInt()
+        val content = stackMemberContentHeightPx(89, news, landscape = true)
+        assertTrue("旧式の枠($oldFrame) < 中身($content)", oldFrame < content)
+        val newFrame = stackFrameHeightPx(listOf(news), mapOf(WidgetId.NEWS_CARDS to 89), landscape = true, capHeight = 4000)
+        assertTrue("新式の枠($newFrame) >= 中身($content)", newFrame >= content)
+    }
+
+    @Test
+    fun `v2_4_1 幅と高さとカードサイズと向きの全組み合わせで枠が中身以上になる`() {
+        val widths = listOf(15f, 30f, 46f, 70f, 100f)
+        val heights = listOf(25f, 45f, 50f, 75f, 100f, 110f, 150f, 300f, 400f)
+        val scales = listOf(25f, 50f, 70f, 100f, 150f, 300f)
+        for (landscape in listOf(false, true)) {
+            val baseline = com.umeonigiri.chargescreensaver.data.LayoutConfig.defaultWidthFor(WidgetId.NEWS_CARDS, landscape)
+            for (w in widths) for (h in heights) for (cs in scales) {
+                val m = member(
+                    WidgetId.NEWS_CARDS,
+                    WidgetConfig.DEFAULT.copy(
+                        widthPercent = (w.coerceAtMost(100f)),
+                        heightPercent = h,
+                        cardScalePercent = cs
+                    )
+                )
+                val base = 89
+                val frame = stackFrameHeightPx(listOf(m), mapOf(WidgetId.NEWS_CARDS to base), landscape = landscape, capHeight = 100000)
+                val content = stackMemberContentHeightPx(base, m, landscape = landscape)
+                assertTrue(
+                    "landscape=$landscape 幅比ベース$baseline w=$w h=$h cs=$cs: 枠($frame) >= 中身($content)",
+                    frame >= content
+                )
+            }
+        }
     }
 }

@@ -102,19 +102,47 @@ internal data class FloatingSafeEdges(
     val bottom: Float = 0f
 )
 
-/** 投げて隠した状態の純粋な状態遷移（表示 ⇄ 端に隠す）。 */
-internal data class FloatingPanelVisibility(val hiddenEdge: FloatingHideEdge? = null) {
+/** v2.4.1: つまみのドラッグでどちらの操作を意図しているか。 */
+internal enum class FloatingHandleDragMode {
+    /** 内側へのスワイプ（パネルを再表示）。 */
+    RESTORE,
+    /** 端に沿ったドラッグ（つまみの位置を動かす）。 */
+    MOVE
+}
+
+/**
+ * 投げて隠した状態の純粋な状態遷移（表示 ⇄ 端に隠す）。
+ *
+ * v2.4.1: つまみを端に沿ってドラッグで動かした位置（端ごとのつまみの中心・px）も
+ * 覚えておく。パネルを再表示してから同じ端にもう一度投げたときも、動かした位置に
+ * つまみが出る。リセットで初期位置に戻る。
+ */
+internal data class FloatingPanelVisibility(
+    val hiddenEdge: FloatingHideEdge? = null,
+    val handleCenters: Map<FloatingHideEdge, Float> = emptyMap()
+) {
     val isHidden: Boolean get() = hiddenEdge != null
 
-    /** 勢いよく投げて端へ隠す（アニメーション完了後に呼ぶ）。 */
-    fun flingTo(edge: FloatingHideEdge): FloatingPanelVisibility = FloatingPanelVisibility(hiddenEdge = edge)
+    /** 勢いよく投げて端へ隠す（アニメーション完了後に呼ぶ）。つまみの位置は覚えたまま。 */
+    fun flingTo(edge: FloatingHideEdge): FloatingPanelVisibility = copy(hiddenEdge = edge)
 
-    /** つまみのタップ／内側スワイプで再表示する。 */
-    fun reveal(): FloatingPanelVisibility = FloatingPanelVisibility(hiddenEdge = null)
+    /** つまみのタップ／内側スワイプで再表示する。つまみの位置は覚えたまま。 */
+    fun reveal(): FloatingPanelVisibility = copy(hiddenEdge = null)
 
-    /** 編集モード終了・カード切替などで表示状態へリセットする。 */
+    /** 編集モード終了・カード切替などで表示状態・つまみの位置をリセットする。 */
     fun reset(): FloatingPanelVisibility = FloatingPanelVisibility(hiddenEdge = null)
+
+    /** つまみを端に沿って動かした位置（中心 px）を覚える。 */
+    fun moveHandle(edge: FloatingHideEdge, centerPx: Float): FloatingPanelVisibility =
+        copy(handleCenters = handleCenters + (edge to centerPx))
+
+    /** その端のつまみの位置（中心 px）。未移動なら null（初期位置）。 */
+    fun handleCenterFor(edge: FloatingHideEdge): Float? = handleCenters[edge]
 }
+
+/** つまみが端に沿って動く軸の向き（上下端に隠したときは横、左右端に隠したときは縦）。 */
+internal fun FloatingHideEdge.handleSlidesHorizontally(): Boolean =
+    this == FloatingHideEdge.TOP || this == FloatingHideEdge.BOTTOM
 
 internal object FloatingPanelDismiss {
     /** 投げ消しとみなすフリング速度（dp/s。アプリ既定の 0.75 倍速でも指の速さはそのまま）。 */
@@ -253,6 +281,9 @@ internal object FloatingPanelDismiss {
      * 必ず安全領域の内側（[safeTop] より下など）に収める。これでインカメ（パンチホール）や
      * ステータスバーに被らない。null でない [crossFraction] を渡すと、その割合（0..1）の位置に
      * 固定する（複数の操作カードを同じ端に隠したときの重なりを避けるため）。
+     *
+     * v2.4.1: [crossCenter]（端に沿う方向のつまみの中心・px）を渡すと、その位置に置く
+     * （ドラッグで移動したあとの位置）。優先順位は [crossCenter] → [crossFraction] → 基準位置。
      */
     fun handleRect(
         edge: FloatingHideEdge,
@@ -267,58 +298,119 @@ internal object FloatingPanelDismiss {
         safeRight: Float,
         safeBottom: Float,
         inset: Float,
-        crossFraction: Float? = null
+        crossFraction: Float? = null,
+        crossCenter: Float? = null
     ): FloatingHandleRect {
         val usableLeft = safeLeft + inset
         val usableTop = safeTop + inset
         val usableRight = (screenWidth - safeRight - inset).coerceAtLeast(usableLeft)
         val usableBottom = (screenHeight - safeBottom - inset).coerceAtLeast(usableTop)
-        val maxLeft = (usableRight - handleLong).coerceAtLeast(usableLeft)
-        val maxTop = (usableBottom - handleLong).coerceAtLeast(usableTop)
+        val horizontal = edge.handleSlidesHorizontally()
+        val range = handleSlideCenterRange(
+            edge, handleLong, screenWidth, screenHeight,
+            safeLeft, safeTop, safeRight, safeBottom, inset
+        )
+        // 端に沿う方向のつまみの中心（px）。
+        val centerAlong: Float = when {
+            crossCenter != null -> crossCenter.coerceIn(range.start, range.endInclusive)
+            crossFraction != null -> range.start + (range.endInclusive - range.start) * crossFraction.coerceIn(0f, 1f)
+            horizontal -> anchorX
+            else -> anchorY
+        }.coerceIn(range.start, range.endInclusive)
+        val along = (centerAlong - handleLong / 2f).coerceIn(range.start - handleLong / 2f, range.endInclusive - handleLong / 2f)
         return when (edge) {
-            FloatingHideEdge.LEFT -> {
-                val top = if (crossFraction != null) {
-                    usableTop + (usableBottom - usableTop - handleLong).coerceAtLeast(0f) * crossFraction.coerceIn(0f, 1f)
-                } else {
-                    anchorY - handleLong / 2f
-                }.coerceIn(usableTop, maxTop)
-                FloatingHandleRect(left = usableLeft, top = top, width = handleThick, height = handleLong)
-            }
-            FloatingHideEdge.RIGHT -> {
-                val top = if (crossFraction != null) {
-                    usableTop + (usableBottom - usableTop - handleLong).coerceAtLeast(0f) * crossFraction.coerceIn(0f, 1f)
-                } else {
-                    anchorY - handleLong / 2f
-                }.coerceIn(usableTop, maxTop)
-                FloatingHandleRect(
-                    left = (usableRight - handleThick).coerceAtLeast(usableLeft),
-                    top = top,
-                    width = handleThick,
-                    height = handleLong
-                )
-            }
-            FloatingHideEdge.TOP -> {
-                val left = if (crossFraction != null) {
-                    usableLeft + (usableRight - usableLeft - handleLong).coerceAtLeast(0f) * crossFraction.coerceIn(0f, 1f)
-                } else {
-                    anchorX - handleLong / 2f
-                }.coerceIn(usableLeft, maxLeft)
-                FloatingHandleRect(left = left, top = usableTop, width = handleLong, height = handleThick)
-            }
-            FloatingHideEdge.BOTTOM -> {
-                val left = if (crossFraction != null) {
-                    usableLeft + (usableRight - usableLeft - handleLong).coerceAtLeast(0f) * crossFraction.coerceIn(0f, 1f)
-                } else {
-                    anchorX - handleLong / 2f
-                }.coerceIn(usableLeft, maxLeft)
-                FloatingHandleRect(
-                    left = left,
-                    top = (usableBottom - handleThick).coerceAtLeast(usableTop),
-                    width = handleLong,
-                    height = handleThick
-                )
-            }
+            FloatingHideEdge.LEFT -> FloatingHandleRect(left = usableLeft, top = along, width = handleThick, height = handleLong)
+            FloatingHideEdge.RIGHT -> FloatingHandleRect(
+                left = (usableRight - handleThick).coerceAtLeast(usableLeft),
+                top = along,
+                width = handleThick,
+                height = handleLong
+            )
+            FloatingHideEdge.TOP -> FloatingHandleRect(left = along, top = usableTop, width = handleLong, height = handleThick)
+            FloatingHideEdge.BOTTOM -> FloatingHandleRect(
+                left = along,
+                top = (usableBottom - handleThick).coerceAtLeast(usableTop),
+                width = handleLong,
+                height = handleThick
+            )
         }
+    }
+
+    /**
+     * v2.4.1: つまみの中心が端に沿って動ける範囲（px）。安全領域の内側（[inset] 込み）に
+     * つまみ全体が収まる範囲。
+     */
+    fun handleSlideCenterRange(
+        edge: FloatingHideEdge,
+        handleLong: Float,
+        screenWidth: Float,
+        screenHeight: Float,
+        safeLeft: Float,
+        safeTop: Float,
+        safeRight: Float,
+        safeBottom: Float,
+        inset: Float
+    ): ClosedFloatingPointRange<Float> {
+        val usableLeft = safeLeft + inset
+        val usableTop = safeTop + inset
+        val usableRight = (screenWidth - safeRight - inset).coerceAtLeast(usableLeft)
+        val usableBottom = (screenHeight - safeBottom - inset).coerceAtLeast(usableTop)
+        return if (edge.handleSlidesHorizontally()) {
+            val lo = usableLeft + handleLong / 2f
+            val hi = (usableRight - handleLong / 2f).coerceAtLeast(lo)
+            lo..hi
+        } else {
+            val lo = usableTop + handleLong / 2f
+            val hi = (usableBottom - handleLong / 2f).coerceAtLeast(lo)
+            lo..hi
+        }
+    }
+
+    /**
+     * v2.4.1: つまみのドラッグの優勢軸から、内側への復元スワイプか端に沿った位置移動かを決める。
+     *
+     *  - 内側への成分が [AXIS_DOMINANCE] 倍以上の優勢（例：上端のつまみを下へすっと引く）→ [FloatingHandleDragMode.RESTORE]
+     *  - それ以外（端に沿う方向が同じくらいか優勢、または外側へ引いている）→ [FloatingHandleDragMode.MOVE]
+     *
+     * ドラッグの向きが確定した時点で一度だけ呼び、以後のドラッグはその判定に従う（途中で
+     * 誤って復元に切り替わらないようにする）。
+     */
+    fun decideHandleDragMode(edge: FloatingHideEdge, dragDx: Float, dragDy: Float): FloatingHandleDragMode {
+        val (ix, iy) = inwardDirection(edge)
+        val inward = dragDx * ix + dragDy * iy
+        val along = if (edge.handleSlidesHorizontally()) dragDx else dragDy
+        return if (inward > 0f && inward >= abs(along) * AXIS_DOMINANCE) {
+            FloatingHandleDragMode.RESTORE
+        } else {
+            FloatingHandleDragMode.MOVE
+        }
+    }
+
+    /** 端に沿う方向のドラッグ量（px）。上下端なら横、左右端なら縦。 */
+    fun handleAlongDelta(edge: FloatingHideEdge, dx: Float, dy: Float): Float =
+        if (edge.handleSlidesHorizontally()) dx else dy
+
+    /**
+     * v2.4.1: 端に沿ったドラッグで動かしたつまみの中心（px）。安全領域の内側へクランプする。
+     */
+    fun movedHandleCenter(
+        edge: FloatingHideEdge,
+        currentCenter: Float,
+        alongDelta: Float,
+        handleLong: Float,
+        screenWidth: Float,
+        screenHeight: Float,
+        safeLeft: Float,
+        safeTop: Float,
+        safeRight: Float,
+        safeBottom: Float,
+        inset: Float
+    ): Float {
+        val range = handleSlideCenterRange(
+            edge, handleLong, screenWidth, screenHeight,
+            safeLeft, safeTop, safeRight, safeBottom, inset
+        )
+        return (currentCenter + alongDelta).coerceIn(range.start, range.endInclusive)
     }
 
     /** パネルを内側へ戻す向き（隠れている端の反対向き）。 */
@@ -631,14 +723,40 @@ internal fun FloatingDismissPanelHost(
                 safeRight = safe.right,
                 safeBottom = safe.bottom,
                 inset = handleInsetPx,
-                crossFraction = handleCrossFraction
+                crossFraction = handleCrossFraction,
+                // v2.4.1: ドラッグで動かした位置（覚えている位置）に置く。
+                crossCenter = visibility.handleCenterFor(hiddenEdge)
             )
+            // v2.4.1: 端に沿ったドラッグでつまみ自身を安全領域内で動かせるようにする。
+            //   内側へのスワイプ（復元）やタップは従来どおり。
+            val moveHandleAlongEdge: (Float) -> Unit = move@{ delta ->
+                val edgeNow = visibility.hiddenEdge ?: return@move
+                val horizontal = edgeNow.handleSlidesHorizontally()
+                // 2回目以降の移動は、覚えている位置（最新の state）から足す。
+                val currentCenter = visibility.handleCenterFor(edgeNow)
+                    ?: if (horizontal) rect.left + rect.width / 2f else rect.top + rect.height / 2f
+                val next = FloatingPanelDismiss.movedHandleCenter(
+                    edge = edgeNow,
+                    currentCenter = currentCenter,
+                    alongDelta = delta,
+                    handleLong = handleLongPx,
+                    screenWidth = containerW,
+                    screenHeight = containerH,
+                    safeLeft = safe.left,
+                    safeTop = safe.top,
+                    safeRight = safe.right,
+                    safeBottom = safe.bottom,
+                    inset = handleInsetPx
+                )
+                visibility = visibility.moveHandle(edgeNow, next)
+            }
             FloatingDismissHandle(
                 edge = hiddenEdge,
                 onReveal = reveal,
                 contentDescription = handleLabel,
                 tag = handleTag,
                 swipeThresholdPx = restoreSwipePx,
+                onMoveAlongEdge = moveHandleAlongEdge,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
@@ -654,6 +772,10 @@ internal fun FloatingDismissPanelHost(
 /**
  * 隠れたパネルを戻すための小さなつまみ（v2.4.0）。隠れた側の画面端に置き、タップまたは
  * 内側へのスワイプで再表示する。矢印は内側（戻す方向）を向く。
+ *
+ * v2.4.1: 端に沿ったドラッグ（上下端に隠したときは横、左右端に隠したときは縦）で
+ * つまみの位置を動かせる（[onMoveAlongEdge] に累積の移動量 px が渡る）。
+ * 内側へのスワイプ（優勢軸が内側）は従来どおり [onReveal] を呼ぶ。
  */
 @Composable
 internal fun FloatingDismissHandle(
@@ -662,9 +784,12 @@ internal fun FloatingDismissHandle(
     contentDescription: String,
     swipeThresholdPx: Float,
     modifier: Modifier = Modifier,
-    tag: String? = null
+    tag: String? = null,
+    /** v2.4.1: 端に沿ったドラッグの累積移動量（px）。null なら位置移動を受け付けない。 */
+    onMoveAlongEdge: ((Float) -> Unit)? = null
 ) {
     val latestReveal = rememberUpdatedState(onReveal)
+    val latestMoveAlong = rememberUpdatedState(onMoveAlongEdge)
     val icon = when (edge) {
         FloatingHideEdge.LEFT -> AppIcons.ChevronRight
         FloatingHideEdge.RIGHT -> AppIcons.ChevronLeft
@@ -683,25 +808,42 @@ internal fun FloatingDismissHandle(
                 var dragDx = 0f
                 var dragDy = 0f
                 var restored = false
+                var mode: FloatingHandleDragMode? = null
                 detectDragGestures(
                     onDragStart = {
                         dragDx = 0f
                         dragDy = 0f
                         restored = false
+                        mode = null
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         dragDx += dragAmount.x
                         dragDy += dragAmount.y
-                        if (!restored && FloatingPanelDismiss.shouldRestoreBySwipe(
-                                edge = edge,
-                                dragDx = dragDx,
-                                dragDy = dragDy,
-                                thresholdPx = swipeThresholdPx
-                            )
-                        ) {
-                            restored = true
-                            latestReveal.value()
+                        // 向きが確定した瞬間（最初のドラッグ）に、復元スワイプか位置移動かを
+                        //   優勢軸で決め、そのドラッグの間は判定を変えない。
+                        val currentMode = mode ?: FloatingPanelDismiss.decideHandleDragMode(
+                            edge = edge,
+                            dragDx = dragDx,
+                            dragDy = dragDy
+                        ).also { mode = it }
+                        when (currentMode) {
+                            FloatingHandleDragMode.RESTORE -> {
+                                if (!restored && FloatingPanelDismiss.shouldRestoreBySwipe(
+                                        edge = edge,
+                                        dragDx = dragDx,
+                                        dragDy = dragDy,
+                                        thresholdPx = swipeThresholdPx
+                                    )
+                                ) {
+                                    restored = true
+                                    latestReveal.value()
+                                }
+                            }
+                            FloatingHandleDragMode.MOVE -> {
+                                val delta = FloatingPanelDismiss.handleAlongDelta(edge, dragAmount.x, dragAmount.y)
+                                if (delta != 0f) latestMoveAlong.value?.invoke(delta)
+                            }
                         }
                     }
                 )

@@ -42,6 +42,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -2100,7 +2101,9 @@ fun ScreensaverScreen(
             val barContentColor = if (layoutEditMode) {
                 Color.White.copy(alpha = 0.95f)
             } else {
-                Color.White.copy(alpha = 0.75f)
+                // v2.4.1: 通常時の操作ボタンは薄い半透明カード（濃いスモーク）の上に載るので、
+                //   背面が明るくても暗くてもはっきり読めるコントラストにする。
+                Color.White.copy(alpha = 0.92f)
             }
             // v2.3.11: 縦画面（幅360dp前後）では ✓・元に戻す・スナップ・合体・？使い方・＋・⚙・× が
             //   1行に収まらず、右端の歯車が潰れて×が画面外に切れていた（実機報告
@@ -2313,6 +2316,14 @@ fun ScreensaverScreen(
                 }
             } else {
                 // タップ時のみ表示される控えめな操作ボタン
+                // v2.4.1: 左上の操作アイコン列（✎ 編集・⚙ 設定・× 閉じる など）を、薄い半透明カード
+                //   （フローティングピル）にまとめて見やすく・押しやすくする（依頼
+                //   「左上の設定とかの部分は薄いカードにまとめたら見やすいかもね」）。
+                //   ・地は濃いスモークの半透明、枠線は Surface の border 引数で 1dp に描く（外付け
+                //     border だとタップ領域の外側に描かれて二重枠ズレになるため）。
+                //   ・ボタンは最小タップ領域 44dp に揃える（CcTouch.CompactMin）。
+                //   ・位置は安全領域の内側の左上すみ寄り（上 36dp・左 24dp → 上 4dp・左 8dp）へ寄せ、
+                //     カード幅も詰めることで、横画面で背面の「72%」などの数字と丸被りしにくくする。
                 AnimatedVisibility(
                     visible = showOverlayControls,
                     enter = fadeIn(tween(200.motionMillis())),
@@ -2320,13 +2331,24 @@ fun ScreensaverScreen(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .safeDrawingPadding()
-                        .padding(start = 24.dp, top = 36.dp)
+                        .padding(start = 8.dp, top = 4.dp)
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = CcColor.EditBarSurface.copy(alpha = 0.55f),
+                        contentColor = Color.White,
+                        shape = RoundedCornerShape(CcRadius.Large),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                        modifier = Modifier.testTag("overlayControlPill")
                     ) {
-                        barItems.forEach { item -> item() }
+                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides CcTouch.CompactMin) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = CcSpace.XS, vertical = CcSpace.Hair),
+                                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                barItems.forEach { item -> item() }
+                            }
+                        }
                     }
                 }
             }

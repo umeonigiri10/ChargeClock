@@ -107,6 +107,7 @@ import com.umeonigiri.chargescreensaver.ui.LocalNotificationBottomLimitPx
 import com.umeonigiri.chargescreensaver.ui.LocalNotificationViewportCapPx
 import com.umeonigiri.chargescreensaver.ui.motionMillis
 import com.umeonigiri.chargescreensaver.ui.motionStiffness
+import com.umeonigiri.chargescreensaver.ui.handleSlidesHorizontally
 import com.umeonigiri.chargescreensaver.ui.rememberFloatingSafeEdges
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -250,6 +251,9 @@ fun FreeWidgetCanvas(
         //   隠れた側の画面端の小さなつまみをタップ／内側スワイプで戻す。
         val panelScope = rememberCoroutineScope()
         var panelHiddenEdge by remember { mutableStateOf<FloatingHideEdge?>(null) }
+        // v2.4.1: 投げ消し後に隠れた側の画面端に出るつまみを、端に沿ってドラッグで動かした位置
+        //   （端ごとの中心 px）。編集モードを抜ける・別のカードを選ぶ・位置を初期状態に戻すでリセットする。
+        val panelHandleCenters = remember { mutableStateMapOf<FloatingHideEdge, Float>() }
         val panelAnimX = remember { Animatable(0f) }
         val panelAnimY = remember { Animatable(0f) }
         var panelBusy by remember { mutableStateOf(false) }
@@ -311,12 +315,14 @@ fun FreeWidgetCanvas(
             if (!editMode) {
                 panelJob?.cancel()
                 panelHiddenEdge = null
+                panelHandleCenters.clear()
                 panelBusy = false
             }
         }
         LaunchedEffect(selectedId) {
             panelJob?.cancel()
             panelHiddenEdge = null
+            panelHandleCenters.clear()
             panelBusy = false
         }
         // v2.1.14: 設定シート表示中に対象カードが非表示になった・表示対象から外れた場合、
@@ -1633,6 +1639,7 @@ fun FreeWidgetCanvas(
                             QuickPanelPositionStore.resetPosition(appContext, id, isLandscape)
                             panelJob?.cancel()
                             panelHiddenEdge = null
+                            panelHandleCenters.clear()
                             panelBusy = false
                             panelPosSynced = false
                             panelFraction = null
@@ -1748,14 +1755,35 @@ fun FreeWidgetCanvas(
                         safeTop = panelSafeTopPx,
                         safeRight = 0f,
                         safeBottom = 0f,
-                        inset = handleInset
+                        inset = handleInset,
+                        // v2.4.1: ドラッグで動かした位置に置く。
+                        crossCenter = panelHandleCenters[hiddenEdgeNow]
                     )
+                    val moveQuickPanelHandle: (Float) -> Unit = move@{ delta ->
+                        val edgeNow = panelHiddenEdge ?: return@move
+                        val horizontal = edgeNow.handleSlidesHorizontally()
+                        val currentCenter = if (horizontal) handleRect.left + handleRect.width / 2f else handleRect.top + handleRect.height / 2f
+                        panelHandleCenters[edgeNow] = FloatingPanelDismiss.movedHandleCenter(
+                            edge = edgeNow,
+                            currentCenter = currentCenter,
+                            alongDelta = delta,
+                            handleLong = handleLong,
+                            screenWidth = widthPx.toFloat(),
+                            screenHeight = heightPx.toFloat(),
+                            safeLeft = 0f,
+                            safeTop = panelSafeTopPx,
+                            safeRight = 0f,
+                            safeBottom = 0f,
+                            inset = handleInset
+                        )
+                    }
                     FloatingDismissHandle(
                         edge = hiddenEdgeNow,
                         onReveal = revealQuickPanel,
                         contentDescription = "クイックパネルを表示",
                         swipeThresholdPx = with(density) { FloatingPanelDismiss.SWIPE_RESTORE_DP.dp.toPx() },
                         tag = "quickPanelHandle",
+                        onMoveAlongEdge = moveQuickPanelHandle,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .offset { IntOffset(handleRect.left.roundToInt(), handleRect.top.roundToInt()) }

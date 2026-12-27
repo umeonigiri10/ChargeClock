@@ -37,15 +37,49 @@ internal fun stackMemberCardScale(member: EffectiveWidget): Float =
     (member.config.cardScalePercent / 100f).coerceIn(0.25f, 3f)
 
 /**
- * 基準計測で得たメンバーの自然な高さ（基準幅・等倍）に
- * 幅比 × 高さ比 × カードサイズ比 を掛けた高さ（px）。
+ * メンバーの中身が描画時に掛けられる連動倍率（[WidgetConfig.contentLinkScale] と
+ * [com.umeonigiri.chargescreensaver.ui.ScreensaverWidgetCard] の頭打ちを同じ式で表したもの）。
+ *
+ * 幅比が 1 未満のときは拡大を幅比までに抑える。
+ */
+internal fun stackMemberContentLinkScale(member: EffectiveWidget, landscape: Boolean): Float {
+    val w = stackMemberWidthRatio(member, landscape)
+    val h = stackMemberHeightRatio(member)
+    val raw = WidgetConfig.contentLinkScale(w, h)
+    return if (w < 1f) raw.coerceAtMost(w.coerceAtLeast(0.15f)) else raw
+}
+
+/**
+ * 基準計測で得たメンバーの自然な高さ（基準幅・等倍）に掛ける、枠の高さの倍率。
+ *
+ * v2.4.1（横向きニュースカードの縦潰れ根本修正）:
+ * 以前は「幅比 × 高さ比 × カードサイズ比」だった。これは中身が
+ * `カードサイズ比 × contentLinkScale(幅比, 高さ比)` 倍で描かれるのと食い違い、
+ * **幅を広げつつ高さを 100% 未満に下げた**（例: 横向きで幅100%・高さ45%・カードサイズ70%）ときに
+ * 枠だけが極端に低く計算され（89dp × 2.17 × 0.45 × 0.70 ≒ 61dp）、中身は約101dp必要なので
+ * 記事本体の行が 20dp ほどに潰れて切れていた。
+ * そこで「実際に中身が描かれる高さ（カードサイズ比 × 連動倍率）」を下限として保証する。
+ * 幅比・高さ比がどちらも 100% 以上のときは従来どおり 幅比 × 高さ比（≥ 連動倍率）なので
+ * 既存の見た目は変わらない。
+ */
+internal fun stackMemberFrameHeightScale(member: EffectiveWidget, landscape: Boolean): Float {
+    val w = stackMemberWidthRatio(member, landscape)
+    val h = stackMemberHeightRatio(member)
+    val link = stackMemberContentLinkScale(member, landscape)
+    return maxOf(w * h, link)
+}
+
+/**
+ * 基準計測で得たメンバーの自然な高さ（基準幅・等倍）に、
+ * 枠の高さの倍率（[stackMemberFrameHeightScale]）とカードサイズ比を掛けた高さ（px）。
+ * 必ず中身が描かれる高さ（[stackMemberContentHeightPx]）以上になる。
  */
 internal fun stackScaledBaseHeightPx(
     baseHeightPx: Int,
     member: EffectiveWidget,
     landscape: Boolean
-): Int = (baseHeightPx * stackMemberWidthRatio(member, landscape) *
-    stackMemberHeightRatio(member) * stackMemberCardScale(member)).roundToInt()
+): Int = (baseHeightPx * stackMemberFrameHeightScale(member, landscape) *
+    stackMemberCardScale(member)).roundToInt()
 
 /** スタックの枠幅（各メンバーの幅割合の最大値 × 上限幅、上限内にクランプ）。 */
 internal fun stackFrameWidthPx(members: List<EffectiveWidget>, capWidth: Int): Int {
@@ -83,10 +117,7 @@ internal fun stackMemberContentHeightPx(
     member: EffectiveWidget,
     landscape: Boolean
 ): Int {
-    val w = stackMemberWidthRatio(member, landscape)
-    val h = stackMemberHeightRatio(member)
     val cs = stackMemberCardScale(member)
-    val raw = WidgetConfig.contentLinkScale(w, h)
-    val link = if (w < 1f) raw.coerceAtMost(w.coerceAtLeast(0.15f)) else raw
+    val link = stackMemberContentLinkScale(member, landscape)
     return (baseHeightPx * cs * link).roundToInt()
 }
