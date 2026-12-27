@@ -159,6 +159,10 @@ import kotlinx.coroutines.launch
  * [PlayerM3Colors.panelOverlay] のまま。パネル上のタッチが背後の操作バーへ抜けないよう、
  * Surface 自身がタッチを受け止める。閉じるのは右上の×ボタン（または操作バーの
  * タイミングボタンをもう一度押す）。
+ *
+ * v2.4.0: 他の操作カードと同じく、ドラッグで移動・勢いよく投げると端へ隠れる・
+ * つまみで再表示に対応する（[FloatingDismissPanelHost]）。パネルのスライダーやボタンの
+ * 操作はそのまま（スライダーは子のドラッグとして優先される）。
  */
 @Composable
 internal fun PlayerTimingPanel(
@@ -171,31 +175,47 @@ internal fun PlayerTimingPanel(
     onTimingChange: (Int) -> Unit,
     onReset: (() -> Unit)?,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    /** v2.4.0: 既定位置（下端中央）の下からの余白。通知があるときの持ち上げ量。 */
+    bottomPadding: Dp = 0.dp
 ) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(200.motionMillis())) +
-            slideInVertically(animationSpec = tween(280.motionMillis())) { it / 2 },
-        exit = fadeOut(tween(160.motionMillis())) +
-            slideOutVertically(animationSpec = tween(220.motionMillis())) { it / 2 },
-        modifier = modifier,
-        label = "playerTimingPanel"
+    val density = LocalDensity.current
+    FloatingDismissPanelHost(
+        resetKey = visible,
+        enabled = visible,
+        // このホストはプレーヤーのパディング済みのペイン内に置くので、安全領域は追加しない。
+        safe = FloatingSafeEdges(),
+        panelWidth = { containerWidth, _ -> containerWidth },
+        defaultPosition = { _, containerHeight, _, panelHeight, _ ->
+            val bottomPx = with(density) { bottomPadding.toPx() }
+            0f to (containerHeight - bottomPx - panelHeight).coerceAtLeast(0f)
+        },
+        handleTag = "playerTimingHandle",
+        handleCrossFraction = 0.5f,
+        handleLabel = "タイミング調整を表示"
     ) {
-        Surface(
-            color = colors.panelOverlay,
-            shape = RoundedCornerShape(PlayerM3.PANEL_CORNER_DP.dp),
-            border = BorderStroke(1.dp, colors.outlineVariant),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("playerTimingPanelSurface")
-                // v2.1.15: パネル上のタップ・ドラッグをここで受け止め、背後の操作バー
-                //   （シークバーや再生ボタン）へ抜けないようにする（押した表現は出さない）。
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { }
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(200.motionMillis())) +
+                slideInVertically(animationSpec = tween(280.motionMillis())) { it / 2 },
+            exit = fadeOut(tween(160.motionMillis())) +
+                slideOutVertically(animationSpec = tween(220.motionMillis())) { it / 2 },
+            modifier = Modifier.fillMaxWidth(),
+            label = "playerTimingPanel"
         ) {
+            Surface(
+                color = colors.panelOverlay,
+                shape = RoundedCornerShape(PlayerM3.PANEL_CORNER_DP.dp),
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("playerTimingPanelSurface")
+                    // v2.1.15: パネル上のタップ・ドラッグをここで受け止め、背後の操作バー
+                    //   （シークバーや再生ボタン）へ抜けないようにする（押した表現は出さない）。
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { }
+            ) {
             // v2.3.16: 余白を 4dp グリッド（CcSpace）へ揃えた（18/12/10/14 → 16/12/8/16）。
             Column(modifier = Modifier.padding(start = CcSpace.L, end = CcSpace.M, top = CcSpace.S, bottom = CcSpace.L)) {
                 // v2.2.1: 横画面左ペイン（38%）の狭い幅でも×ボタンが押し潰されないよう、
@@ -323,6 +343,7 @@ internal fun PlayerTimingPanel(
                     )
                 }
             }
+        }
         }
     }
 }

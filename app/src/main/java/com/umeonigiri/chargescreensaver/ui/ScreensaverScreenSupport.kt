@@ -1,7 +1,7 @@
 package com.umeonigiri.chargescreensaver.ui
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -89,13 +89,17 @@ internal fun EditTopPill(
 ) {
     // v2.3.10: 配置編集モードの上部バーを濃いスモーク色のフローティングピルにしたことに合わせ、
     //   ピルの地色・縁取り・文字の太さを上げて、背面のカード文字と重なってもはっきり読めるようにした。
+    // v2.4.0: 縁取りは外付けの Modifier.border ではなく Surface の border 引数に渡す。
+    //   M3 のクリック可能な Surface は最小タップ領域（48dp）を外側に広げるため、外付けの
+    //   Modifier.border だと枠線が 48dp の外側に描かれ、塗りのピルとの間に空白ができて
+    //   二重の楕円に見えていた（依頼「元に戻すとかのボタン、周りの楕円の囲いとの間に空白がある」）。
+    //   Surface 自身の border なら塗りと同じ形・大きさに重なる（タップ領域は 48dp のまま）。
     val accent = MaterialTheme.colorScheme.primary
     val pillColor = if (active) accent.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.22f)
     val pillShape = RoundedCornerShape(50)
-    val pillBorder = Modifier.border(
+    val pillBorder = BorderStroke(
         width = 1.dp,
-        color = if (active) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.30f),
-        shape = pillShape
+        color = if (active) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.30f)
     )
     val label: @Composable () -> Unit = {
         Text(
@@ -117,14 +121,14 @@ internal fun EditTopPill(
             color = pillColor,
             contentColor = Color.White,
             shape = pillShape,
-            modifier = pillBorder
+            border = pillBorder
         ) { label() }
     } else {
         Surface(
             color = pillColor,
             contentColor = Color.White,
             shape = pillShape,
-            modifier = pillBorder
+            border = pillBorder
         ) { label() }
     }
 }

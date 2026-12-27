@@ -1014,11 +1014,9 @@ internal fun PlayerMode(
                                     onTimingChange = onTimingChange,
                                     onReset = onTimingReset,
                                     onClose = { adjustOpen = false },
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        // 通知があるときは伸びたスロットのぶん持ち上げて、
-                                        //   左ペインの操作バーに重なる位置に置く。
-                                        .padding(bottom = timingPanelBottomInsetDp)
+                                    // v2.4.0: 通知があるときは伸びたスロットのぶん持ち上げて、
+                                    //   左ペインの操作バーに重なる位置に置く。
+                                    bottomPadding = timingPanelBottomInsetDp
                                 )
                             }
                         } // Box(左ペイン)
@@ -1210,7 +1208,7 @@ internal fun PlayerMode(
                                     onTimingChange = onTimingChange,
                                     onReset = onTimingReset,
                                     onClose = { adjustOpen = false },
-                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                    bottomPadding = 0.dp
                                 )
                             }
                         } // Box(右ペイン)
@@ -1373,14 +1371,10 @@ internal fun PlayerMode(
                                 onTimingChange = onTimingChange,
                                 onReset = onTimingReset,
                                 onClose = { adjustOpen = false },
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    // 通知スロットとその上のすき間（NOTIFICATION_TOP_GAP_DP）
-                                    //   のぶん持ち上げて、操作バーに重なる位置に置く。
-                                    .padding(
-                                        bottom = PlayerModeStyle.NOTIFICATION_TOP_GAP_DP.dp +
-                                            timingPanelBottomInsetDp
-                                    )
+                                // v2.4.0: 通知スロットとその上のすき間（NOTIFICATION_TOP_GAP_DP）
+                                //   のぶん持ち上げて、操作バーに重なる位置に置く。
+                                bottomPadding = PlayerModeStyle.NOTIFICATION_TOP_GAP_DP.dp +
+                                    timingPanelBottomInsetDp
                             )
                         }
                     }

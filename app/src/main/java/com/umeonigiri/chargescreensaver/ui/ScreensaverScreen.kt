@@ -2094,46 +2094,21 @@ fun ScreensaverScreen(
             // タップ時のみ表示される控えめな操作ボタン
             //   v1.9.4: 余白を通常画面側へ移したので、ここでも同じ余白の中に置く
             //   （以前と同じ場所に出す）。
-            AnimatedVisibility(
-                visible = showOverlayControls || layoutEditMode,
-                enter = fadeIn(tween(200.motionMillis())),
-                exit = fadeOut(tween(300.motionMillis())),
-                modifier = if (layoutEditMode) {
-                    // v2.3.11: 編集モードの上部バーは、キャンバス（カード）の左右端・上端と同じ位置に
-                    //   揃えて置く（時計カード等の枠と一直線になり「枠が合ってない」印象をなくす）。
-                    //   自由配置キャンバスは上端の安全域を外しているので、バーも上端は 4dp だけ空ける
-                    //   （左右の安全域は残す）。
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
-                        )
-                        .padding(start = 24.dp, end = 24.dp, top = 4.dp)
-                } else {
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .safeDrawingPadding()
-                        .padding(start = 24.dp, top = 36.dp)
-                }
-            ) {
-                // v2.3.10: 配置編集モード中は、上部の操作バーを不透明寄りのスモーク色の
-                //   フローティングピル（角丸＋薄い縁取り）に載せる。以前は透明なボタン列を
-                //   そのまま重ねていたため、上の「75%」バッテリーカードや「09:50」時計カードの
-                //   文字と思いっきり重なって読みにくく押しにくかった（実機報告「見やすくしてほしい」）。
-                //   見た目（背景・縁取り・余白）だけを変え、キャンバスの座標・プレビューと通常表示の
-                //   位置関係は一切動かさない。
-                val barContentColor = if (layoutEditMode) {
-                    Color.White.copy(alpha = 0.95f)
-                } else {
-                    Color.White.copy(alpha = 0.75f)
-                }
-                // v2.3.11: 縦画面（幅360dp前後）では ✓・元に戻す・スナップ・合体・？使い方・＋・⚙・× が
-                //   1行に収まらず、右端の歯車が潰れて×が画面外に切れていた（実機報告
-                //   「上の方の枠が合ってない感じ スペースが空いてる」）。
-                //   ボタンをリストに貯め、編集モードでは幅に合わせて自動で折り返す FlowRow に並べる
-                //   （横画面など幅が足りるときは1行、縦画面では2段）。個々のボタンは縮めず、
-                //   44dp のタップ領域を保証するので、どのボタンも潰れず切れず押せる。
-                val barItems = buildList<@Composable () -> Unit> {
+            // v2.4.0: 操作ボタンの列（編集バー・通常の操作ボタンで共通）。
+            //   編集モードでは上部の浮動編集バー（[FloatingDismissPanelHost]）に、通常は左上の
+            //   控えめなボタン列に並べる。
+            val barContentColor = if (layoutEditMode) {
+                Color.White.copy(alpha = 0.95f)
+            } else {
+                Color.White.copy(alpha = 0.75f)
+            }
+            // v2.3.11: 縦画面（幅360dp前後）では ✓・元に戻す・スナップ・合体・？使い方・＋・⚙・× が
+            //   1行に収まらず、右端の歯車が潰れて×が画面外に切れていた（実機報告
+            //   「上の方の枠が合ってない感じ スペースが空いてる」）。
+            //   ボタンをリストに貯め、編集モードでは幅に合わせて自動で折り返す FlowRow に並べる
+            //   （横画面など幅が足りるときは1行、縦画面では2段）。個々のボタンは縮めず、
+            //   44dp のタップ領域を保証するので、どのボタンも潰れず切れず押せる。
+            val barItems = buildList<@Composable () -> Unit> {
                     if (layoutEditAvailable && activeDefinition.kind == LayoutEntryKind.SAVED &&
                         !activeDefinition.isUserPreset && !activeResolution.scheduled
                     ) {
@@ -2290,9 +2265,37 @@ fun ScreensaverScreen(
                         }
                     }
                 }
-                if (layoutEditMode) {
+            // v2.4.0: 編集モードの上部バーは、浮動パネル共通のホストに載せる。
+            //   - 初期位置：安全領域（インカメ・ステータスバー）の内側、左右 24dp・上 4dp
+            //   - ドラッグで画面内の好きな位置へ移動（上下左右）
+            //   - 左右・上へ勢いよく投げる（または端を越えて引っ張る）と画面端へ隠れる
+            //   - 隠れたら端の小さなつまみをタップ／内側へスワイプで戻る
+            //   - 編集モードを抜けるとホストごと消えるので、次に開いたときは必ず表示から始まる
+            if (layoutEditMode) {
+                val floatingDensity = LocalDensity.current
+                val safeEdges = rememberFloatingSafeEdges()
+                FloatingDismissPanelHost(
+                    resetKey = layoutEditMode,
+                    enabled = true,
+                    safe = safeEdges,
+                    panelWidth = { containerWidth, safe ->
+                        // v2.3.11: キャンバス（カード）の左右端と揃える（左右 24dp の内側）。
+                        (containerWidth - safe.left - safe.right -
+                            with(floatingDensity) { 48.dp.toPx() }).coerceAtLeast(1f)
+                    },
+                    defaultPosition = { _, _, _, _, safe ->
+                        // v2.4.0: インカメに被らないよう、上端は安全領域（displayCutout／statusBars）
+                        //   の内側から 4dp 下げた位置を初期配置にする。
+                        (safe.left + with(floatingDensity) { 24.dp.toPx() }) to
+                            (safe.top + with(floatingDensity) { 4.dp.toPx() })
+                    },
+                    handleTag = "editBarHandle",
+                    handleLabel = "編集バーを表示"
+                ) {
                     // v2.3.16: 編集バーの地色・角丸・余白をトークンへ揃えた
                     //   （角丸 26 → 28 = CcRadius.Large、余白 6/3 → 8/4、地色 = CcColor.EditBarSurface）。
+                    // v2.3.10: 配置編集モード中は、上部の操作バーを不透明寄りのスモーク色の
+                    //   フローティングピル（角丸＋薄い縁取り）に載せる。
                     val barShape = RoundedCornerShape(CcRadius.Large)
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides CcTouch.CompactMin) {
                         FlowRow(
@@ -2307,7 +2310,18 @@ fun ScreensaverScreen(
                             barItems.forEach { item -> item() }
                         }
                     }
-                } else {
+                }
+            } else {
+                // タップ時のみ表示される控えめな操作ボタン
+                AnimatedVisibility(
+                    visible = showOverlayControls,
+                    enter = fadeIn(tween(200.motionMillis())),
+                    exit = fadeOut(tween(300.motionMillis())),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .safeDrawingPadding()
+                        .padding(start = 24.dp, top = 36.dp)
+                ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -2325,16 +2339,34 @@ fun ScreensaverScreen(
             if (isPreview && layoutEditMode && canEditLayout && !layoutEditGuideDismissed &&
                 (!layoutEditGuideNeverShow || layoutEditGuideForceShow)
             ) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.82f),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .safeDrawingPadding()
-                        .padding(top = 94.dp, start = 16.dp, end = 16.dp)
-                        .fillMaxWidth()
+                // v2.4.0: 編集の案内カードも他の操作カードと同じく、ドラッグ移動と投げ消し
+                //   （上下左右の端へ隠す）・つまみで再表示に対応する。上部バーのすぐ下から始める
+                //   （バーがインカメを避けて下がったぶん、案内カードも 94→108dp に下げる）。
+                //   つまみは上部バーと重ならないよう、画面端の 75% 位置に出す。
+                val guideDensity = LocalDensity.current
+                val guideSafeEdges = rememberFloatingSafeEdges()
+                FloatingDismissPanelHost(
+                    resetKey = layoutEditMode,
+                    enabled = true,
+                    safe = guideSafeEdges,
+                    panelWidth = { containerWidth, safe ->
+                        (containerWidth - safe.left - safe.right -
+                            with(guideDensity) { 32.dp.toPx() }).coerceAtLeast(1f)
+                    },
+                    defaultPosition = { _, _, _, _, safe ->
+                        (safe.left + with(guideDensity) { 16.dp.toPx() }) to
+                            (safe.top + with(guideDensity) { 108.dp.toPx() })
+                    },
+                    handleTag = "editGuideHandle",
+                    handleCrossFraction = 0.75f,
+                    handleLabel = "編集の案内を表示"
                 ) {
-                    Row(
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.82f),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
                         modifier = Modifier.padding(start = CcSpace.L, end = CcSpace.XS, top = CcSpace.XS, bottom = CcSpace.XS),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2361,6 +2393,7 @@ fun ScreensaverScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
+                    }
                     }
                 }
             }

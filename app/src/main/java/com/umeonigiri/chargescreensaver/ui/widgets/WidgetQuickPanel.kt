@@ -69,6 +69,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -104,25 +105,36 @@ import kotlin.math.roundToInt
 /**
  * v2.1.13: クイックパネル自体をドラッグで移動するためのジェスチャー修飾子。
  * タップと誤認識しないよう detectDragGestures のスロップ判定に任せ、ドラッグ中だけ消費する。
+ *
+ * v2.4.0: 指を離したときの速度（px/s）も [onEnd] へ渡す。勢いよく投げたら、その方向の
+ * 画面端へ隠す（投げ消し）ため。[VelocityTracker] で最後の動きを追う。
  */
 @Composable
 internal fun rememberPanelDragModifier(
     enabled: Boolean,
     onStart: () -> Unit,
     onDrag: (Float, Float) -> Unit,
-    onEnd: () -> Unit
+    onEnd: (vx: Float, vy: Float) -> Unit
 ): Modifier {
     val latestStart = rememberUpdatedState(onStart)
     val latestDrag = rememberUpdatedState(onDrag)
     val latestEnd = rememberUpdatedState(onEnd)
     return Modifier.pointerInput(enabled) {
         if (!enabled) return@pointerInput
+        val tracker = VelocityTracker()
         detectDragGestures(
-            onDragStart = { latestStart.value() },
-            onDragEnd = { latestEnd.value() },
-            onDragCancel = { latestEnd.value() },
+            onDragStart = {
+                tracker.resetTracking()
+                latestStart.value()
+            },
+            onDragEnd = {
+                val velocity = tracker.calculateVelocity()
+                latestEnd.value(velocity.x, velocity.y)
+            },
+            onDragCancel = { latestEnd.value(0f, 0f) },
             onDrag = { change, dragAmount ->
                 change.consume()
+                tracker.addPosition(change.uptimeMillis, change.position)
                 latestDrag.value(dragAmount.x, dragAmount.y)
             }
         )
@@ -171,7 +183,8 @@ internal fun WidgetQuickPanel(
     onDetachFromStack: (() -> Unit)? = null,
     onPanelDragStart: () -> Unit = {},
     onPanelDrag: (Float, Float) -> Unit = { _, _ -> },
-    onPanelDragEnd: () -> Unit = {},
+    /** v2.4.0: 指を離したときの速度（px/s）。投げ消しの判定に使う。 */
+    onPanelDragEnd: (vx: Float, vy: Float) -> Unit = { _, _ -> },
     expandedWidth: Dp = 320.dp,
     modifier: Modifier = Modifier
 ) {

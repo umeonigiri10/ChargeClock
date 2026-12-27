@@ -3,7 +3,10 @@ package com.umeonigiri.chargescreensaver.ui.widgets
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -56,6 +59,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -63,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -94,9 +99,18 @@ import com.umeonigiri.chargescreensaver.data.WidgetId
 import com.umeonigiri.chargescreensaver.data.WidgetRegistry
 import com.umeonigiri.chargescreensaver.data.WidgetStack
 import com.umeonigiri.chargescreensaver.ui.AppIcons
+import com.umeonigiri.chargescreensaver.ui.FloatingBounds
+import com.umeonigiri.chargescreensaver.ui.FloatingDismissHandle
+import com.umeonigiri.chargescreensaver.ui.FloatingHideEdge
+import com.umeonigiri.chargescreensaver.ui.FloatingPanelDismiss
 import com.umeonigiri.chargescreensaver.ui.LocalNotificationBottomLimitPx
 import com.umeonigiri.chargescreensaver.ui.LocalNotificationViewportCapPx
 import com.umeonigiri.chargescreensaver.ui.motionMillis
+import com.umeonigiri.chargescreensaver.ui.motionStiffness
+import com.umeonigiri.chargescreensaver.ui.rememberFloatingSafeEdges
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -232,6 +246,18 @@ fun FreeWidgetCanvas(
         var panelDragStartTop by remember { mutableFloatStateOf(0f) }
         var panelDragDx by remember { mutableFloatStateOf(0f) }
         var panelDragDy by remember { mutableFloatStateOf(0f) }
+        // v2.4.0: クイックパネルも上下左右へ勢いよく投げると画面端へ隠れる（投げ消し）。
+        //   隠れた側の画面端の小さなつまみをタップ／内側スワイプで戻す。
+        val panelScope = rememberCoroutineScope()
+        var panelHiddenEdge by remember { mutableStateOf<FloatingHideEdge?>(null) }
+        val panelAnimX = remember { Animatable(0f) }
+        val panelAnimY = remember { Animatable(0f) }
+        var panelBusy by remember { mutableStateOf(false) }
+        var panelJob by remember { mutableStateOf<Job?>(null) }
+        var panelPosSynced by remember(orientation, selectedId) { mutableStateOf(false) }
+        var panelRestCenter by remember { mutableStateOf(Offset.Zero) }
+        // キャンバスは上端の安全域を外しているので、上だけはインカメ・ステータスバーを避ける。
+        val panelSafeTopPx = rememberFloatingSafeEdges().top
         // v2.1.12: 大きな編集メニューを折りたためるようにする。
         // v2.1.17: 折りたたみ状態をカード切替でリセットしない（「展開 ▲」を押すまで閉じたまま）。
         var quickPanelMinimized by remember { mutableStateOf(false) }
@@ -278,6 +304,20 @@ fun FreeWidgetCanvas(
                 selectedId = null
                 settingsSheetWidgetId = null
             }
+        }
+        // v2.4.0: 編集モードを抜けたとき・別のカードを選んだときは、投げて隠したクイックパネルを
+        //   必ず表示状態へ戻す（隠れたまま戻せなくなって詰むのを防ぐ）。
+        LaunchedEffect(editMode) {
+            if (!editMode) {
+                panelJob?.cancel()
+                panelHiddenEdge = null
+                panelBusy = false
+            }
+        }
+        LaunchedEffect(selectedId) {
+            panelJob?.cancel()
+            panelHiddenEdge = null
+            panelBusy = false
         }
         // v2.1.14: 設定シート表示中に対象カードが非表示になった・表示対象から外れた場合、
         //   シート本体だけでなく暗幕（scrim）も必ず閉じる。
@@ -1487,10 +1527,31 @@ fun FreeWidgetCanvas(
                 )
                 val basePanelLeft = restingPlacement.left
                 val basePanelTop = restingPlacement.top
+                val panelBounds = FloatingBounds(
+                    minLeft = minLeft,
+                    minTop = minTop,
+                    maxLeft = maxLeftClamped,
+                    maxTop = maxTopClamped
+                )
                 val rawPanelLeft = if (panelDragActive) panelDragStartLeft + panelDragDx else basePanelLeft
                 val rawPanelTop = if (panelDragActive) panelDragStartTop + panelDragDy else basePanelTop
-                val panelLeft = rawPanelLeft.coerceIn(minLeft, maxLeftClamped)
-                val panelTop = rawPanelTop.coerceIn(minTop, maxTopClamped)
+                // v2.4.0: ドラッグ中は画面端を越えたぶんをゴムバンドで追従させ（端を押し出すと投げ消し）、
+                //   それ以外のときは投げ消し・復帰アニメーションの位置（panelAnimX/Y）を使う。
+                val (dampedLeft, dampedTop) = FloatingPanelDismiss.dragPosition(rawPanelLeft, rawPanelTop, panelBounds)
+                val panelLeft = if (panelDragActive) {
+                    dampedLeft
+                } else if (!panelPosSynced) {
+                    basePanelLeft
+                } else {
+                    panelAnimX.value
+                }
+                val panelTop = if (panelDragActive) {
+                    dampedTop
+                } else if (!panelPosSynced) {
+                    basePanelTop
+                } else {
+                    panelAnimY.value
+                }
                 val panelMaxWidth = with(density) {
                     (widthPx - panelEdgePadPx * 2f).coerceAtLeast(1f).toDp()
                 }
@@ -1500,74 +1561,210 @@ fun FreeWidgetCanvas(
                     panelMaxWidthDp = panelMaxWidth.value,
                     isLandscape = isLandscape
                 ).dp
-                WidgetQuickPanel(
-                    widget = selectedWidget,
-                    geometry = selectedGeo,
-                    widthPx = widthPx,
-                    heightPx = heightPx,
-                    caps = caps,
-                    isLandscape = isLandscape,
-                    enabled = dragEnabled,
-                    minimized = quickPanelMinimized,
-                    onMinimizedChange = { quickPanelMinimized = it },
-                    onBeginEdit = onBeginEdit,
-                    onUpdateWidget = stackAwareUpdateWidget,
-                    onResizeWidget = onResizeWidget,
-                    onMoveWidget = panelOnMoveWidget,
-                    onBringToFront = onBringToFront,
-                    onSendToBack = onSendToBack,
-                    onOpenSettingsSheet = { settingsSheetWidgetId = id },
-                    inStack = selectedStackEntry != null,
-                    stackLabel = stackLabel,
-                    onDetachFromStack = if (selectedStackEntry != null && onDetachFromStack != null) {
-                        {
-                            onBeginEdit?.invoke()
-                            onDetachFromStack.invoke(id)
+                // v2.4.0: パネルの位置を基礎位置へスナップし直す（カード切替・サイズ変更・復帰完了時）。
+                //   ドラッグ中・投げ消し/復帰アニメーション中・隠している間はしない。
+                LaunchedEffect(
+                    basePanelLeft,
+                    basePanelTop,
+                    measuredPanelW,
+                    measuredPanelH,
+                    panelHiddenEdge,
+                    panelDragActive,
+                    panelBusy,
+                    quickPanelMinimized
+                ) {
+                    if (!panelDragActive && !panelBusy && panelHiddenEdge == null) {
+                        panelAnimX.snapTo(basePanelLeft)
+                        panelAnimY.snapTo(basePanelTop)
+                        panelPosSynced = true
+                        panelRestCenter = Offset(
+                            basePanelLeft + measuredPanelW / 2f,
+                            basePanelTop + measuredPanelH / 2f
+                        )
+                    }
+                }
+                val revealQuickPanel: () -> Unit = reveal@{
+                    if (panelHiddenEdge == null) return@reveal
+                    panelJob?.cancel()
+                    panelBusy = true
+                    panelHiddenEdge = null
+                    val targetLeft = basePanelLeft
+                    val targetTop = basePanelTop
+                    panelJob = panelScope.launch {
+                        val ms = FloatingPanelDismiss.REVEAL_ANIM_BASE_MS.motionMillis()
+                        coroutineScope {
+                            launch { panelAnimX.animateTo(targetLeft, tween(ms, easing = FastOutSlowInEasing)) }
+                            launch { panelAnimY.animateTo(targetTop, tween(ms, easing = FastOutSlowInEasing)) }
                         }
-                    } else {
-                        null
-                    },
-                    onResetPanelPosition = {
-                        // v2.1.14: このカード・この画面方向の保存位置を消して、既定位置へ戻す。
-                        QuickPanelPositionStore.resetPosition(appContext, id, isLandscape)
-                        panelFraction = null
-                        panelFractionUserSet = false
-                        panelDragActive = false
-                        panelDragDx = 0f
-                        panelDragDy = 0f
-                    },
-                    onPanelDragStart = {
-                        panelDragStartLeft = panelLeft
-                        panelDragStartTop = panelTop
-                        panelDragDx = 0f
-                        panelDragDy = 0f
-                        panelDragActive = true
-                    },
-                    onPanelDrag = { dx, dy ->
-                        panelDragDx += dx
-                        panelDragDy += dy
-                    },
-                    onPanelDragEnd = {
-                        val finalLeft = (panelDragStartLeft + panelDragDx).coerceIn(minLeft, maxLeftClamped)
-                        val finalTop = (panelDragStartTop + panelDragDy).coerceIn(minTop, maxTopClamped)
-                        panelDragActive = false
-                        panelDragDx = 0f
-                        panelDragDy = 0f
-                        val cx = ((finalLeft + measuredPanelW / 2f) / widthPx.coerceAtLeast(1))
-                            .coerceIn(0f, 1f)
-                        val cy = ((finalTop + measuredPanelH / 2f) / heightPx.coerceAtLeast(1))
-                            .coerceIn(0f, 1f)
-                        panelFraction = cx to cy
-                        panelFractionUserSet = true
-                        QuickPanelPositionStore.save(appContext, id, isLandscape, cx, cy)
-                    },
-                    expandedWidth = expandedPanelWidth,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset { IntOffset(panelLeft.roundToInt(), panelTop.roundToInt()) }
-                        .onSizeChanged { if (it.width > 0 && it.height > 0) panelSize = it }
-                        .widthIn(max = panelMaxWidth)
-                )
+                        panelBusy = false
+                    }
+                }
+                val hiddenEdgeNow = panelHiddenEdge
+                if (hiddenEdgeNow == null) {
+                    WidgetQuickPanel(
+                        widget = selectedWidget,
+                        geometry = selectedGeo,
+                        widthPx = widthPx,
+                        heightPx = heightPx,
+                        caps = caps,
+                        isLandscape = isLandscape,
+                        enabled = dragEnabled,
+                        minimized = quickPanelMinimized,
+                        onMinimizedChange = { quickPanelMinimized = it },
+                        onBeginEdit = onBeginEdit,
+                        onUpdateWidget = stackAwareUpdateWidget,
+                        onResizeWidget = onResizeWidget,
+                        onMoveWidget = panelOnMoveWidget,
+                        onBringToFront = onBringToFront,
+                        onSendToBack = onSendToBack,
+                        onOpenSettingsSheet = { settingsSheetWidgetId = id },
+                        inStack = selectedStackEntry != null,
+                        stackLabel = stackLabel,
+                        onDetachFromStack = if (selectedStackEntry != null && onDetachFromStack != null) {
+                            {
+                                onBeginEdit?.invoke()
+                                onDetachFromStack.invoke(id)
+                            }
+                        } else {
+                            null
+                        },
+                        onResetPanelPosition = {
+                            // v2.1.14: このカード・この画面方向の保存位置を消して、既定位置へ戻す。
+                            QuickPanelPositionStore.resetPosition(appContext, id, isLandscape)
+                            panelJob?.cancel()
+                            panelHiddenEdge = null
+                            panelBusy = false
+                            panelPosSynced = false
+                            panelFraction = null
+                            panelFractionUserSet = false
+                            panelDragActive = false
+                            panelDragDx = 0f
+                            panelDragDy = 0f
+                        },
+                        onPanelDragStart = {
+                            panelJob?.cancel()
+                            panelBusy = false
+                            panelDragStartLeft = if (panelPosSynced) panelAnimX.value else basePanelLeft
+                            panelDragStartTop = if (panelPosSynced) panelAnimY.value else basePanelTop
+                            panelDragDx = 0f
+                            panelDragDy = 0f
+                            panelDragActive = true
+                        },
+                        onPanelDrag = { dx, dy ->
+                            panelDragDx += dx
+                            panelDragDy += dy
+                        },
+                        onPanelDragEnd = { vx, vy ->
+                            val rawLeft = panelDragStartLeft + panelDragDx
+                            val rawTop = panelDragStartTop + panelDragDy
+                            val os = FloatingPanelDismiss.overshoot(rawLeft, rawTop, panelBounds)
+                            val edge = FloatingPanelDismiss.decideFling(
+                                vx = vx,
+                                vy = vy,
+                                dragDx = panelDragDx,
+                                dragDy = panelDragDy,
+                                overshoot = os,
+                                density = density.density,
+                                screenWidth = widthPx.toFloat(),
+                                screenHeight = heightPx.toFloat()
+                            )
+                            val released = FloatingPanelDismiss.dragPosition(rawLeft, rawTop, panelBounds)
+                            val releasedLeft = released.first
+                            val releasedTop = released.second
+                            val (finalLeft, finalTop) = FloatingPanelDismiss.clampPosition(rawLeft, rawTop, panelBounds)
+                            panelDragActive = false
+                            panelDragDx = 0f
+                            panelDragDy = 0f
+                            val cx = ((finalLeft + measuredPanelW / 2f) / widthPx.coerceAtLeast(1))
+                                .coerceIn(0f, 1f)
+                            val cy = ((finalTop + measuredPanelH / 2f) / heightPx.coerceAtLeast(1))
+                                .coerceIn(0f, 1f)
+                            panelFraction = cx to cy
+                            panelFractionUserSet = true
+                            QuickPanelPositionStore.save(appContext, id, isLandscape, cx, cy)
+                            panelRestCenter = Offset(
+                                finalLeft + measuredPanelW / 2f,
+                                finalTop + measuredPanelH / 2f
+                            )
+                            panelPosSynced = true
+                            panelBusy = true
+                            panelJob?.cancel()
+                            panelJob = panelScope.launch {
+                                panelAnimX.snapTo(releasedLeft)
+                                panelAnimY.snapTo(releasedTop)
+                                if (edge != null) {
+                                    val (hideLeft, hideTop) = FloatingPanelDismiss.hiddenPosition(
+                                        edge = edge,
+                                        restingLeft = finalLeft,
+                                        restingTop = finalTop,
+                                        panelWidth = measuredPanelW,
+                                        panelHeight = measuredPanelH,
+                                        screenWidth = widthPx.toFloat(),
+                                        screenHeight = heightPx.toFloat(),
+                                        marginPx = with(density) { FloatingPanelDismiss.HIDDEN_MARGIN_DP.dp.toPx() }
+                                    )
+                                    val ms = FloatingPanelDismiss.HIDE_ANIM_BASE_MS.motionMillis()
+                                    coroutineScope {
+                                        launch { panelAnimX.animateTo(hideLeft, tween(ms, easing = FastOutSlowInEasing)) }
+                                        launch { panelAnimY.animateTo(hideTop, tween(ms, easing = FastOutSlowInEasing)) }
+                                    }
+                                    panelHiddenEdge = edge
+                                } else {
+                                    val spec = spring<Float>(
+                                        dampingRatio = 0.82f,
+                                        stiffness = 380f.motionStiffness()
+                                    )
+                                    coroutineScope {
+                                        launch { panelAnimX.animateTo(finalLeft, spec) }
+                                        launch { panelAnimY.animateTo(finalTop, spec) }
+                                    }
+                                    panelPosSynced = true
+                                }
+                                panelBusy = false
+                            }
+                        },
+                        expandedWidth = expandedPanelWidth,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset { IntOffset(panelLeft.roundToInt(), panelTop.roundToInt()) }
+                            .onSizeChanged { if (it.width > 0 && it.height > 0) panelSize = it }
+                            .widthIn(max = panelMaxWidth)
+                    )
+                } else {
+                    // v2.4.0: 隠れた側の画面端に控えめなつまみを出す（タップ／内側スワイプで再表示）。
+                    //   上端はインカメ・ステータスバーを避けた高さ（panelSafeTopPx）に置く。
+                    val handleLong = with(density) { FloatingPanelDismiss.HANDLE_LONG_DP.dp.toPx() }
+                    val handleThick = with(density) { FloatingPanelDismiss.HANDLE_THICK_DP.dp.toPx() }
+                    val handleInset = with(density) { FloatingPanelDismiss.HANDLE_INSET_DP.dp.toPx() }
+                    val handleRect = FloatingPanelDismiss.handleRect(
+                        edge = hiddenEdgeNow,
+                        anchorX = panelRestCenter.x,
+                        anchorY = panelRestCenter.y,
+                        handleLong = handleLong,
+                        handleThick = handleThick,
+                        screenWidth = widthPx.toFloat(),
+                        screenHeight = heightPx.toFloat(),
+                        safeLeft = 0f,
+                        safeTop = panelSafeTopPx,
+                        safeRight = 0f,
+                        safeBottom = 0f,
+                        inset = handleInset
+                    )
+                    FloatingDismissHandle(
+                        edge = hiddenEdgeNow,
+                        onReveal = revealQuickPanel,
+                        contentDescription = "クイックパネルを表示",
+                        swipeThresholdPx = with(density) { FloatingPanelDismiss.SWIPE_RESTORE_DP.dp.toPx() },
+                        tag = "quickPanelHandle",
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset { IntOffset(handleRect.left.roundToInt(), handleRect.top.roundToInt()) }
+                            .size(
+                                with(density) { handleRect.width.toDp() },
+                                with(density) { handleRect.height.toDp() }
+                            )
+                    )
+                }
             }
         }
 
