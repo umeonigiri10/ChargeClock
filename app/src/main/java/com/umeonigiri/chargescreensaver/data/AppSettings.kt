@@ -1,6 +1,7 @@
 package com.umeonigiri.chargescreensaver.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
 import com.umeonigiri.chargescreensaver.lyrics.LyricsTiming
 import com.umeonigiri.chargescreensaver.notifications.NotificationIconColorMode
@@ -267,20 +268,40 @@ class SettingsRepository(context: Context) {
         SettingsProfile.PSEUDO_SCREENSAVER -> _pseudoSettings
     }
 
+    /**
+     * v2.3.18: キー単位の安全読み取りヘルパー。
+     * SharedPreferences の保存値の型が想定と違う（破損・異常な復元等）ときでも
+     * ClassCastException で DreamService が起動不能にならないよう、既定値へ落とす。
+     */
+    private fun safeBoolean(prefs: SharedPreferences, key: String, default: Boolean): Boolean =
+        runCatching { prefs.getBoolean(key, default) }.getOrDefault(default)
+
+    private fun safeInt(prefs: SharedPreferences, key: String, default: Int): Int =
+        runCatching { prefs.getInt(key, default) }.getOrDefault(default)
+
+    private fun safeFloat(prefs: SharedPreferences, key: String, default: Float): Float =
+        runCatching { prefs.getFloat(key, default) }.getOrDefault(default)
+
+    private fun safeString(prefs: SharedPreferences, key: String): String? =
+        runCatching { if (prefs.contains(key)) prefs.getString(key, null) else null }.getOrNull()
+
+    private fun safeStringSet(prefs: SharedPreferences, key: String): Set<String>? =
+        runCatching { prefs.getStringSet(key, null)?.toSet() }.getOrNull()
+
     private fun loadNotificationPreferences(prefs: android.content.SharedPreferences): NotificationPreferences =
         NotificationPreferencesStorage.read(
-            getBoolean = { key -> if (prefs.contains(key)) prefs.getBoolean(key, true) else null },
-            getStringSet = { key -> prefs.getStringSet(key, null)?.toSet() },
-            getString = { key -> prefs.getString(key, null) }
+            getBoolean = { key -> if (prefs.contains(key)) safeBoolean(prefs, key, true) else null },
+            getStringSet = { key -> safeStringSet(prefs, key) },
+            getString = { key -> safeString(prefs, key) }
         )
 
     private fun loadLyricsPreferences(prefs: android.content.SharedPreferences): LyricsPreferences =
         LyricsPreferencesStorage.read(
             // 未保存のキーは既定値へ（既存の showLyrics は今までどおり true が既定）
-            getBoolean = { key, default -> if (prefs.contains(key)) prefs.getBoolean(key, default) else default },
-            getString = { key -> prefs.getString(key, null) },
+            getBoolean = { key, default -> if (prefs.contains(key)) safeBoolean(prefs, key, default) else default },
+            getString = { key -> safeString(prefs, key) },
             // v1.6.9: 歌詞のタイミング調整（数値）
-            getInt = { key, default -> if (prefs.contains(key)) prefs.getInt(key, default) else default }
+            getInt = { key, default -> if (prefs.contains(key)) safeInt(prefs, key, default) else default }
         )
 
     /**
@@ -290,9 +311,9 @@ class SettingsRepository(context: Context) {
     private fun loadPseudo(real: AppSettings): AppSettings =
         SettingsProfiles.initialPseudo(
             real = real,
-            saved = if (pseudoPrefs.getBoolean(KEY_PSEUDO_INITIALIZED, false)) load(pseudoPrefs) else null
+            saved = if (safeBoolean(pseudoPrefs, KEY_PSEUDO_INITIALIZED, false)) load(pseudoPrefs) else null
         ).also { initial ->
-            if (!pseudoPrefs.getBoolean(KEY_PSEUDO_INITIALIZED, false)) {
+            if (!safeBoolean(pseudoPrefs, KEY_PSEUDO_INITIALIZED, false)) {
                 persist(pseudoPrefs, initial)
                 pseudoPrefs.edit().putBoolean(KEY_PSEUDO_INITIALIZED, true).apply()
             }
@@ -303,8 +324,8 @@ class SettingsRepository(context: Context) {
         //   （保存済みがOFFでも。以降のOFFはユーザーの選択としてそのまま使う）。
         DesignPreferencesStorage.withMainAmbientDefaultOn(
             saved = DesignPreferencesStorage.read(
-                getBoolean = { key, default -> if (prefs.contains(key)) prefs.getBoolean(key, default) else default },
-                getString = { key -> prefs.getString(key, null) }
+                getBoolean = { key, default -> if (prefs.contains(key)) safeBoolean(prefs, key, default) else default },
+                getString = { key -> safeString(prefs, key) }
             ),
             migrated = prefs.contains(DesignPreferencesStorage.KEY_MAIN_AMBIENT_DEFAULT_ON)
         )
@@ -314,14 +335,14 @@ class SettingsRepository(context: Context) {
         val lyrics = loadLyricsPreferences(prefs)
         val design = loadDesignPreferences(prefs)
         return AppSettings(
-            showClock = prefs.getBoolean("showClock", true),
-            showDate = prefs.getBoolean("showDate", true),
-            showBattery = prefs.getBoolean("showBattery", true),
-            showChargeEstimate = prefs.getBoolean("showChargeEstimate", true),
-            showMedia = prefs.getBoolean("showMedia", true),
-            showAlbumArt = prefs.getBoolean("showAlbumArt", true),
+            showClock = safeBoolean(prefs, "showClock", true),
+            showDate = safeBoolean(prefs, "showDate", true),
+            showBattery = safeBoolean(prefs, "showBattery", true),
+            showChargeEstimate = safeBoolean(prefs, "showChargeEstimate", true),
+            showMedia = safeBoolean(prefs, "showMedia", true),
+            showAlbumArt = safeBoolean(prefs, "showAlbumArt", true),
             showLyrics = lyrics.showLyrics,
-            showAudioVisualizer = prefs.getBoolean("showAudioVisualizer", true),
+            showAudioVisualizer = safeBoolean(prefs, "showAudioVisualizer", true),
             lyricsDisplayMode = lyrics.displayMode,
             lyricsFontSize = lyrics.fontSize,
             lyricsAlignment = lyrics.alignment,
@@ -341,71 +362,71 @@ class SettingsRepository(context: Context) {
             portraitJacketLyricsDisplay = lyrics.portraitJacketLyricsDisplay,
             landscapeJacketLyricsDisplay = lyrics.landscapeJacketLyricsDisplay,
             albumArtColorMode = run {
-                val saved = prefs.getString("albumArtColorMode", null)
+                val saved = safeString(prefs, "albumArtColorMode")
                 if (saved != null) {
                     runCatching { AlbumArtColorMode.valueOf(saved) }.getOrDefault(AlbumArtColorMode.MATERIAL_YOU)
                 } else {
                     AlbumArtColorMode.MATERIAL_YOU
                 }
             },
-            useMaterialYou = prefs.getBoolean("useMaterialYou", true),
+            useMaterialYou = safeBoolean(prefs, "useMaterialYou", true),
             // v1.8.0: デザインタブ（Material You のカラーソース・メイン画面のアンビエント）
             materialYouSource = design.materialYouSource,
             showMainAmbient = design.showMainAmbient,
             // v1.8.1: アンビエントの音連動と強さ
             ambientAudioReactive = design.ambientAudioReactive,
             ambientStrength = design.ambientStrength,
-            brightness = prefs.getFloat("brightness", 0.65f).coerceIn(0.05f, 1.0f),
+            brightness = safeFloat(prefs, "brightness", 0.65f).takeIf { it.isFinite() }?.coerceIn(0.05f, 1.0f) ?: 0.65f,
             // v1.9.24: 照度センサー連動の自動輝度
-            brightnessAuto = prefs.getBoolean(KEY_BRIGHTNESS_AUTO, false),
-            autoBrightnessMin = prefs.getFloat(KEY_AUTO_BRIGHTNESS_MIN, AutoBrightness.DEFAULT_MIN)
+            brightnessAuto = safeBoolean(prefs, KEY_BRIGHTNESS_AUTO, false),
+            autoBrightnessMin = safeFloat(prefs, KEY_AUTO_BRIGHTNESS_MIN, AutoBrightness.DEFAULT_MIN)
                 .takeIf { it.isFinite() }
                 ?.coerceIn(AutoBrightness.LEVEL_RANGE) ?: AutoBrightness.DEFAULT_MIN,
-            autoBrightnessMax = prefs.getFloat(KEY_AUTO_BRIGHTNESS_MAX, AutoBrightness.DEFAULT_MAX)
+            autoBrightnessMax = safeFloat(prefs, KEY_AUTO_BRIGHTNESS_MAX, AutoBrightness.DEFAULT_MAX)
                 .takeIf { it.isFinite() }
                 ?.coerceIn(AutoBrightness.LEVEL_RANGE) ?: AutoBrightness.DEFAULT_MAX,
-            burnInProtectionEnabled = prefs.getBoolean("burnInProtectionEnabled", true),
-            pixelShiftIntervalSec = prefs.getInt("pixelShiftIntervalSec", 120).coerceIn(30, 600),
-            nightDimmingEnabled = prefs.getBoolean("nightDimmingEnabled", true),
-            powerSavingMode = prefs.getBoolean("powerSavingMode", false),
+            burnInProtectionEnabled = safeBoolean(prefs, "burnInProtectionEnabled", true),
+            pixelShiftIntervalSec = safeInt(prefs, "pixelShiftIntervalSec", 120).coerceIn(30, 600),
+            nightDimmingEnabled = safeBoolean(prefs, "nightDimmingEnabled", true),
+            powerSavingMode = safeBoolean(prefs, "powerSavingMode", false),
             // v1.9.0: 新しいキーが無い版から上がってきたときは、これまでの「縦画面を維持」を引き継ぐ
             allowLandscape = if (prefs.contains(KEY_ALLOW_LANDSCAPE)) {
-                prefs.getBoolean(KEY_ALLOW_LANDSCAPE, false)
+                safeBoolean(prefs, KEY_ALLOW_LANDSCAPE, false)
             } else {
-                !prefs.getBoolean(KEY_KEEP_PORTRAIT, true)
+                !safeBoolean(prefs, KEY_KEEP_PORTRAIT, true)
             },
-            use24HourFormat = prefs.getBoolean("use24HourFormat", true),
-            exitOnUnplug = prefs.getBoolean("exitOnUnplug", true),
-            showTemperature = prefs.getBoolean("showTemperature", false),
-            showPowerWatt = prefs.getBoolean("showPowerWatt", false),
-            showVoltage = prefs.getBoolean("showVoltage", false),
-            showChargeSpeed = prefs.getBoolean("showChargeSpeed", false),
+            use24HourFormat = safeBoolean(prefs, "use24HourFormat", true),
+            exitOnUnplug = safeBoolean(prefs, "exitOnUnplug", true),
+            showTemperature = safeBoolean(prefs, "showTemperature", false),
+            showPowerWatt = safeBoolean(prefs, "showPowerWatt", false),
+            showVoltage = safeBoolean(prefs, "showVoltage", false),
+            showChargeSpeed = safeBoolean(prefs, "showChargeSpeed", false),
             // v2.0.2: 充電関連のまとめ方（未保存の旧版からは既定の統合1枠）
-            chargingLayoutMode = ChargingLayoutMode.fromName(prefs.getString(KEY_CHARGING_LAYOUT_MODE, null))
+            chargingLayoutMode = ChargingLayoutMode.fromName(safeString(prefs, KEY_CHARGING_LAYOUT_MODE))
                 ?: ChargingLayoutMode.COMBINED,
-            hapticEnabled = prefs.getBoolean("hapticEnabled", true),
-            hapticStrength = prefs.getFloat("hapticStrength", 0.7f).coerceIn(0f, 1f),
+            hapticEnabled = safeBoolean(prefs, "hapticEnabled", true),
+            hapticStrength = safeFloat(prefs, "hapticStrength", 0.7f).takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.7f,
             notificationDisplayEnabled = notifications.enabled,
             notificationSelectedPackages = notifications.selectedPackages,
             notificationShowBody = notifications.showBody,
             notificationAllowAllApps = notifications.allowAllApps,
             notificationIconColorMode = notifications.iconColorMode,
             // v2.0.0: ウィジェット・レイアウト設定と RSS ニュース設定（JSON。壊れていれば既定値）
-            layout = LayoutConfigCodec.decode(prefs.getString(KEY_LAYOUT_CONFIG_V2, null)) ?: LayoutConfig(),
-            news = NewsSettingsCodec.decode(prefs.getString(KEY_NEWS_SETTINGS_V2, null)) ?: NewsSettings(),
+            layout = LayoutConfigCodec.decode(safeString(prefs, KEY_LAYOUT_CONFIG_V2)) ?: LayoutConfig(),
+            news = NewsSettingsCodec.decode(safeString(prefs, KEY_NEWS_SETTINGS_V2)) ?: NewsSettings(),
             // v2.1.8: 画面全体の背景色とカード背景
-            screenBackgroundMode = ScreenBackgroundMode.fromName(prefs.getString(KEY_SCREEN_BACKGROUND_MODE, null))
+            screenBackgroundMode = ScreenBackgroundMode.fromName(safeString(prefs, KEY_SCREEN_BACKGROUND_MODE))
                 ?: ScreenBackgroundMode.PURE_BLACK,
             screenBackgroundColorHex = BackgroundColorRules.normalizeHex(
-                prefs.getString(KEY_SCREEN_BACKGROUND_COLOR_HEX, null)
+                safeString(prefs, KEY_SCREEN_BACKGROUND_COLOR_HEX)
             ) ?: BackgroundColorRules.DEFAULT_SCREEN_COLOR_HEX,
-            cardBackgroundMode = CardBackgroundMode.fromName(prefs.getString(KEY_CARD_BACKGROUND_MODE, null))
+            cardBackgroundMode = CardBackgroundMode.fromName(safeString(prefs, KEY_CARD_BACKGROUND_MODE))
                 ?: CardBackgroundMode.STANDARD,
             cardBackgroundColorHex = BackgroundColorRules.normalizeHex(
-                prefs.getString(KEY_CARD_BACKGROUND_COLOR_HEX, null)
+                safeString(prefs, KEY_CARD_BACKGROUND_COLOR_HEX)
             ) ?: BackgroundColorRules.DEFAULT_CARD_COLOR_HEX,
             cardBackgroundAlphaPercent = BackgroundColorRules.sanitizeCardAlphaPercent(
-                prefs.getInt(KEY_CARD_BACKGROUND_ALPHA_PERCENT, BackgroundColorRules.DEFAULT_CARD_ALPHA_PERCENT)
+                safeInt(prefs, KEY_CARD_BACKGROUND_ALPHA_PERCENT, BackgroundColorRules.DEFAULT_CARD_ALPHA_PERCENT)
             )
         )
     }

@@ -35,6 +35,13 @@ class AlbumArtCache<Art : Any>(
         get() = cachedArt?.let(isValid) == true
 
     /**
+     * v2.3.18: スタンプの比較。Bitmap は参照が同じ、URI 文字列などは値が同じなら同一とみなす。
+     * （MediaController.metadata の読み直しで String は別インスタンスになることがあるため）
+     */
+    private fun sameStamp(a: Any?, b: Any?): Boolean =
+        a === b || (a != null && b != null && a == b)
+
+    /**
      * [key] に対応するアートを返す。[key] が null なら空にする。
      * 保持しているアートが有効でキーも同じときだけ [fetch] を省く。
      * [stamp] には元画像の同一性を渡す。同じ曲キーでも画像が差し替わったら取り直す。
@@ -45,7 +52,7 @@ class AlbumArtCache<Art : Any>(
             return null
         }
         val current = cachedArt
-        if (key == cachedKey && stamp === cachedStamp && current != null && isValid(current)) {
+        if (key == cachedKey && sameStamp(stamp, cachedStamp) && current != null && isValid(current)) {
             return current
         }
 
@@ -54,6 +61,40 @@ class AlbumArtCache<Art : Any>(
         cachedStamp = stamp
         cachedArt = fetched
         return fetched
+    }
+
+    /**
+     * v2.3.18: 取得せずに、[key]・[stamp] に一致する有効なキャッシュだけを返す（非同期取得用）。
+     */
+    fun peek(key: String?, stamp: Any? = null): Art? {
+        if (key == null) return null
+        val current = cachedArt
+        return if (key == cachedKey && sameStamp(stamp, cachedStamp) && current != null && isValid(current)) {
+            current
+        } else {
+            null
+        }
+    }
+
+    /**
+     * v2.3.18: 同じ曲キーなら、画像が差し替わって取得中のあいだも保持中の有効なアートを返す
+     * （ジャケットが一瞬消えてちらつかないようにする）。
+     */
+    fun peekKey(key: String?): Art? {
+        if (key == null || key != cachedKey) return null
+        val current = cachedArt
+        return if (current != null && isValid(current)) current else null
+    }
+
+    /**
+     * v2.3.18: バックグラウンド取得の結果を保存する。null・無効なアートは保存しない
+     * （null を確定させない従来の性質を守る）。
+     */
+    fun store(key: String?, stamp: Any?, art: Art?) {
+        if (key == null || art == null || !isValid(art)) return
+        cachedKey = key
+        cachedStamp = stamp
+        cachedArt = art
     }
 
     /** キーが変わったときに呼ぶ。次の取得は必ず [art] の [fetch] から。 */

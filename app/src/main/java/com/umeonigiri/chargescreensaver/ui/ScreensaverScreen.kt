@@ -1607,7 +1607,9 @@ fun ScreensaverScreen(
                                         // v2.1.12: 自由配置キャンバスの枠内余白（スケール連動）。
                                         WidgetFrameParams(
                                             widthBaselinePercent = LayoutConfig.defaultWidthFor(id, landscape = true),
-                                            framePadding = 6.dp
+                                            framePadding = 6.dp,
+                                            // v2.3.18: 音楽ウィジェットが描画されていないときの提供元フォールバック。
+                                            musicVisible = landscapeWidgetSet.showMediaBand
                                         )
                                     )
                                 }
@@ -1781,7 +1783,9 @@ fun ScreensaverScreen(
                                             // v2.1.12: 自由配置キャンバスの枠内余白（スケール連動）。
                                             WidgetFrameParams(
                                                 widthBaselinePercent = LayoutConfig.defaultWidthFor(id, landscape = false),
-                                                framePadding = 6.dp
+                                                framePadding = 6.dp,
+                                                // v2.3.18: 音楽ウィジェットが描画されていないときの提供元フォールバック。
+                                                musicVisible = portraitWidgetSet.showMediaBand
                                             )
                                         )
                                     }
@@ -1846,7 +1850,9 @@ fun ScreensaverScreen(
                                                             },
                                                             onCardTap = if (!layoutEditMode) {
                                                                 onWidgetTap?.let { tap -> { tap(widget.id) } }
-                                                            } else null
+                                                            } else null,
+                                                            // v2.3.18: 音楽ウィジェットが描画されていないときの提供元フォールバック。
+                                                            musicVisible = portraitWidgetSet.showMediaBand
                                                         )
                                                     )
                                                 }
@@ -1916,7 +1922,9 @@ fun ScreensaverScreen(
                                                             },
                                                             onCardTap = if (!layoutEditMode) {
                                                                 onWidgetTap?.let { tap -> { tap(widget.id) } }
-                                                            } else null
+                                                            } else null,
+                                                            // v2.3.18: 音楽ウィジェットが描画されていないときの提供元フォールバック。
+                                                            musicVisible = portraitWidgetSet.showMediaBand
                                                         )
                                                     )
                                                 }

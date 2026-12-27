@@ -161,7 +161,9 @@ class ChargeClockV2315TransitionTest {
             availableHeightDp = 420f,
             lyricsStyle = JacketLyricsDisplay.MULTI_LINE
         )
-        assertEquals(PlayerModeStyle.ART_MIN_DP, tiny, 0.001f)
+        // v2.3.18: 下限を 96 → 48dp へ下げたため、420 - 336 = 84dp まで素直に絞れる。
+        assertEquals(84f, tiny, 0.001f)
+        assertTrue("最小サイズを下回らない", tiny >= PlayerModeStyle.ART_MIN_DP)
         // 従来の1行表示の式（後方互換）では、同じ高さでも 420 - 272 = 148dp まで絞れる
         val legacy = PlayerModeStyle.fittedPortraitArtSizeDp(
             wantedDp = 300f,

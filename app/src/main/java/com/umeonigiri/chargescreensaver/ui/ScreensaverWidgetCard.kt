@@ -800,6 +800,7 @@ internal fun ScreensaverWidgetCard(
                                             attributionLinks = lyricAttributionLinks,
                                             onAttributionClick = safeAttributionClick,
                                             attributionPosition = settings.lyricsAttributionPosition,
+                                            musicVisible = frameParams.musicVisible,
                                             onToggle = safeToggleLyrics,
                                             onSeekTo = safeSeekTo,
                                             primaryColor = primaryColor,

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.umeonigiri.chargescreensaver.data.LyricsAttributionPosition
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
 import com.umeonigiri.chargescreensaver.lyrics.LyricsSong
 
@@ -103,6 +104,28 @@ object LyricsAttribution {
      * 歌詞が表示されているとき（[showLyrics]）は常に出す（引数は互換のために残す）。
      */
     fun isVisible(showLyrics: Boolean, showAttribution: Boolean): Boolean = showLyrics
+
+    /**
+     * v2.3.18: 実際にクレジットを描く位置を決める。
+     *
+     * 既定の「音楽の右上（[LyricsAttributionPosition.MEDIA_TOP_RIGHT]）」は、音楽欄（MediaSection）が
+     * 描画されているときだけそこに出せる。音楽ウィジェットを非表示にしたまま歌詞だけ表示しても
+     * 提供元表記が消えないよう、音楽欄が出ていないときは歌詞パネルの右上へフォールバックする。
+     */
+    fun resolvedPosition(
+        attributionPosition: LyricsAttributionPosition,
+        musicVisible: Boolean
+    ): LyricsAttributionPosition = if (
+        attributionPosition == LyricsAttributionPosition.MEDIA_TOP_RIGHT && !musicVisible
+    ) {
+        LyricsAttributionPosition.LYRICS_TOP_RIGHT
+    } else {
+        attributionPosition
+    }
+
+    /** v2.3.18: クレジットを歌詞パネルの中に描くか（解決後の位置がパネル側のとき）。 */
+    fun showsInPanel(attributionPosition: LyricsAttributionPosition, musicVisible: Boolean): Boolean =
+        resolvedPosition(attributionPosition, musicVisible) != LyricsAttributionPosition.MEDIA_TOP_RIGHT
 
     /**
      * 提供元を踏まえてクレジットを出すか（v1.6.0）。

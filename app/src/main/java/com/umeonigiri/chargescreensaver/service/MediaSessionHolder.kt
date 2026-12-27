@@ -43,6 +43,8 @@ import com.umeonigiri.chargescreensaver.notifications.SenderIconLoader
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 object MediaSessionHolder {
     private val _state = MutableStateFlow(MediaInfoState())
@@ -227,7 +229,8 @@ object MediaSessionHolder {
     }
 
     private val artRetryRunnable = Runnable {
-        updateFromController(scheduleArtRetries = false)
+        // v2.3.18: 再試行のときは、失敗済みの画像も含めてバックグラウンド取得をやり直す。
+        updateFromController(scheduleArtRetries = false, allowArtRetry = true)
         if (_state.value.albumArt == null) {
             postNextArtRetry()
             // v2.3.3: 再試行を使い切ったら「ジャケット未取得」を確定させ、色の待機を終える。
@@ -242,34 +245,73 @@ object MediaSessionHolder {
             mainHandler.post { bindController(controllers) }
         }
 
-    private val controllerCallback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) {
-            updateFromController(scheduleArtRetries = true)
-        }
-
-        // 曲名だけ先に届き、アートは数十〜数百ms後に届く2段階更新があるので、
-        // ここでは必ずアートの取り直しを試みる（同じ曲キーでも null なら再取得）。
-        override fun onMetadataChanged(metadata: MediaMetadata?) {
-            updateFromController(scheduleArtRetries = true)
-        }
-
-        override fun onSessionDestroyed() {
-            val destroyed = activeController
-            if (destroyed != null) {
-                // トークン由来のコントローラーだったときだけ、控えからも外す。
-                tokenControllers.entries.removeAll { it.value === destroyed }
-                if (tokenControllers.keys.lastOrNull() != lastTokenPackage) {
-                    lastTokenPackage = tokenControllers.keys.lastOrNull()
-                }
+    /**
+     * v2.3.18: コントローラーごとに専用のコールバックを作り、送信元を確実に識別する。
+     * 差し替え直後に古いコントローラーの onSessionDestroyed が遅れて届いても、
+     * 新しい現役コントローラー（[activeController]）は消さない。
+     */
+    private fun registerControllerCallback(controller: MediaController) {
+        val callback = object : MediaController.Callback() {
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                if (activeController !== controller) return
+                updateFromController(scheduleArtRetries = true)
             }
-            activeController = null
-            controllerCallbackOwnerPackage = null
-            cancelArtRetries()
-            updateFromController()
+
+            override fun onMetadataChanged(metadata: MediaMetadata?) {
+                if (activeController !== controller) return
+                updateFromController(scheduleArtRetries = true)
+            }
+
+            override fun onSessionDestroyed() {
+                handleSessionDestroyed(controller)
+            }
         }
+        activeCallback = callback
+        runCatching { controller.registerCallback(callback, mainHandler) }
+    }
+
+    /**
+     * v2.3.18: セッション破棄の通知（[destroyed] から）を処理する。
+     *
+     *  - トークン由来の控え（[tokenControllers]）からは、その送信元のコントローラーだけを外す。
+     *  - すでに別のコントローラーへ差し替わっている場合は、新しい現役を消さずに何もしない。
+     */
+    private fun handleSessionDestroyed(destroyed: MediaController) {
+        val destroyedToken = runCatching { destroyed.sessionToken }.getOrNull()
+        val removed = tokenControllers.entries.removeAll { (_, controller) ->
+            controller === destroyed ||
+                (destroyedToken != null && runCatching { controller.sessionToken == destroyedToken }.getOrDefault(false))
+        }
+        if (removed && tokenControllers.keys.lastOrNull() != lastTokenPackage) {
+            lastTokenPackage = tokenControllers.keys.lastOrNull()
+        }
+        val current = activeController ?: return
+        val sameToken = destroyedToken != null &&
+            runCatching { current.sessionToken == destroyedToken }.getOrDefault(false)
+        if (current !== destroyed && !sameToken) {
+            // 送信元はすでに差し替え済みの古いコントローラー。新しい現役は残す。
+            return
+        }
+        val callback = activeCallback
+        if (callback != null) {
+            runCatching { current.unregisterCallback(callback) }
+        }
+        activeController = null
+        activeCallback = null
+        controllerCallbackOwnerPackage = null
+        artTracker.invalidate()
+        cancelArtRetries()
+        updateFromController()
     }
 
     private var controllerCallbackOwnerPackage: String? = null
+    private var activeCallback: MediaController.Callback? = null
+
+    /** v2.3.18: アルバムアートの非同期取得（バックグラウンドデコード・縮小）の管理。 */
+    private val artTracker = AlbumArtRequestTracker()
+    private val artExecutor = Executors.newFixedThreadPool(2) { runnable ->
+        Thread(runnable, "ChargeClock-ArtDecode").apply { isDaemon = true }
+    }
 
     fun hasNotificationAccess(context: Context): Boolean {
         return NotificationManagerCompat.getEnabledListenerPackages(context)
@@ -311,7 +353,7 @@ object MediaSessionHolder {
         unregisterController()
         activeController = controller
         controllerCallbackOwnerPackage = runCatching { controller.packageName }.getOrNull()
-        runCatching { controller.registerCallback(controllerCallback, mainHandler) }
+        registerControllerCallback(controller)
     }
 
     /** 生きているトークン由来のコントローラーを返す（直近に通知が来たものを優先）。 */
@@ -349,10 +391,8 @@ object MediaSessionHolder {
         this.appContext = appContext
         val hasPerm = hasNotificationAccess(appContext)
         if (!hasPerm) {
-            unregisterController()
-            cancelArtRetries()
-            albumArtCache.clear()
-            _state.value = MediaInfoState(hasPermission = false, isActive = false)
+            // v2.3.18: 権限を失ったら、コントローラー・トークン控え・待機コマンド・タイマーまで全部捨てる。
+            clearAllSessionState(hasPermission = false)
             return
         }
 
@@ -466,7 +506,7 @@ object MediaSessionHolder {
             unregisterController()
             activeController = chosen
             controllerCallbackOwnerPackage = packageNameOf(chosen)
-            runCatching { chosen?.registerCallback(controllerCallback, mainHandler) }
+            if (chosen != null) registerControllerCallback(chosen)
             if (chosen != null) {
                 Log.d(
                     TAG,
@@ -506,11 +546,47 @@ object MediaSessionHolder {
         )
 
     private fun unregisterController() {
-        try {
-            activeController?.unregisterCallback(controllerCallback)
-        } catch (_: Exception) {
+        val current = activeController
+        val callback = activeCallback
+        if (current != null && callback != null) {
+            runCatching { current.unregisterCallback(callback) }
         }
         activeController = null
+        activeCallback = null
+        controllerCallbackOwnerPackage = null
+        // v2.3.18: 実行中の古いアート取得結果が次のセッションに適用されないようにする。
+        artTracker.invalidate()
+    }
+
+    /**
+     * v2.3.18: 権限喪失・リスナー切断のときに、セッション関連の状態をすべて片付ける。
+     *
+     * コントローラーとコールバックに加えて、通知トークンから作った控え・待機中の操作確認・
+     * シーク診断のタイマー・ジャケットの取得状態まで確実に消す。
+     */
+    private fun clearAllSessionState(hasPermission: Boolean) {
+        unregisterController()
+        cancelArtRetries()
+        albumArtCache.clear()
+        artTracker.invalidate()
+        tokenControllers.clear()
+        lastTokenPackage = null
+        controllerCallbackOwnerPackage = null
+        activeCallback = null
+        pendingCommand = null
+        seekReport = null
+        mainHandler.removeCallbacks(verifyRunnable)
+        mainHandler.removeCallbacks(seekReportRunnable)
+        _state.value = MediaInfoState(hasPermission = hasPermission, isActive = false)
+    }
+
+    /**
+     * v2.3.18: 通知リスナーがシステムから切断されたときの完全クリーンアップ。
+     * 権限が残っていても、古いトークンコントローラーや確認タイマーを持ち越さない。
+     */
+    fun onListenerDisconnected() {
+        val hasPerm = appContext?.let { hasNotificationAccess(it) } ?: false
+        clearAllSessionState(hasPermission = hasPerm)
     }
 
     /**
@@ -523,10 +599,14 @@ object MediaSessionHolder {
             controller.playbackState != null || controller.metadata != null
         }.getOrDefault(false)
 
-    private fun updateFromController(scheduleArtRetries: Boolean = false) {
+    private fun updateFromController(
+        scheduleArtRetries: Boolean = false,
+        allowArtRetry: Boolean = false
+    ) {
         val controller = activeController
         if (controller == null) {
             albumArtCache.clear()
+            artTracker.invalidate()
             cancelArtRetries()
             _state.value = _state.value.copy(
                 hasPermission = true,
@@ -555,7 +635,22 @@ object MediaSessionHolder {
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
             ?: ""
         val artKey = artKeyOf(metadata, title, artist)
-        val art = albumArtOf(artKey, metadata)
+        // v2.3.18: ジャケットのデコード・コピー・縮小はバックグラウンドで行い、
+        //   メインスレッドではキャッシュ済みの結果を参照するだけにする。
+        if (artKey == null) albumArtCache.clear()
+        val artStamp = metadata?.let { artStampTokenOf(it) }
+        val exactArt = if (artKey != null) albumArtCache.peek(artKey, artStamp) else null
+        // 同じ曲で画像だけ差し替わった場合も、取得が終わるまでは前のアートを見せてちらつきを防ぐ。
+        val art = exactArt ?: if (artKey != null) albumArtCache.peekKey(artKey) else null
+        val artRequest = artTracker.update(
+            key = artKey,
+            stamp = artStamp,
+            hasCachedArt = exactArt != null,
+            allowRetry = allowArtRetry
+        )
+        if (artRequest != null && metadata != null) {
+            requestArtDecode(artRequest, metadata)
+        }
 
         if (art != null) {
             cancelArtRetries()
@@ -591,7 +686,9 @@ object MediaSessionHolder {
             lastPositionUpdateElapsedMs = updateTime,
             mediaId = mediaId,
             // v2.3.3: ジャケットだけが遅れて届く曲切替のあいだ true（色を直前のジャケットのまま保つ）。
-            albumArtPending = art == null && artRetryPending && artRetryKey == artKey
+            // v2.3.18: 非同期取得の進行中も待機中として扱う。
+            albumArtPending = art == null &&
+                (artTracker.isInFlight(artKey, artStamp) || (artRetryPending && artRetryKey == artKey))
         )
         // 同じ内容のときは流さない（2秒ごとのポーリングで再コンポーズさせない）
         if (next != _state.value) {
@@ -617,23 +714,12 @@ object MediaSessionHolder {
     }
 
     /**
-     * アルバムアートは Bitmap のデコードが重いので、曲キーごとにキャッシュする。
-     * ただし保持しているアートが無い／無効なら、同じキーでも必ず取り直す
-     * （曲名が先・アートが後の2段階更新に対応するため）。
+     * v2.3.18: 元画像の同一性を表す文字列（スタンプ）を作る。
+     *
+     * Bitmap は参照そのものだと `MediaController.metadata` の読み直しで別インスタンスになるため、
+     * 寸法・メモリ量・画素形式・密度で同じ画像かを見分ける。URI は値をそのまま使う。
      */
-    private fun albumArtOf(key: String?, metadata: MediaMetadata?): Bitmap? {
-        if (key == null || metadata == null) {
-            albumArtCache.clear()
-            return null
-        }
-        return albumArtCache.art(key, artStampOf(metadata)) { decodeArt(metadata) }
-    }
-
-    /**
-     * 元画像の同一性。Bitmap そのもの（参照）か URI 文字列を返す。
-     * デコードもコピーもせず、同じ曲キーでも画像が差し替わったことを見分けるために使う。
-     */
-    private fun artStampOf(metadata: MediaMetadata): Any? {
+    private fun artStampTokenOf(metadata: MediaMetadata): String? {
         val bitmapKeys = arrayOf(
             MediaMetadata.METADATA_KEY_ALBUM_ART,
             MediaMetadata.METADATA_KEY_ART,
@@ -642,7 +728,7 @@ object MediaSessionHolder {
         for (key in bitmapKeys) {
             val bitmap = runCatching { metadata.getBitmap(key) }.getOrNull()
             if (bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
-                return bitmap
+                return "bitmap:${bitmap.width}x${bitmap.height}:${bitmap.allocationByteCount}:${bitmap.config}:${bitmap.density}"
             }
         }
         val uriKeys = arrayOf(
@@ -652,13 +738,37 @@ object MediaSessionHolder {
         )
         for (key in uriKeys) {
             val uri = runCatching { metadata.getString(key) }.getOrNull()
-            if (!uri.isNullOrBlank()) return uri
+            if (!uri.isNullOrBlank()) return "uri:$uri"
         }
         return null
     }
 
-    /** メタデータからジャケットを取り出す。Bitmap が無ければ URI からも読む。 */
-    private fun decodeArt(metadata: MediaMetadata): Bitmap? {
+    /**
+     * v2.3.18: ジャケットのデコード・コピー・縮小をバックグラウンドで実行する。
+     * 完了後に送り主（コントローラーの世代）がまだ最新の曲かを確かめ、古い結果は捨てる。
+     */
+    private fun requestArtDecode(request: AlbumArtRequestTracker.Request, metadata: MediaMetadata) {
+        val context = appContext?.applicationContext
+        artExecutor.execute {
+            val decoded = runCatching { decodeArt(metadata, context) }.getOrNull()
+            mainHandler.post {
+                artTracker.complete(request, success = decoded != null)
+                // 曲が変わっていた・権限を失っていた等の古い結果は上書きしない。
+                if (!artTracker.isCurrent(request)) return@post
+                if (decoded != null) {
+                    albumArtCache.store(request.key, request.stamp, decoded)
+                }
+                updateFromController(scheduleArtRetries = false)
+            }
+        }
+    }
+
+    /**
+     * v2.3.18: メタデータからジャケットを取り出す（バックグラウンドスレッド専用）。
+     * Bitmap が無ければ URI からも読む。Bitmap 経路は最大辺 [MAX_ART_SIDE_PX] 以下に縮小した
+     * 自前のコピーだけを返し、コピーできない場合は他アプリ所有の Bitmap を保持せず null にする。
+     */
+    private fun decodeArt(metadata: MediaMetadata, context: Context?): Bitmap? {
         val bitmapKeys = arrayOf(
             MediaMetadata.METADATA_KEY_ALBUM_ART,
             MediaMetadata.METADATA_KEY_ART,
@@ -667,7 +777,7 @@ object MediaSessionHolder {
         for (key in bitmapKeys) {
             val bitmap = runCatching { metadata.getBitmap(key) }.getOrNull()
             if (bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
-                return ownCopy(bitmap) ?: bitmap
+                return ownCopy(bitmap)
             }
         }
 
@@ -679,23 +789,47 @@ object MediaSessionHolder {
         for (key in uriKeys) {
             val uri = runCatching { metadata.getString(key) }.getOrNull()
             if (uri.isNullOrBlank()) continue
-            decodeArtFromUri(uri)?.let { return it }
+            decodeArtFromUri(context, uri)?.let { return it }
         }
         return null
     }
 
     /**
      * アプリが渡してくる Bitmap は、あとでアプリ側に recycle されることがある。
-     * 表示に使う分は自前のコピーにしておく（コピーできなければ元のまま使う）。
+     * v2.3.18: 最大辺 [MAX_ART_SIDE_PX] へ縮小した自前の ARGB_8888 コピーだけを返す。
+     * コピーに失敗したときは null（元の Bitmap は保持しない）。
      */
-    private fun ownCopy(bitmap: Bitmap): Bitmap? =
-        runCatching { bitmap.copy(Bitmap.Config.ARGB_8888, false) }
-            .getOrNull()
-            ?.takeIf { !it.isRecycled }
+    private fun ownCopy(bitmap: Bitmap): Bitmap? = runCatching {
+        val srcWidth = bitmap.width
+        val srcHeight = bitmap.height
+        if (srcWidth <= 0 || srcHeight <= 0 || bitmap.isRecycled) return@runCatching null
+        val maxSide = maxOf(srcWidth, srcHeight)
+        val scaled = if (maxSide > MAX_ART_SIDE_PX) {
+            val ratio = MAX_ART_SIDE_PX.toFloat() / maxSide
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (srcWidth * ratio).roundToInt().coerceAtLeast(1),
+                (srcHeight * ratio).roundToInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            bitmap
+        }
+        val independent = if (scaled === bitmap) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        } else if (scaled.config != Bitmap.Config.ARGB_8888) {
+            val argb = scaled.copy(Bitmap.Config.ARGB_8888, false)
+            scaled.recycle()
+            argb
+        } else {
+            scaled
+        }
+        independent?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+    }.getOrNull()?.takeIf { !it.isRecycled }
 
     /** ART_URI / DISPLAY_ICON_URI だけを渡すアプリ向けのフォールバック。 */
-    private fun decodeArtFromUri(uriString: String): Bitmap? {
-        val resolver = appContext?.contentResolver ?: return null
+    private fun decodeArtFromUri(context: Context?, uriString: String): Bitmap? {
+        val resolver = context?.contentResolver ?: return null
         return runCatching {
             val uri = Uri.parse(uriString)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -707,8 +841,27 @@ object MediaSessionHolder {
                 sample *= 2
             }
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-        }.getOrNull()?.takeIf { !it.isRecycled }
+            val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                ?: return@runCatching null
+            scaleDownToMaxSide(decoded)
+        }.getOrNull()?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+    }
+
+    /** v2.3.18: inSampleSize だけでは最大辺が 480px を超える場合があるので、さらに縮小する。 */
+    private fun scaleDownToMaxSide(bitmap: Bitmap): Bitmap {
+        val maxSide = maxOf(bitmap.width, bitmap.height)
+        if (maxSide <= MAX_ART_SIDE_PX) return bitmap
+        val ratio = MAX_ART_SIDE_PX.toFloat() / maxSide
+        return runCatching {
+            val scaled = Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * ratio).roundToInt().coerceAtLeast(1),
+                (bitmap.height * ratio).roundToInt().coerceAtLeast(1),
+                true
+            )
+            if (scaled !== bitmap) bitmap.recycle()
+            scaled
+        }.getOrDefault(bitmap)
     }
 
     /**

@@ -331,6 +331,8 @@ internal fun LyricsPanel(
     attributionLinks: List<AttributionLink> = emptyList(),
     onAttributionClick: (() -> Unit)? = null,
     attributionPosition: LyricsAttributionPosition = LyricsAttributionPosition.MEDIA_TOP_RIGHT,
+    /** v2.3.18: 音楽欄（MediaSection）が実際に描画されているか。MEDIA_TOP_RIGHT のフォールバックに使う。 */
+    musicVisible: Boolean = true,
     onToggle: () -> Unit,
     /** v1.9.17: 手動スクロールの歌詞一覧で行をタップしたときに、その行の開始時刻へシークする。 */
     onSeekTo: (Long) -> Unit = {},
@@ -371,10 +373,12 @@ internal fun LyricsPanel(
     val rowAlignment = if (leftAligned) Alignment.Start else Alignment.CenterHorizontally
     val rowTextAlign = if (leftAligned) TextAlign.Start else TextAlign.Center
     // v1.4.7: クレジットを歌詞パネルの中に出すか（「音楽の右上」のときはここには出さない）。
+    // v2.3.18: 音楽欄が描画されていないときは、MEDIA_TOP_RIGHT でも歌詞パネルの右上へフォールバックする。
+    val resolvedAttributionPosition = LyricsAttribution.resolvedPosition(attributionPosition, musicVisible)
     val showAttributionInPanel = LyricsAttribution.isVisible(
         showLyrics = true,
         showAttribution = showAttribution
-    ) && attributionPosition != LyricsAttributionPosition.MEDIA_TOP_RIGHT
+    ) && LyricsAttribution.showsInPanel(attributionPosition, musicVisible)
     // パネルは左右へ 10dp ずつ広げているので、左揃えのときは本文の左端を元の位置へ戻す。
     val contentPadding = if (leftAligned) {
         Modifier.padding(start = (LyricsMetrics.SIDE_EXTRA_WIDTH_DP / 2f).dp)
@@ -519,7 +523,8 @@ internal fun LyricsPanel(
                 horizontalAlignment = rowAlignment
             ) {
                 // v1.4.7: 提供元の位置が「歌詞の右上」のときは、歌詞の上に小さく添える。
-                if (showAttributionInPanel && attributionPosition == LyricsAttributionPosition.LYRICS_TOP_RIGHT) {
+                // v2.3.18: 音楽欄が無い MEDIA_TOP_RIGHT は LYRICS_TOP_RIGHT に解決済み。
+                if (showAttributionInPanel && resolvedAttributionPosition == LyricsAttributionPosition.LYRICS_TOP_RIGHT) {
                     LyricsAttributionText(
                         text = attributionLabel,
                         color = dimColor.copy(alpha = dimColor.alpha * LyricsAttribution.ALPHA),
@@ -797,7 +802,7 @@ internal fun LyricsPanel(
                 // v1.4.6: 歌詞の提供元（LRCLIB）を控えめに添える。
                 // v1.4.7: 位置を選べるようにした（音楽の右上 / 歌詞の下 / 歌詞の右上）。
                 // v1.6.0: 提供元に合わせた文言と、タップで提供元のサイトを開く動作。
-                if (showAttributionInPanel && attributionPosition == LyricsAttributionPosition.LYRICS_BOTTOM) {
+                if (showAttributionInPanel && resolvedAttributionPosition == LyricsAttributionPosition.LYRICS_BOTTOM) {
                     LyricsAttributionText(
                         text = attributionLabel,
                         color = dimColor.copy(alpha = dimColor.alpha * LyricsAttribution.ALPHA),

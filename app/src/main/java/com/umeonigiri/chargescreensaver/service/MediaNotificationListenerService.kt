@@ -173,7 +173,8 @@ class MediaNotificationListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         isConnected = false
-        MediaSessionHolder.refresh(applicationContext)
+        // v2.3.18: 切断時はコントローラー・トークン控え・待機コマンド・タイマーを全部片付ける。
+        MediaSessionHolder.onListenerDisconnected()
     }
 
     /**

@@ -44,6 +44,20 @@ val fixedKeyStoreFile: File? = fixedKeyPath
 val hasFixedKey: Boolean =
     fixedKeyStoreFile != null && fixedKeyStorePassword != null && fixedKeyAlias != null && fixedKeyPassword != null
 
+// v2.3.18: リリースビルドで署名鍵の欠落を見逃さないガード。
+// 個人開発の debug ビルドやテストは鍵なしでも回せるよう、既定は従来どおり。
+// 配布用のリリースビルドでは `-PrequireReleaseSigning=true` を渡し、鍵が無ければ明確に失敗させる。
+val requireReleaseSigning: Boolean =
+    (project.findProperty("requireReleaseSigning") as? String)?.toBoolean() ?: false
+
+if (requireReleaseSigning && !hasFixedKey) {
+    throw org.gradle.api.GradleException(
+        "release ビルドには固定署名鍵が必要です（-PrequireReleaseSigning=true が指定されています）。" +
+            "KEYSTORE_PATH / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD の環境変数か、" +
+            "リポジトリ直下の keystore.properties（storeFile / storePassword / keyAlias / keyPassword）を用意してください。"
+    )
+}
+
 // 固定鍵が無いときの debug 用: 各自の環境の標準デバッグ鍵（パスワードは Android 共通の既定値）。
 // user.home が使えない環境（この作業環境では "?" になる）でも壊れないよう存在確認してから使う。
 val localDebugKeystore: File? = listOfNotNull(
@@ -69,8 +83,8 @@ android {
         applicationId = "com.umeonigiri.chargescreensaver"
         minSdk = 26
         targetSdk = 37
-        versionCode = 180
-        versionName = "2.3.17"
+        versionCode = 181
+        versionName = "2.3.18"
 
         val escapedContact = lyricsContactEmail
             .replace("\\", "\\\\")
@@ -109,6 +123,9 @@ android {
             // 鍵が無い環境では署名なし（app-release-unsigned.apk）にして、ビルド自体は止めない。
             if (hasFixedKey) {
                 signingConfig = signingConfigs.getByName("fixedDebug")
+            } else if (requireReleaseSigning) {
+                // 上の設定時チェックで既に失敗するが、念のためここでも止める。
+                throw org.gradle.api.GradleException("release ビルドの署名鍵が見つかりません。")
             } else {
                 logger.lifecycle(
                     "署名鍵が見つからないため release は署名なしでビルドします。" +

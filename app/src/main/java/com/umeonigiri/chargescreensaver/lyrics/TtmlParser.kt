@@ -335,20 +335,29 @@ object TtmlParser {
     /**
      * 時刻の穴埋めと、行の前後の空白の整理。
      * 開始時刻が無い単語は直前の単語の終わり（無ければ行の頭）から歌い始めたことにする。
+     *
+     * v2.3.18: 提供元データに時刻の逆転（前の単語より前の開始時刻）があっても、
+     * 開始時刻が単調非減少になるよう補正する（後続の二分探索・カラオケ進捗の前提を守る）。
      */
     private fun normalize(words: List<WordTiming>, lineBeginMs: Long, lineEndMs: Long): List<WordTiming> {
         if (words.isEmpty()) return emptyList()
         val fixed = ArrayList<WordTiming>(words.size)
         var previousEnd = lineBeginMs
+        var previousStart = lineBeginMs
         words.forEachIndexed { index, word ->
-            val start = if (word.startMs >= 0L) word.startMs else previousEnd
+            val rawStart = if (word.startMs >= 0L) word.startMs else previousEnd
+            val start = rawStart.coerceAtLeast(previousStart)
             var end = word.endMs
             if (end <= start) {
-                end = words.getOrNull(index + 1)?.takeIf { it.startMs > start }?.startMs
+                val nextStart = words.getOrNull(index + 1)?.let { next ->
+                    if (next.startMs >= 0L) next.startMs.coerceAtLeast(start) else null
+                }
+                end = nextStart?.takeIf { it > start }
                     ?: lineEndMs.takeIf { it > start }
                     ?: start
             }
             fixed += word.copy(startMs = start, endMs = end)
+            previousStart = start
             previousEnd = end
         }
         val first = fixed.first()

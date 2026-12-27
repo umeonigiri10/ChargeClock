@@ -139,8 +139,22 @@ internal object LyricSweep {
         return startChar + (endChar - startChar) * progress
     }
 
-    /** 開始時刻が [positionMs] 以前である最後の単語の添字（無ければ -1）。 */
+    /**
+     * 開始時刻が [positionMs] 以前である最後の単語の添字（無ければ -1）。
+     *
+     * v2.3.18: 二分探索は `startMs` が昇順に並んでいることを前提とする。
+     * 提供元データの異常等で逆転していた場合は、黙って誤った単語を返さず線形探索へフォールバックする。
+     */
     private fun lastStartedIndex(words: List<WordTiming>, positionMs: Long): Int {
+        for (i in 1 until words.size) {
+            if (words[i].startMs < words[i - 1].startMs) {
+                var answer = -1
+                for (j in words.indices) {
+                    if (words[j].startMs <= positionMs) answer = j
+                }
+                return answer
+            }
+        }
         var low = 0
         var high = words.size - 1
         var answer = -1

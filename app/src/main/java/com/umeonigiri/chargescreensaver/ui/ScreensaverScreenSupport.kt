@@ -65,7 +65,12 @@ internal data class WidgetFrameParams(
      * 判定範囲を実カードの枠に限定するため、renderWidget の外の全幅 Box ではなく
      * 実際にカードを描画している要素に clickable を付ける。
      */
-    val onCardTap: (() -> Unit)? = null
+    val onCardTap: (() -> Unit)? = null,
+    /**
+     * v2.3.18: 音楽（MUSIC）ウィジェットが実際に描画されているか。
+     * 歌詞パネルの提供元クレジットを「音楽の右上」からフォールバック表示するために使う。
+     */
+    val musicVisible: Boolean = true
 )
 
 /**

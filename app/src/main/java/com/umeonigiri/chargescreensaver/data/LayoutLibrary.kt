@@ -780,7 +780,9 @@ object LayoutLibraryCodec {
     data class Decoded(
         val library: LayoutLibrary,
         val missingAppearanceIds: Set<String> = emptySet(),
-        val missingDetailIds: Set<String> = emptySet()
+        val missingDetailIds: Set<String> = emptySet(),
+        /** v2.3.18: 壊れていて読み飛ばした保存済みレイアウトの件数。 */
+        val droppedSavedCount: Int = 0
     )
 
     fun encode(library: LayoutLibrary): String {
@@ -951,69 +953,95 @@ object LayoutLibraryCodec {
             val layouts = ArrayList<LayoutDefinition>()
             val missingAppearance = LinkedHashSet<String>()
             val missingDetail = LinkedHashSet<String>()
+            // v2.3.18: 要素単位で runCatching し、壊れた1件だけをスキップして残りの保存済み
+            //   レイアウトを救う（以前は1件の破損で全体が null になっていた）。
+            var dropped = 0
             for (i in 0 until array.length()) {
                 if (layouts.size >= LayoutLibrary.MAX_SAVED_LAYOUTS) break
-                val item = array.optJSONObject(i) ?: continue
-                val id = item.optString("id", "").trim()
-                if (id.isBlank() || id.startsWith("builtin:") || layouts.any { it.id == id }) continue
-                val config = LayoutConfigCodec.decode(item.optJSONObject("config")?.toString()) ?: continue
-                val visibility = decodeVisibility(item.optJSONObject("visibility"), LayoutVisibility())
-                val appearanceObj = item.optJSONObject("appearance")
-                if (appearanceObj == null) missingAppearance += id
-                val appearance = decodeAppearance(appearanceObj)
-                val detailObj = item.optJSONObject("detail")
-                if (detailObj == null) missingDetail += id
-                val detail = LayoutDetailCodec.decode(detailObj)
-                val basePreset = LayoutPreset.fromName(item.optString("basePreset", ""))
-                    ?: config.preset
-                val rawName = item.optString("name", "")
-                layouts += LayoutDefinition(
-                    id = id,
-                    name = LayoutLibrary.sanitizeName(rawName) ?: "レイアウト ${layouts.size + 1}",
-                    kind = LayoutEntryKind.SAVED,
-                    config = config.copy(
-                        customSlots = emptyList(),
-                        activeCustomSlotId = null,
-                        scheduleEnabled = false,
-                        scheduleRules = emptyList()
-                    ),
-                    visibility = visibility,
-                    createdAt = item.optLong("createdAt", 0L),
-                    updatedAt = item.optLong("updatedAt", 0L),
-                    basePreset = basePreset,
-                    appearance = appearance,
-                    detail = detail,
-                    fromScratch = item.optBoolean("fromScratch", false),
-                    isUserPreset = item.optBoolean("userPreset", false)
-                )
+                val item = array.optJSONObject(i)
+                if (item == null) {
+                    dropped++
+                    continue
+                }
+                val parsedResult = runCatching {
+                    val id = item.optString("id", "").trim()
+                    if (id.isBlank() || id.startsWith("builtin:") || layouts.any { it.id == id }) {
+                        return@runCatching null
+                    }
+                    val config = LayoutConfigCodec.decode(item.optJSONObject("config")?.toString())
+                        ?: return@runCatching null
+                    val visibility = decodeVisibility(item.optJSONObject("visibility"), LayoutVisibility())
+                    val appearanceObj = item.optJSONObject("appearance")
+                    val detailObj = item.optJSONObject("detail")
+                    val appearance = decodeAppearance(appearanceObj)
+                    val detail = LayoutDetailCodec.decode(detailObj)
+                    val basePreset = LayoutPreset.fromName(item.optString("basePreset", ""))
+                        ?: config.preset
+                    val rawName = item.optString("name", "")
+                    Triple(
+                        LayoutDefinition(
+                            id = id,
+                            name = LayoutLibrary.sanitizeName(rawName) ?: "レイアウト ${layouts.size + 1}",
+                            kind = LayoutEntryKind.SAVED,
+                            config = config.copy(
+                                customSlots = emptyList(),
+                                activeCustomSlotId = null,
+                                scheduleEnabled = false,
+                                scheduleRules = emptyList()
+                            ),
+                            visibility = visibility,
+                            createdAt = item.optLong("createdAt", 0L),
+                            updatedAt = item.optLong("updatedAt", 0L),
+                            basePreset = basePreset,
+                            appearance = appearance,
+                            detail = detail,
+                            fromScratch = item.optBoolean("fromScratch", false),
+                            isUserPreset = item.optBoolean("userPreset", false)
+                        ),
+                        appearanceObj == null,
+                        detailObj == null
+                    )
+                }
+                if (parsedResult.isFailure) {
+                    dropped++
+                    continue
+                }
+                val parsed = parsedResult.getOrNull() ?: continue
+                val (definition, missingApp, missingDet) = parsed
+                if (missingApp) missingAppearance += definition.id
+                if (missingDet) missingDetail += definition.id
+                layouts += definition
             }
             val overrides = LinkedHashMap<LayoutPreset, LayoutPresetOverride>()
             val overridesObj = root.optJSONObject("presetOverrides")
             if (overridesObj != null) {
                 for (preset in LayoutPreset.entries) {
                     if (preset == LayoutPreset.CUSTOM) continue
-                    var o = overridesObj.optJSONObject(preset.name)
-                    // v2.1.9: 旧 Standard のオーバーライド設定は Dashboard 側が空なら引き継ぐ。
-                    if (preset == LayoutPreset.DASHBOARD && !hasOverrideContent(o)) {
-                        val legacy = overridesObj.optJSONObject("STANDARD")
-                        if (hasOverrideContent(legacy)) o = legacy
-                    }
-                    if (o == null) continue
-                    val defaults = LayoutVisibility.defaultsForPreset(preset)
-                    val visibility = o.optJSONObject("visibility")?.let { decodeVisibility(it, defaults) }
-                    val appearance = o.optJSONObject("appearance")?.let { decodeAppearance(it) }
-                    val detail = o.optJSONObject("detail")?.let { LayoutDetailCodec.decode(it) }
-                    if (visibility != null || appearance != null || detail != null) {
-                        overrides[preset] = LayoutPresetOverride(
-                            visibility = visibility,
-                            appearance = appearance,
-                            detail = detail,
-                            updatedAt = o.optLong("updatedAt", 0L)
-                        )
+                    // v2.3.18: オーバーライド1件の破損でも他のプリセットの設定を失わない。
+                    runCatching {
+                        var o = overridesObj.optJSONObject(preset.name)
+                        // v2.1.9: 旧 Standard のオーバーライド設定は Dashboard 側が空なら引き継ぐ。
+                        if (preset == LayoutPreset.DASHBOARD && !hasOverrideContent(o)) {
+                            val legacy = overridesObj.optJSONObject("STANDARD")
+                            if (hasOverrideContent(legacy)) o = legacy
+                        }
+                        if (o == null) return@runCatching
+                        val defaults = LayoutVisibility.defaultsForPreset(preset)
+                        val visibility = o.optJSONObject("visibility")?.let { decodeVisibility(it, defaults) }
+                        val appearance = o.optJSONObject("appearance")?.let { decodeAppearance(it) }
+                        val detail = o.optJSONObject("detail")?.let { LayoutDetailCodec.decode(it) }
+                        if (visibility != null || appearance != null || detail != null) {
+                            overrides[preset] = LayoutPresetOverride(
+                                visibility = visibility,
+                                appearance = appearance,
+                                detail = detail,
+                                updatedAt = o.optLong("updatedAt", 0L)
+                            )
+                        }
                     }
                 }
             }
-            Decoded(LayoutLibrary(layouts, overrides), missingAppearance, missingDetail)
+            Decoded(LayoutLibrary(layouts, overrides), missingAppearance, missingDetail, dropped)
         } catch (_: Throwable) {
             null
         }

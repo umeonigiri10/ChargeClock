@@ -378,8 +378,25 @@ internal object PlayerModeStyle {
     const val PORTRAIT_JACKET_LYRICS_ART_WIDTH_RATIO = 0.98f
 
     /** v2.3.17: 縦画面ジャケット拡大中の複数行歌詞エリアの高さ（dp）。文字サイズの倍率に連動する。 */
-    fun portraitJacketLyricsHeightDp(lyricsFontScalePercent: Int): Float =
-        LyricsSizeScale.dp(PORTRAIT_JACKET_LYRICS_HEIGHT_DP, lyricsFontScalePercent)
+    fun portraitJacketLyricsHeightDp(
+        lyricsFontScalePercent: Int,
+        /** v2.3.18: 端末のシステム文字サイズ倍率（1f で従来どおり）。 */
+        systemFontScale: Float = 1f
+    ): Float =
+        LyricsSizeScale.dp(PORTRAIT_JACKET_LYRICS_HEIGHT_DP, lyricsFontScalePercent) * safeSystemFontScale(systemFontScale)
+
+    /** v2.3.18: 端末のシステム文字サイズ倍率を安全な範囲に丸める（異常値は 1f）。 */
+    fun safeSystemFontScale(fontScale: Float): Float =
+        if (fontScale.isFinite() && fontScale > 0f) fontScale.coerceIn(0.8f, 2f) else 1f
+
+    /**
+     * 曲名・歌手名、時刻表示のように、端末のシステム文字サイズで高さが増える部分（dp）。
+     * 基準は 1f（既定）。v2.3.18 で安全な高さ計算に使う。
+     */
+    private fun scaledTextHeightDp(systemFontScale: Float): Float {
+        val font = safeSystemFontScale(systemFontScale)
+        return (SONG_INFO_HEIGHT_DP + TIME_ROW_HEIGHT_DP) * (font - 1f)
+    }
 
     /**
      * v2.3.15: 縦画面のジャケットの下に積むものの高さ（dp）。歌詞表示スタイルで変わる。
@@ -387,20 +404,27 @@ internal object PlayerModeStyle {
      * 1行の歌詞プレビュー（ピル型）のときは従来の [PORTRAIT_CHROME_BELOW_ART_DP]。
      * 複数行のときは 1行プレビューの高さを、複数行の歌詞エリアの高さに差し替える。
      * v2.3.17: 複数行の歌詞エリアの高さは文字サイズの倍率（[lyricsFontScalePercent]）に連動する。
+     * v2.3.18: 端末のシステム文字サイズ倍率（[systemFontScale]）で曲名・歌手名・時刻の行が
+     *   高くなるぶんも見込む（既定 1f は従来の値のまま）。
      */
     fun portraitChromeBelowArtDp(
         lyricsStyle: JacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE,
-        lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT
-    ): Float = if (lyricsStyle == JacketLyricsDisplay.MULTI_LINE) {
-        PORTRAIT_CHROME_BELOW_ART_DP -
-            (INFO_TO_PREVIEW_GAP_DP + PREVIEW_HEIGHT_DP) +
-            PORTRAIT_JACKET_LYRICS_TOP_GAP_DP + portraitJacketLyricsHeightDp(lyricsFontScalePercent)
-    } else {
-        PORTRAIT_CHROME_BELOW_ART_DP
+        lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
+        systemFontScale: Float = 1f
+    ): Float {
+        val scaledBase = PORTRAIT_CHROME_BELOW_ART_DP + scaledTextHeightDp(systemFontScale)
+        return if (lyricsStyle == JacketLyricsDisplay.MULTI_LINE) {
+            scaledBase -
+                (INFO_TO_PREVIEW_GAP_DP + PREVIEW_HEIGHT_DP) +
+                PORTRAIT_JACKET_LYRICS_TOP_GAP_DP +
+                portraitJacketLyricsHeightDp(lyricsFontScalePercent, systemFontScale)
+        } else {
+            scaledBase
+        }
     }
 
-    /** 極端に小さい画面でも確保するジャケットの一辺（dp）。 */
-    const val ART_MIN_DP = 96f
+    /** 極端に小さい画面でも確保するジャケットの一辺（dp）。v2.3.18: 96 → 48（小画面でも溢れないため）。 */
+    const val ART_MIN_DP = 48f
 
     /**
      * ジャケットの下に必要な高さ（dp）。曲名・歌手名・歌詞プレビュー・ビジュアライザー・
@@ -476,7 +500,9 @@ internal object PlayerModeStyle {
         /** v2.3.15: 歌詞表示スタイル。複数行のときは歌詞エリアの高さも見込んでジャケットを少し小さくする。 */
         lyricsStyle: JacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE,
         /** v2.3.17: 複数行の歌詞エリアの高さに掛ける文字サイズの倍率（%）。 */
-        lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT
+        lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
+        /** v2.3.18: 端末のシステム文字サイズ倍率。 */
+        systemFontScale: Float = 1f
     ): Float {
         val width = if (contentWidthDp.isFinite() && contentWidthDp > 0f) contentWidthDp else 0f
         if (width <= 0f) return ART_MIN_DP
@@ -486,12 +512,12 @@ internal object PlayerModeStyle {
         val height = if (tabHeightDp.isFinite() && tabHeightDp > 0f) tabHeightDp else 0f
         val byHeight = if (height > 0f) {
             // v2.3.17: 複数行のときは通知1件ぶんの予約を挟まず、残りの高さをまずジャケットに
-            //   最優先で配分する（通知が来ているときは [fittedPortraitArtSizeDp] が実際の
+            //   最優先で配分する（通知が来ているときは [portraitJacketLayout] が実際の
             //   タブの高さで絞る）。1行表示のときは従来どおり通知ぶんを見込んで固定する。
             val notificationReserve = if (multiLine) 0f else {
                 NOTIFICATION_AREA_HEIGHT_DP + NOTIFICATION_TOP_GAP_DP
             }
-            height - (portraitChromeBelowArtDp(lyricsStyle, lyricsFontScalePercent) + notificationReserve)
+            height - (portraitChromeBelowArtDp(lyricsStyle, lyricsFontScalePercent, systemFontScale) + notificationReserve)
         } else {
             byWidth
         }
@@ -500,10 +526,71 @@ internal object PlayerModeStyle {
     }
 
     /**
+     * v2.3.18: 縦画面のジャケットと複数行歌詞エリアの高さの配分結果。
+     *
+     * [artSizeDp] はジャケットの一辺、[lyricsMaxHeightDp] は複数行歌詞エリアの上限（1行表示では使わない）。
+     */
+    data class PortraitJacketLayout(
+        val artSizeDp: Float,
+        val lyricsMaxHeightDp: Float
+    )
+
+    /**
+     * v2.3.18: 実際のタブの高さ [availableHeightDp]（通知スロットを除いた残り）から、
+     * ジャケットの一辺と複数行歌詞エリアの高さ上限を同時に配分する。
+     *
+     * v2.3.17 までの `fittedPortraitArtSizeDp` は歌詞エリアを常に最大（112dp×設定倍率）確保してから
+     * ジャケットを縮め、下端は 96dp で止めていたため、極小画面＋システム文字拡大＋通知＋歌詞140%で
+     * 固定要素がタブの高さを超え、操作バーが通知と重なる余地があった。
+     *
+     * v2.3.18 では、まず希望の歌詞上限（AQUOS R10 級・100% で 112dp）を確保できるだけの
+     * ジャケットを幅の上限まで広げ、残りが足りないときはジャケットを下限 [ART_MIN_DP] まで
+     * 縮め、それでも足りない分は歌詞エリアの上限を減らす。これで
+     * `art + 固定要素 + 歌詞上限 <= available` を満たす（通常の端末では v2.3.17 と同じ見え方）。
+     */
+    fun portraitJacketLayout(
+        contentWidthDp: Float,
+        availableHeightDp: Float,
+        lyricsStyle: JacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE,
+        lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
+        systemFontScale: Float = 1f
+    ): PortraitJacketLayout {
+        val width = if (contentWidthDp.isFinite() && contentWidthDp > 0f) contentWidthDp else 0f
+        val available = if (availableHeightDp.isFinite() && availableHeightDp > 0f) availableHeightDp else 0f
+        val desiredLyrics = if (lyricsStyle == JacketLyricsDisplay.MULTI_LINE) {
+            portraitJacketLyricsHeightDp(lyricsFontScalePercent, systemFontScale)
+        } else {
+            0f
+        }
+        if (width <= 0f) {
+            return PortraitJacketLayout(ART_MIN_DP, desiredLyrics)
+        }
+        val minArt = min(ART_MIN_DP, width)
+        val multiLine = lyricsStyle == JacketLyricsDisplay.MULTI_LINE
+        val byWidth = width * if (multiLine) PORTRAIT_JACKET_LYRICS_ART_WIDTH_RATIO else ART_WIDTH_RATIO_FILLED
+        val wanted = min(byWidth, ART_MAX_FILLED_DP).coerceIn(minArt, ART_MAX_FILLED_DP).coerceAtMost(width)
+        if (available <= 0f || !multiLine) {
+            // 1行表示・高さ不明のときは従来どおり（高さ不明なら幅で決めた希望サイズ）。
+            val chrome = portraitChromeBelowArtDp(lyricsStyle, lyricsFontScalePercent, systemFontScale)
+            val fits = if (available > 0f) available - chrome else wanted
+            val art = min(wanted, fits.coerceAtLeast(minArt)).coerceAtMost(width)
+            return PortraitJacketLayout(art, 0f)
+        }
+        val chrome = portraitChromeBelowArtDp(lyricsStyle, lyricsFontScalePercent, systemFontScale)
+        val fixedChrome = (chrome - desiredLyrics).coerceAtLeast(0f)
+        val budget = (available - fixedChrome).coerceAtLeast(0f)
+        // ジャケットを下限まで縮めてでも歌詞は希望の高さを確保し、それでも足りないときだけ歌詞を削る。
+        val art = min(wanted, max(minArt, budget - desiredLyrics)).coerceAtMost(budget)
+        val lyricsMax = min(desiredLyrics, (budget - art).coerceAtLeast(0f))
+        return PortraitJacketLayout(art, lyricsMax)
+    }
+
+    /**
      * 実際のタブの高さいっぱいに収まるよう、[wantedDp] を絞る（v1.9.13）。
      *
      * [portraitArtSizeDp] は文字の高さを見積もって決めているので、少しだけ大きめに出ることがある。
      * 使う直前に本当の高さで確かめて、操作バーが通知に重ならないようにする。
+     * v2.3.18: 歌詞上限と同時に配分する [portraitJacketLayout] を新設（こちらは互換用に残す）。
      */
     fun fittedPortraitArtSizeDp(
         wantedDp: Float,
@@ -511,7 +598,8 @@ internal object PlayerModeStyle {
         /** v2.3.15: 歌詞表示スタイル。複数行のときは歌詞エリアの高さも見込んで縮める。 */
         lyricsStyle: JacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE,
         /** v2.3.17: 複数行の歌詞エリアの高さに掛ける文字サイズの倍率（%）。 */
-        lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT
+        lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
+        systemFontScale: Float = 1f
     ): Float {
         if (!wantedDp.isFinite() || wantedDp <= 0f) return ART_MIN_DP
         val available = if (availableHeightDp.isFinite() && availableHeightDp > 0f) {
@@ -519,7 +607,7 @@ internal object PlayerModeStyle {
         } else {
             return wantedDp
         }
-        val fits = (available - portraitChromeBelowArtDp(lyricsStyle, lyricsFontScalePercent))
+        val fits = (available - portraitChromeBelowArtDp(lyricsStyle, lyricsFontScalePercent, systemFontScale))
             .coerceAtLeast(ART_MIN_DP)
         return min(wantedDp, fits)
     }

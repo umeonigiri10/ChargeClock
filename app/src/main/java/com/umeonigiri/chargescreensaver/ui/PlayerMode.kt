@@ -1219,7 +1219,6 @@ internal fun PlayerMode(
                     // v1.9.13: ジャケットの大きさは、画面全体の寸法から先に決めておく
                     //   （内側のスコープでは BoxWithConstraints の値が暗黙に読めないため）。
                     val portraitWidthDp = maxWidth.value
-                    val portraitHeightDp = maxHeight.value
                     // v2.1.15: タイミング調整カードを操作バーのレイヤーの上に重ねるため、
                     //   画面全体を Box で包み、その上層にカードを重ねる（レイアウトは動かさない）。
                     Box(
@@ -1254,20 +1253,10 @@ internal fun PlayerMode(
                         // v1.9.8: 通知が無いときは詰める。
                         val notificationReserved = hasNotifications
 
-                        // v1.9.13: ジャケットの一辺は、**通知1件ぶんの場所も見込んで**先に決める。
-                        //   依頼：「常にジャケットは最大化」。通知が来ても行かないので、
-                        //   ジャケットと操作バーが上下に動かない（v1.9.12 までは通知が来るたびに縮んでいた）。
+                        // v2.3.17: 複数行の歌詞エリアの高さは歌詞の大きさ設定（%）に連動する。
+                        // v2.3.18: 実際のタブの高さ（通知スロットを除いた残り）から、ジャケットと歌詞上限を
+                        //   同時に配分する（小画面・システム文字拡大でも溢れない）。
                         val portraitLyricsStyle = settings.portraitJacketLyricsDisplay
-                        val portraitArtWantedDp = PlayerModeStyle.portraitArtSizeDp(
-                            contentWidthDp = portraitWidthDp - PlayerModeStyle.SIDE_PADDING_DP * 2f,
-                            tabHeightDp = portraitHeightDp - contentTopPaddingDp -
-                                PlayerModeStyle.CONTENT_BOTTOM_PADDING_DP -
-                                PlayerModeStyle.PORTRAIT_HEADER_BLOCK_DP,
-                            // v2.3.15: 複数行の歌詞表示のときは、歌詞エリアの高さも見込んでジャケットを少し小さくする。
-                            lyricsStyle = portraitLyricsStyle,
-                            // v2.3.17: 複数行の歌詞エリアの高さは歌詞の大きさ設定（%）に連動する。
-                            lyricsFontScalePercent = settings.playerLyricsScalePercent
-                        )
 
                         // ④ タブの中身（残りの高さ）
                         BoxWithConstraints(
@@ -1276,13 +1265,14 @@ internal fun PlayerMode(
                                 .weight(1f)
                         ) {
                             val contentHeightDp = maxHeight.value
-                            // v1.9.13: 見積もりが少し大きい端末でもはみ出さないよう、本当の高さで絞る。
-                            val portraitArtSizeDp = PlayerModeStyle.fittedPortraitArtSizeDp(
-                                wantedDp = portraitArtWantedDp,
+                            val portraitLayout = PlayerModeStyle.portraitJacketLayout(
+                                contentWidthDp = portraitWidthDp - PlayerModeStyle.SIDE_PADDING_DP * 2f,
                                 availableHeightDp = contentHeightDp,
                                 lyricsStyle = portraitLyricsStyle,
-                                lyricsFontScalePercent = settings.playerLyricsScalePercent
+                                lyricsFontScalePercent = settings.playerLyricsScalePercent,
+                                systemFontScale = density.fontScale
                             )
+                            val portraitArtSizeDp = portraitLayout.artSizeDp
                             AnimatedContent(
                                 targetState = tab,
                                 transitionSpec = { playerTabTransitionSpec(targetState) },
@@ -1322,7 +1312,9 @@ internal fun PlayerMode(
                                         //   文字サイズの倍率も歌詞タブと同じ設定を使う。
                                         jacketLyricsDisplay = portraitLyricsStyle,
                                         metricsCache = lyricMetricsCache,
-                                        lyricsFontScalePercent = settings.playerLyricsScalePercent
+                                        lyricsFontScalePercent = settings.playerLyricsScalePercent,
+                                        // v2.3.18: 配分した複数行歌詞エリアの高さ上限（小画面では縮む）。
+                                        lyricsAreaMaxHeightDp = portraitLayout.lyricsMaxHeightDp
                                     )
 
                                     PlayerTab.LYRICS -> PlayerLyricsTab(

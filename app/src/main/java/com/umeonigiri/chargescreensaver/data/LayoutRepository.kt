@@ -50,14 +50,29 @@ class LayoutRepository(context: Context) {
         runCatching { migrateIfNeeded() }
         runCatching { migrateAppearanceIfNeeded() }
         runCatching { migrateDetailIfNeeded() }
-        val loadedLibrary = LayoutLibraryCodec.decode(libraryPrefs.getString(KEY_LAYOUT_LIBRARY, null))
-            ?: LayoutLibrary()
+        val rawLibrary = libraryPrefs.getString(KEY_LAYOUT_LIBRARY, null)
+        val decodedLibrary = runCatching { LayoutLibraryCodec.decodeDetailed(rawLibrary) }.getOrNull()
+        // v2.3.18: 全体が壊れている・一部の要素を読み飛ばしたときは、次の保存で元データが
+        //   上書きされて消えないよう、先に退避領域へ生の JSON をバックアップする。
+        val libraryCorrupt = !rawLibrary.isNullOrBlank() &&
+            (decodedLibrary == null || decodedLibrary.droppedSavedCount > 0)
+        if (libraryCorrupt) {
+            runCatching { backupCorruptLibrary(rawLibrary!!) }
+        }
+        val loadedLibrary = decodedLibrary?.library ?: LayoutLibrary()
         _library.value = loadedLibrary
         val notices = ArrayList<String>()
         val realReport = ProfileLayoutPlanCodec.decodeWithReport(realPrefs.getString(KEY_LAYOUT_PLAN, null))
         val pseudoReport = ProfileLayoutPlanCodec.decodeWithReport(pseudoPrefs.getString(KEY_LAYOUT_PLAN, null))
         _realPlan.value = sanitizePlan(realReport?.plan ?: ProfileLayoutPlan(), loadedLibrary)
         _pseudoPlan.value = sanitizePlan(pseudoReport?.plan ?: ProfileLayoutPlan(), loadedLibrary)
+        if (libraryCorrupt) {
+            if (decodedLibrary == null) {
+                notices += "保存済みレイアウトのデータが壊れていたため、元のデータを退避して既定の状態で起動しました。"
+            } else {
+                notices += "保存済みレイアウトのうち ${decodedLibrary.droppedSavedCount} 件は壊れていたため読み込みませんでした（元のデータは退避済みです）。"
+            }
+        }
         val skipped = (realReport?.skippedConflicts ?: 0) + (pseudoReport?.skippedConflicts ?: 0) +
             (realReport?.droppedInvalid ?: 0) + (pseudoReport?.droppedInvalid ?: 0)
         if (skipped > 0) {
@@ -66,6 +81,19 @@ class LayoutRepository(context: Context) {
         notices += decodeNotices(libraryPrefs.getString(KEY_MIGRATION_NOTICES, null))
         _migrationNotices.value = notices.distinct()
     }
+
+    /**
+     * v2.3.18: 壊れたレイアウトライブラリの生 JSON を退避領域へ保存する。
+     * 成功したら true。書き込みに失敗しても起動は続ける。
+     */
+    private fun backupCorruptLibrary(rawJson: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+        runCatching {
+            val backupPrefs = appContext.getSharedPreferences(PREFS_LAYOUT_BACKUP, Context.MODE_PRIVATE)
+            backupPrefs.edit()
+                .putString(KEY_CORRUPT_LIBRARY_BACKUP, rawJson)
+                .putLong(KEY_CORRUPT_LIBRARY_BACKUP_AT, nowMs)
+                .commit()
+        }.getOrDefault(false)
 
     // ------------------------------------------------------------------ 読み出し
 
@@ -800,6 +828,9 @@ class LayoutRepository(context: Context) {
         const val PREFS_LAYOUT_BACKUP = "charge_clock_layout_backup_v1"
 
         const val KEY_LAYOUT_LIBRARY = "layoutLibraryJson"
+        /** v2.3.18: 破損したレイアウトライブラリ JSON の退避先（PREFS_LAYOUT_BACKUP 側）。 */
+        const val KEY_CORRUPT_LIBRARY_BACKUP = "corruptLayoutLibraryJson"
+        const val KEY_CORRUPT_LIBRARY_BACKUP_AT = "corruptLayoutLibraryBackupAtMs"
         const val KEY_LAYOUT_PLAN = "layoutPlanJson"
         const val KEY_MIGRATION_DONE = "layoutLibraryMigrationV1Done"
         const val KEY_MIGRATION_NOTICES = "layoutMigrationNoticesV1"

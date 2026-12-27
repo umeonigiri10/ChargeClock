@@ -955,6 +955,7 @@ internal fun ScreensaverLandscape(
                                 attributionLinks = lyricAttributionLinks,
                                 onAttributionClick = openLyricSource,
                                 attributionPosition = settings.lyricsAttributionPosition,
+                                musicVisible = musicVisible,
                                 onToggle = onToggleLyrics,
                                 onSeekTo = onSeekTo,
                                 primaryColor = primaryColor,

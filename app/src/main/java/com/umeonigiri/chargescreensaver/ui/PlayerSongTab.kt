@@ -197,7 +197,12 @@ internal fun PlayerSongTab(
     /** v2.3.15: 複数行の歌詞を出すときの行の計測結果（歌詞タブと使い回す）。 */
     metricsCache: LyricShelfMetricsCache? = null,
     /** v2.3.15: 複数行の歌詞を出すときの文字サイズ倍率（%）。 */
-    lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT
+    lyricsFontScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
+    /**
+     * v2.3.18: 複数行の歌詞エリアの高さ上限（dp）。[PlayerModeStyle.portraitJacketLayout] が
+     * ジャケットと同時に配分した値。負・未指定なら従来の 112dp×倍率（システム文字サイズ連動）。
+     */
+    lyricsAreaMaxHeightDp: Float = -1f
 ) {
     val artBitmap = media.albumArt
     val artImage: ImageBitmap? = remember(artBitmap) { artBitmap?.asImageBitmap() }
@@ -343,7 +348,16 @@ internal fun PlayerSongTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .heightIn(max = PlayerModeStyle.portraitJacketLyricsHeightDp(lyricsFontScalePercent).dp)
+                    .heightIn(
+                        max = (if (lyricsAreaMaxHeightDp >= 0f && lyricsAreaMaxHeightDp.isFinite()) {
+                            lyricsAreaMaxHeightDp
+                        } else {
+                            PlayerModeStyle.portraitJacketLyricsHeightDp(
+                                lyricsFontScalePercent,
+                                LocalDensity.current.fontScale
+                            )
+                        }).dp
+                    )
                     .testTag("playerJacketLyricsShelf")
             ) {
                 when {
