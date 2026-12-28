@@ -320,6 +320,15 @@ fun ScreensaverScreen(
      * ならないようにしてほしい」）。
      */
     allowDragEditEntry: Boolean = true,
+    /**
+     * v2.4.7: 仮の音楽カード・仮の歌詞（プレビュー用のサンプル）を表示するか。
+     * 編集中のプレビュー（設定画面のインライン・全画面、レイアウト一覧のプレビュー、ドラッグ配置編集）では true。
+     * 設定の「疑似スクリーンセーバーを起動」から開いた画面と本番では false
+     * （再生中なら本物の曲情報・歌詞を表示し、再生していなければ非表示）。
+     * 編集許可（[allowDragEditEntry]）とは別の概念として管理する。
+     * 既定値の isPreview は、入口を明示しない既存呼び出し（テスト等）の互換のため。
+     */
+    showSampleMedia: Boolean = isPreview,
     /** v2.1.0: 共通レイアウトライブラリ（本番・疑似で共有）。 */
     layoutLibrary: LayoutLibrary = LayoutLibrary(),
     /** v2.1.0: この画面が従うプロファイルの時間帯プラン（本番 Dream = 本番用、プレビュー = 疑似用）。 */
@@ -809,7 +818,8 @@ fun ScreensaverScreen(
         showMedia = settings.showMedia,
         // v2.0.4: プレビューでは再生中の曲が無くても音楽カード・歌詞を本番と同じサイズの
         //   仮カードとして出すため、プレビュー中は再生中と同じ扱いで表示対象にする。
-        mediaActive = media.isActive || isPreview,
+        // v2.4.7: 仮の音楽カード・仮の歌詞を出すのは編集中のプレビューだけ（疑似SS起動では出さない）。
+        mediaActive = media.isActive || showSampleMedia,
         showLyrics = settings.showLyrics,
         newsEnabled = newsSettings.enabled,
         newsCardsEnabled = newsSettings.cardsEnabled,
@@ -1259,7 +1269,7 @@ fun ScreensaverScreen(
             settings = settings,
             battery = battery,
             media = media,
-            isPreview = isPreview,
+            showSampleMedia = showSampleMedia,
             notifications = notifications,
             heldNotifications = heldNotifications,
             previewDummyNotification = previewDummyNotification,
@@ -1517,7 +1527,7 @@ fun ScreensaverScreen(
                                 battery = battery,
                                 // v2.0.4: プレビュー中に再生中の曲が無ければ、音楽・歌詞は仮データで
                                 //   本番と同じ寸法に描く。
-                                media = if (isPreview && !media.isActive) PreviewDummyMedia else media,
+                                media = if (showSampleMedia && !media.isActive) PreviewDummyMedia else media,
                                                         notifications = notifications,
                                 heldNotifications = heldNotifications,
                                 // v2.2.6: 通知の件数・内容の変化をスタックの再計測へ伝える。
@@ -1542,8 +1552,8 @@ fun ScreensaverScreen(
                                 onAccentContainerColor = onAccentContainerColor,
                                 // v2.1.8: カード背景の設定（画面全体の背景色は呼び出し側の地色に反映済み）
                                 cardColors = landscapeCardColors,
-                                lyricLines = if (isPreview && !media.isActive) PreviewDummyLyrics else lyricLines,
-                                lyricsLoading = if (isPreview && !media.isActive) false else lyricsLoading,
+                                lyricLines = if (showSampleMedia && !media.isActive) PreviewDummyLyrics else lyricLines,
+                                lyricsLoading = if (showSampleMedia && !media.isActive) false else lyricsLoading,
                                 lyricsExpanded = lyricsExpanded,
                                 lyricAttributionVisible = lyricsAttributionVisible,
                                 lyricAttributionLabel = lyricAttributionLabel,

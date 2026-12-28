@@ -66,6 +66,7 @@ import com.umeonigiri.chargescreensaver.ui.BackGestureMotion
 import com.umeonigiri.chargescreensaver.ui.ChargeClockTheme
 import com.umeonigiri.chargescreensaver.ui.LayoutPreviewConfig
 import com.umeonigiri.chargescreensaver.ui.PreviewOrientationPolicy
+import com.umeonigiri.chargescreensaver.ui.PreviewSampleMediaPolicy
 import com.umeonigiri.chargescreensaver.ui.ScreensaverScreen
 import com.umeonigiri.chargescreensaver.ui.SettingsScreen
 import kotlinx.coroutines.delay
@@ -332,6 +333,13 @@ class MainActivity : ComponentActivity() {
                         onStartLayoutEditConsumed = previewConfig.onStartLayoutEditConsumed,
                         // v2.4.5: 編集画面・一覧からのプレビュー（全画面・インライン）は表示専用。
                         allowDragEditEntry = false,
+                        // v2.4.7: 編集中のプレビュー（インライン・全画面・一覧）では仮の音楽カード・
+                        //   仮の歌詞を出す。
+                        showSampleMedia = PreviewSampleMediaPolicy.showsSampleMedia(
+                            isPreview = true,
+                            editorPreview = true,
+                            dragEditEntry = false
+                        ),
                         startWithOverlayControls = previewConfig.showControlsOnStart
                     )
                 }
@@ -698,6 +706,14 @@ class MainActivity : ComponentActivity() {
                         startLayoutEdit = startLayoutEdit,
                         onStartLayoutEditConsumed = { startLayoutEdit = false },
                         allowDragEditEntry = dragEditSession,
+                        // v2.4.7: 仮の音楽カード・仮の歌詞は編集中のプレビュー（ドラッグ配置編集）だけに出す。
+                        //   設定の「疑似スクリーンセーバーを起動」や通知の見た目確認では出さず、
+                        //   本番と同じく再生中だけ本物の曲情報・歌詞を表示する。
+                        showSampleMedia = PreviewSampleMediaPolicy.showsSampleMedia(
+                            isPreview = true,
+                            editorPreview = false,
+                            dragEditEntry = dragEditSession
+                        ),
                         onClose = {
                             dragEditLayoutId = null
                             dragEditSession = false

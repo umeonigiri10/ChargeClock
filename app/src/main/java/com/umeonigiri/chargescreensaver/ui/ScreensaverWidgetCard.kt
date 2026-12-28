@@ -289,7 +289,11 @@ internal fun ScreensaverWidgetCard(
     settings: AppSettings,
     battery: BatteryState,
     media: MediaInfoState,
-    isPreview: Boolean,
+    /**
+     * v2.4.7: 仮の音楽カード・仮の歌詞（[PreviewDummyMedia] / [PreviewDummyLyrics]）を出すか。
+     * 編集中のプレビューだけ true。疑似スクリーンセーバーを起動した画面と本番は false。
+     */
+    showSampleMedia: Boolean,
     notifications: List<NotificationCard>,
     heldNotifications: List<NotificationCard>,
     previewDummyNotification: NotificationCard?,
@@ -685,9 +689,10 @@ internal fun ScreensaverWidgetCard(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                        } else if (isPreview) {
+                        } else if (showSampleMedia) {
                             // v2.0.4: プレビューでは再生中でなくても、本番とまったく同じ寸法の
                             //   仮の音楽カードを出す（設定の文字サイズ・幅もそのまま反映される）。
+                            //   v2.4.7: 出すのは編集中のプレビューだけ（疑似SS起動では出さない）。
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -807,9 +812,10 @@ internal fun ScreensaverWidgetCard(
                                     }
                                 }
                             }
-                        } else if (isPreview) {
+                        } else if (showSampleMedia) {
                             // v2.0.4: プレビューでは再生中でなくても、本番と同じ寸法・文字サイズの
                             //   仮の歌詞パネルを出す。
+                            //   v2.4.7: 出すのは編集中のプレビューだけ（疑似SS起動では出さない）。
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
