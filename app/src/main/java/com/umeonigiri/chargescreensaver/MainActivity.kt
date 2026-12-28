@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
@@ -657,8 +658,17 @@ class MainActivity : ComponentActivity() {
                                 profiles = profiles.distinct(),
                                 transform = transform
                             )
-                            if (resultId != null && dragEditLayoutId == layoutId) {
-                                dragEditLayoutId = resultId
+                            if (resultId != null) {
+                                if (dragEditLayoutId == layoutId) {
+                                    dragEditLayoutId = resultId
+                                }
+                            } else {
+                                // v2.4.6: 保存に失敗したときは成功したように見せず、ユーザーへ失敗を伝える。
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "レイアウトを保存できませんでした（端末の空き容量を確認してください）",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         } } else null,
                         // v2.1.1: 編集モードの「＋」から非表示パーツを追加（表示 ON）。
@@ -672,8 +682,17 @@ class MainActivity : ComponentActivity() {
                                 id = id,
                                 landscape = landscape
                             )
-                            if (resultId != null && dragEditLayoutId == layoutId) {
-                                dragEditLayoutId = resultId
+                            if (resultId != null) {
+                                if (dragEditLayoutId == layoutId) {
+                                    dragEditLayoutId = resultId
+                                }
+                            } else {
+                                // v2.4.6: 保存に失敗したときは成功したように見せず、ユーザーへ失敗を伝える。
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "パーツを追加できませんでした（端末の空き容量を確認してください）",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         } } else null,
                         startLayoutEdit = startLayoutEdit,

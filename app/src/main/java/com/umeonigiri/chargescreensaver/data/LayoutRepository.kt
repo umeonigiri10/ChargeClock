@@ -539,8 +539,14 @@ class LayoutRepository(context: Context) {
             appearance = def.appearance,
             fromScratch = def.fromScratch
         )
-        if (!saveLibraryLocked(current.add(newDef))) return null
-        for (profile in profiles) {
+        // v2.4.6: ライブラリ追加→プラン参照の付け替えを1つのトランザクションで行う。
+        //   以前は writePlan() の結果を確認せずに新しいレイアウト ID を返していたため、
+        //   プランの書き込みに失敗しても成功したように見え、時間帯設定などの参照先が
+        //   古いプリセットのまま残ることがあった（レビュー指摘 1）。
+        //   途中失敗時は書き換えたプランとライブラリを元へ戻し、失敗（null）を返す。
+        val beforeLibrary = current
+        val afterLibrary = current.add(newDef)
+        val rewrites = profiles.distinct().map { profile ->
             val plan = planFor(profile)
             val updated = plan.copy(
                 defaultLayoutId = if (LayoutLibrary.canonicalLayoutId(plan.defaultLayoutId) == def.id) {
@@ -556,8 +562,16 @@ class LayoutRepository(context: Context) {
                     }
                 }
             )
-            if (updated != plan) writePlan(profile, updated)
+            LayoutPlanRewrite(profile = profile, before = plan, after = updated)
         }
+        val committed = commitLayoutEditTransaction(
+            beforeLibrary = beforeLibrary,
+            afterLibrary = afterLibrary,
+            rewrites = rewrites,
+            writeLibrary = { saveLibraryLocked(it) },
+            writePlan = { profile, plan -> writePlan(profile, plan) }
+        )
+        if (!committed) return null
         newDef.id
     }
 
@@ -576,7 +590,14 @@ class LayoutRepository(context: Context) {
         id: WidgetId,
         landscape: Boolean,
         now: Long = System.currentTimeMillis()
-    ): String? {
+    ): String? = synchronized(lock) {
+        // v2.4.6: 配置の追加（applyLayoutEdit）と表示設定の保存を1つの操作として扱う。
+        //   表示設定の保存に失敗したときに成功を返していたため、途中失敗時は
+        //   applyLayoutEdit が作った新しい保存済みレイアウトやプランの付け替えも含めて
+        //   操作前の状態へ戻し、失敗（null）を返す（レビュー指摘 1）。
+        val beforeLibrary = _library.value
+        val beforeRealPlan = _realPlan.value
+        val beforePseudoPlan = _pseudoPlan.value
         val updatedId = applyLayoutEdit(
             layoutId = layoutId,
             profiles = profiles,
@@ -595,26 +616,49 @@ class LayoutRepository(context: Context) {
             },
             now = now
         ) ?: return null
-        synchronized(lock) {
-            val current = _library.value
-            val def = current.findSaved(updatedId) ?: return updatedId
-            val v = def.visibility
-            val enabled = when (id) {
-                WidgetId.CLOCK -> v.copy(showClock = true, showDate = true)
-                WidgetId.BATTERY -> v.copy(showBattery = true)
-                WidgetId.CHARGING -> v.copy(showChargeEstimate = true)
-                WidgetId.MUSIC -> v.copy(showMedia = true)
-                WidgetId.LYRICS -> v.copy(showLyrics = true)
-                WidgetId.NEWS_CARDS -> v.copy(showNewsCards = true)
-                WidgetId.NEWS_TICKER -> v.copy(showNewsTicker = true)
-                WidgetId.NOTIFICATION -> v.copy(showNotification = true)
-                WidgetId.CALENDAR, WidgetId.WEATHER -> v
-            }
-            if (enabled != v) {
-                saveLibraryLocked(current.replace(def.copy(visibility = enabled, updatedAt = now)))
+        val current = _library.value
+        val def = current.findSaved(updatedId)
+        if (def == null) {
+            restoreLayoutState(beforeLibrary, beforeRealPlan, beforePseudoPlan)
+            return null
+        }
+        val v = def.visibility
+        val enabled = when (id) {
+            WidgetId.CLOCK -> v.copy(showClock = true, showDate = true)
+            WidgetId.BATTERY -> v.copy(showBattery = true)
+            WidgetId.CHARGING -> v.copy(showChargeEstimate = true)
+            WidgetId.MUSIC -> v.copy(showMedia = true)
+            WidgetId.LYRICS -> v.copy(showLyrics = true)
+            WidgetId.NEWS_CARDS -> v.copy(showNewsCards = true)
+            WidgetId.NEWS_TICKER -> v.copy(showNewsTicker = true)
+            WidgetId.NOTIFICATION -> v.copy(showNotification = true)
+            WidgetId.CALENDAR, WidgetId.WEATHER -> v
+        }
+        if (enabled != v) {
+            if (!saveLibraryLocked(current.replace(def.copy(visibility = enabled, updatedAt = now)))) {
+                restoreLayoutState(beforeLibrary, beforeRealPlan, beforePseudoPlan)
+                return null
             }
         }
-        return updatedId
+        updatedId
+    }
+
+    /**
+     * v2.4.6: 複数段階の保存（[applyLayoutEdit] / [addLayoutWidget]）が途中で失敗したとき、
+     * ライブラリと本番・疑似のプランを操作前の状態へ戻す（最善努力）。
+     */
+    private fun restoreLayoutState(
+        library: LayoutLibrary,
+        realPlan: ProfileLayoutPlan,
+        pseudoPlan: ProfileLayoutPlan
+    ) {
+        runCatching { saveLibraryLocked(library) }
+        if (_realPlan.value != realPlan) {
+            runCatching { writePlan(SettingsProfile.REAL_SCREENSAVER, realPlan) }
+        }
+        if (_pseudoPlan.value != pseudoPlan) {
+            runCatching { writePlan(SettingsProfile.PSEUDO_SCREENSAVER, pseudoPlan) }
+        }
     }
 
     // ------------------------------------------------------------------ 初回移行（v2.0.10 以前 → v2.1.0）
@@ -853,4 +897,50 @@ class LayoutRepository(context: Context) {
         const val KEY_PSEUDO_BACKUP = "pseudoBeforeLayoutMigrationJson"
         const val BACKUP_FILE_NAME = "layout-v2.0.10-backup.json"
     }
+}
+
+/**
+ * v2.4.6: 1つのプロファイルのプランに適用する「参照先の付け替え」1段階分。
+ * [after] が [before] と等しいときは書き込みを省略する。
+ */
+internal data class LayoutPlanRewrite(
+    val profile: SettingsProfile,
+    val before: ProfileLayoutPlan,
+    val after: ProfileLayoutPlan
+)
+
+/**
+ * v2.4.6: 「新しいレイアウトをライブラリへ保存 → プラン（デフォルト／時間帯）の参照先を
+ * 付け替える」という複数段階の保存を、途中失敗時のロールバック付きで実行する純粋な手順。
+ *
+ * - 1段階目（ライブラリ保存）が失敗したら何も書き戻さず false。
+ * - 2段階目（プラン保存）の途中で失敗したら、それまでに書き換えたプランを逆順で元へ戻し、
+ *   ライブラリも事前の状態へ戻してから false を返す（成功を返して保存失敗を隠さない）。
+ * - ロールバック中に1つの書き込みが失敗しても、残りの復旧書き込みは続ける。
+ *   万一ロールバックも失敗して参照切れのプランが残っても、[LayoutRepository] の起動時
+ *   `sanitizePlan` が存在しないレイアウトを指す項目を取り除いて起動するため、
+ *   次回起動時に参照切れのまま壊れることはない。
+ */
+internal fun commitLayoutEditTransaction(
+    beforeLibrary: LayoutLibrary,
+    afterLibrary: LayoutLibrary,
+    rewrites: List<LayoutPlanRewrite>,
+    writeLibrary: (LayoutLibrary) -> Boolean,
+    writePlan: (SettingsProfile, ProfileLayoutPlan) -> Boolean
+): Boolean {
+    if (!writeLibrary(afterLibrary)) return false
+    val applied = ArrayList<LayoutPlanRewrite>()
+    for (rewrite in rewrites) {
+        if (rewrite.after == rewrite.before) continue
+        if (writePlan(rewrite.profile, rewrite.after)) {
+            applied += rewrite
+        } else {
+            for (done in applied.asReversed()) {
+                runCatching { writePlan(done.profile, done.before) }
+            }
+            runCatching { writeLibrary(beforeLibrary) }
+            return false
+        }
+    }
+    return true
 }

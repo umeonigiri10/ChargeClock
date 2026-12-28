@@ -273,6 +273,13 @@ data class WidgetConfig(
         const val DEFAULT_HEIGHT = 100f
         const val DEFAULT_CARD_SCALE = 100f
 
+        /**
+         * v2.4.6: 中身の連動倍率（[contentLinkScale]）の下限。これより小さくは縮めない
+         * （最小幅 15% のときの値）。高さ枠の上限 [com.umeonigiri.chargescreensaver.ui.widgets.MAX_FRAME_HEIGHT_SCALE]
+         * はこの下限から決まる。
+         */
+        const val MIN_CONTENT_LINK_SCALE = 0.15f
+
         val DEFAULT = WidgetConfig()
 
         fun clampOpacity(value: Float): Float = value.coerceIn(MIN_OPACITY.toFloat(), MAX_OPACITY.toFloat())
@@ -328,7 +335,7 @@ data class WidgetConfig(
         fun contentLinkScale(widthRatio: Float, heightRatio: Float): Float {
             val w = if (widthRatio.isFinite()) widthRatio.coerceIn(0.1f, 8f) else 1f
             val h = if (heightRatio.isFinite()) heightRatio.coerceIn(0.1f, 8f) else 1f
-            return minOf(1f, w, h).coerceIn(0.15f, 1f)
+            return minOf(1f, w, h).coerceIn(MIN_CONTENT_LINK_SCALE, 1f)
         }
 
         private fun snapToStep(value: Float, min: Int, max: Int, step: Int): Float {

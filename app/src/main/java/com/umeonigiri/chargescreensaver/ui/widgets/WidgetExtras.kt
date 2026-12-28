@@ -170,9 +170,22 @@ fun WidgetCardScale(
  * 絞ったときは link も同じ比まで下がるので中身は縮んで枠に収まり、100% 以上のときは
  * 枠だけが高くなる（中身の拡大は「カードサイズ」で行う）。
  */
+/**
+ * v2.4.6: 高さ枠の倍率（[linkedHeightFrameScale] / [WidgetHeightScale]）の上限。
+ *
+ * 設定できる最大の高さ比 400% を、連動倍率の下限 [WidgetConfig.MIN_CONTENT_LINK_SCALE]（15%）で
+ * 割った値（約 26.67 倍）。v2.4.5 までは 20 倍で頭打ちだったため、幅 15%・高さ 400% の
+ * 組み合わせでは高さが本来の 400% に届かず、300% 相当で止まっていた（レビュー指摘 3）。
+ * 上限を撤廃せず、設定可能範囲から導いたこの値で頭打ちにする。実際の描画高さは
+ * [WidgetHeightScale] が親の制約（`constraints.maxHeight`）へ収めるので、
+ * 極端な設定でも画面やキャンバスより大きくはみ出すことはない。
+ */
+const val MAX_FRAME_HEIGHT_SCALE: Float =
+    (WidgetConfig.MAX_HEIGHT / 100f) / WidgetConfig.MIN_CONTENT_LINK_SCALE + 0.001f
+
 fun linkedHeightFrameScale(heightRatio: Float, link: Float): Float {
     if (!heightRatio.isFinite() || !link.isFinite() || link <= 0f) return 1f
-    return maxOf(1f, heightRatio / link).coerceIn(0.1f, 20f)
+    return maxOf(1f, heightRatio / link).coerceIn(0.1f, MAX_FRAME_HEIGHT_SCALE)
 }
 
 /**
@@ -201,7 +214,13 @@ fun WidgetHeightScale(
     fillFrame: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val safe = heightScale.coerceIn(0.1f, 20f)
+    // v2.4.6: 上限を 20 倍から [MAX_FRAME_HEIGHT_SCALE]（設定可能範囲の最大 = 400% / 15% ≒ 26.67 倍）へ。
+    //   NaN など壊れた値が来たときは等倍として扱う。
+    val safe = if (heightScale.isFinite()) {
+        heightScale.coerceIn(0.1f, MAX_FRAME_HEIGHT_SCALE)
+    } else {
+        1f
+    }
     if (safe == 1f) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) { content() }
         return

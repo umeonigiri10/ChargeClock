@@ -133,7 +133,7 @@ internal fun stackMemberContentHeightPx(
 internal fun singleCardContentLinkScale(widthRatio: Float, heightRatio: Float): Float {
     val raw = WidgetConfig.contentLinkScale(widthRatio, heightRatio)
     return if (widthRatio < 1f) {
-        raw.coerceAtMost(widthRatio.coerceAtLeast(0.15f))
+        raw.coerceAtMost(widthRatio.coerceAtLeast(WidgetConfig.MIN_CONTENT_LINK_SCALE))
     } else {
         raw
     }
@@ -148,6 +148,22 @@ internal fun singleCardContentLinkScale(widthRatio: Float, heightRatio: Float): 
  */
 internal fun singleCardFrameHeightScale(heightRatio: Float, linkScale: Float): Float =
     linkedHeightFrameScale(heightRatio, linkScale)
+
+/**
+ * v2.4.6: 単体カードの枠が指定どおりの高さになるか（幅比・高さ比・カードサイズの全範囲で）。
+ * `基準の自然な高さ × 高さ比 × カードサイズ比` が枠の高さの式。
+ */
+internal fun singleCardFrameHeightMatchesSpec(
+    baseHeightPx: Float,
+    heightRatio: Float,
+    cardScale: Float,
+    linkScale: Float,
+    frameHeightScale: Float
+): Boolean {
+    val spec = baseHeightPx * heightRatio * cardScale
+    val actual = baseHeightPx * cardScale * linkScale * frameHeightScale
+    return kotlin.math.abs(spec - actual) <= 0.5f + spec * 0.0001f
+}
 
 /**
  * v2.4.5: 単体カードの枠が、中身の自然な高さ（連動倍率ぶんの高さ）より高いか。
