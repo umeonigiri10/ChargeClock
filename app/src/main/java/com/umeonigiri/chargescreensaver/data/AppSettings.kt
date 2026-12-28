@@ -127,15 +127,16 @@ data class AppSettings(
      */
     val brightness: Float = 0.65f,
     /**
-     * 照度センサー連動の自動輝度（v1.9.24）。
+     * 自動輝度（v1.9.24 → v2.5.0）。
      *
      * 依頼（メール2）「設定画面で『自動』と『手動』を切り替えられるようにする」。
-     * センサーの無い端末では選べず、手動へ戻る（[com.umeonigiri.chargescreensaver.data.hasLightSensor]）。
+     * v2.5.0 から「自動」はアプリ独自の照度センサー計算をやめ、
+     * OS の明るさ設定（端末の自動明るさ調整を含む）にそのまま従う（[BrightnessPolicy]）。
      */
     val brightnessAuto: Boolean = false,
-    /** 自動モードの最低輝度（暗い場所での明るさ）。 */
+    /** v1.9.24 の照度センサー自動の最低輝度（v2.5.0 では未使用。保存値の互換のため残す）。 */
     val autoBrightnessMin: Float = AutoBrightness.DEFAULT_MIN,
-    /** 自動モードの最高輝度（明るい場所での明るさ）。 */
+    /** v1.9.24 の照度センサー自動の最高輝度（v2.5.0 では未使用。保存値の互換のため残す）。 */
     val autoBrightnessMax: Float = AutoBrightness.DEFAULT_MAX,
     val burnInProtectionEnabled: Boolean = true,
     val pixelShiftIntervalSec: Int = 120,

@@ -365,8 +365,11 @@ internal fun LayoutNameDialog(
 internal fun layoutAppearanceSummary(a: LayoutAppearance): String = buildList {
     add(if (a.useMaterialYou) "Material You" else "モノクロ")
     add(if (a.allowLandscape) "横向き可" else "縦固定")
-    add("明るさ ${(a.brightness * 100).roundToInt()}%")
-    if (a.brightnessAuto) add("自動")
+    if (a.brightnessAuto) {
+        add("明るさ OSの明るさに合わせる（自動）")
+    } else {
+        add("明るさ ${(a.brightness * 100).roundToInt()}%")
+    }
     if (a.nightDimmingEnabled) add("夜間減光")
     if (a.powerSavingMode) add("省電力")
     // v2.1.8: 背景色（標準のままなら省略して短く保つ）

@@ -5,8 +5,14 @@ package com.umeonigiri.chargescreensaver.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -42,6 +48,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
@@ -125,6 +132,7 @@ import com.umeonigiri.chargescreensaver.data.ProfileLayoutPlan
 import com.umeonigiri.chargescreensaver.news.NewsUiState
 import com.umeonigiri.chargescreensaver.data.SettingsEditing
 import com.umeonigiri.chargescreensaver.data.SettingsProfile
+import com.umeonigiri.chargescreensaver.data.SupportLinks
 import com.umeonigiri.chargescreensaver.data.TrackTiming
 import com.umeonigiri.chargescreensaver.data.TrackTimingUi
 import com.umeonigiri.chargescreensaver.data.WidgetId
@@ -663,8 +671,9 @@ internal fun SettingsHomeScreen(
             .widthIn(max = CcLayout.MaxContentWidth)
             .fillMaxWidth()
             .systemBarsPadding()
-            // v2.1.2: 「最初の設定画面ではスクロールしないように」— すべての項目が1画面に収まるよう
-            //   余白と高さを詰め、縦スクロールを付けない（診断を追加した3行の基本設定も含めて収まる）。
+            // v2.5.0: サポート（お問い合わせ）を追加したので、小さい画面・大きい文字サイズでも
+            //   下端が切れないように縦スクロールを入れた（中身が収まるときはスクロールしない）。
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = CcSpace.ScreenHorizontal, vertical = CcSpace.M)
     ) {
         // M3E ヘッダー
@@ -758,6 +767,20 @@ internal fun SettingsHomeScreen(
                 category = SettingsCategory.AT_MUSIC,
                 summary = SettingsCategory.AT_MUSIC.summary(settings, hasNotificationAccess, atMusicSummary),
                 onClick = { onSelectCategory(SettingsCategory.AT_MUSIC) }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(CcSpace.S))
+
+        // v2.5.0: サポート（お問い合わせ・不具合報告）— 端末・OS とアプリバージョンを自動入力してフォームを開く
+        SettingsGroupCard(title = "サポート") {
+            SupportContactRow(
+                title = "お問い合わせ・不具合報告",
+                summary = "端末・OSとアプリのバージョンを自動入力してGoogleフォームを開きます",
+                onClick = {
+                    haptics.click()
+                    openSupportContactForm(appContext)
+                }
             )
         }
 
@@ -918,6 +941,98 @@ internal fun SettingsCategoryRow(
             tint = colorScheme.onSurfaceVariant,
             modifier = Modifier.size(CcSpace.XL)
         )
+    }
+}
+
+/**
+ * v2.5.0: 設定トップの「サポート → お問い合わせ・不具合報告」の1行。
+ * タップすると端末・OS とアプリバージョンを事前入力した Google フォームを開く。
+ */
+@Composable
+internal fun SupportContactRow(
+    title: String,
+    summary: String,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(CcRadius.Medium))
+            .clickable(onClick = onClick)
+            .padding(horizontal = CcSpace.XS, vertical = CcSpace.RowVertical),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            color = colorScheme.primaryContainer,
+            shape = CircleShape,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Email,
+                    contentDescription = null,
+                    tint = colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(CcSpace.XL)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(CcSpace.M))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = colorScheme.onSurface,
+                fontSize = CcType.RowTitle.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = summary,
+                color = colorScheme.onSurfaceVariant,
+                fontSize = CcType.Caption.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = AppIcons.ChevronRight,
+            contentDescription = null,
+            tint = colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(CcSpace.XL)
+        )
+    }
+}
+
+/**
+ * v2.5.0: お問い合わせフォームを外部ブラウザ（ACTION_VIEW）で開く。
+ * ブラウザが無い・起動できないときは URL をクリップボードへコピーして Toast で知らせる。
+ */
+internal fun openSupportContactForm(context: Context): Boolean {
+    val url = SupportLinks.currentContactUrl()
+    return try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            // Activity 以外の文脈からも開けるように NEW_TASK を付ける。
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        copySupportUrlToClipboard(context, url)
+        false
+    } catch (_: Throwable) {
+        copySupportUrlToClipboard(context, url)
+        false
+    }
+}
+
+private fun copySupportUrlToClipboard(context: Context, url: String) {
+    runCatching {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("ChargeClock お問い合わせURL", url))
+        Toast.makeText(
+            context.applicationContext ?: context,
+            "ブラウザを開けませんでした。URLをコピーしました",
+            Toast.LENGTH_LONG
+        ).show()
     }
 }
 

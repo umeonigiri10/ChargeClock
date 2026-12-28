@@ -145,10 +145,10 @@ internal enum class SettingsCategory(val title: String) {
         CHARGING -> "レイアウトごとに設定（画面設定 → レイアウト）"
 
         AUTOMATION -> buildList {
-            // v1.9.24: 自動（照度センサー）か手動かを一目で分かるようにする
+            // v1.9.24 / v2.5.0: 自動（OSの明るさに合わせる）か手動かを一目で分かるようにする
             add(
                 if (settings.brightnessAuto) {
-                    "明るさ 自動 ${settings.autoBrightnessMin.percent()}〜${settings.autoBrightnessMax.percent()}"
+                    "明るさ OSの明るさに合わせる（自動）"
                 } else {
                     "明るさ ${settings.brightness.percent()}"
                 }

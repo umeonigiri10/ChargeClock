@@ -38,6 +38,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.umeonigiri.chargescreensaver.data.AppSettings
 import com.umeonigiri.chargescreensaver.data.BatteryMonitor
+import com.umeonigiri.chargescreensaver.data.BrightnessPolicy
 import com.umeonigiri.chargescreensaver.data.LayoutConfig
 import com.umeonigiri.chargescreensaver.data.LayoutDefinition
 import com.umeonigiri.chargescreensaver.data.LayoutRepository
@@ -105,7 +106,7 @@ class MainActivity : ComponentActivity() {
         trackTimingStore = TrackTimingStore(this)
         batteryMonitor = BatteryMonitor(this)
         MediaSessionHolder.init(this)
-        brightnessController = WindowBrightnessController(this) { window }
+        brightnessController = WindowBrightnessController { window }
         newsRepository = NewsRepository(this)
 
         setContent {
@@ -238,9 +239,7 @@ class MainActivity : ComponentActivity() {
                 screenVisible,
                 previewSettings.brightness,
                 previewSettings.nightDimmingEnabled,
-                previewSettings.brightnessAuto,
-                previewSettings.autoBrightnessMin,
-                previewSettings.autoBrightnessMax
+                previewSettings.brightnessAuto
             ) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 // プレビュー中と、画面が見えているときだけ明るさを制御する。
@@ -251,23 +250,16 @@ class MainActivity : ComponentActivity() {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
                     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-                    val isNight = previewSettings.nightDimmingEnabled && (hour >= 22 || hour < 6)
-                    val nightFactor = if (isNight) 0.35f else 1f
-                    // 自動モード：センサーが無い・開始できないときは手動へ安全に戻す。
-                    val autoStarted = previewSettings.brightnessAuto &&
-                        brightnessController.startAuto(
-                            minLevel = previewSettings.autoBrightnessMin,
-                            maxLevel = previewSettings.autoBrightnessMax,
-                            nightFactor = nightFactor
+                    // v2.5.0: 自動は OS の明るさ設定にそのまま従う（BRIGHTNESS_OVERRIDE_NONE）。
+                    //   手動は設定値（夜間減光 ON かつ 22:00〜6:00 なら 0.35 倍）を固定で使う。
+                    brightnessController.apply(
+                        BrightnessPolicy.target(
+                            brightnessAuto = previewSettings.brightnessAuto,
+                            brightness = previewSettings.brightness,
+                            nightDimmingEnabled = previewSettings.nightDimmingEnabled,
+                            hour = hour
                         )
-                    if (!autoStarted) {
-                        val effective = if (isNight) {
-                            (previewSettings.brightness * 0.35f).coerceAtLeast(0.03f)
-                        } else {
-                            previewSettings.brightness
-                        }
-                        brightnessController.applyManual(effective)
-                    }
+                    )
                 } else {
                     controller.show(WindowInsetsCompat.Type.systemBars())
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -276,9 +268,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // 画面が破棄されるとき（回転・終了）は、センサーの購読を必ず外す。
+            // 画面が破棄されるとき（回転・終了）も、ウィンドウの上書きを外して OS へ返す。
             DisposableEffect(Unit) {
-                onDispose { brightnessController.stopAuto() }
+                onDispose { brightnessController.reset() }
             }
 
             // v2.0.0: プレビューを表示している間だけ、RSS ニュースを更新間隔に合わせて自動更新する

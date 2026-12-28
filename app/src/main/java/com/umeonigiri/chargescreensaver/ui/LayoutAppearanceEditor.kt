@@ -63,7 +63,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
@@ -76,7 +75,6 @@ import androidx.compose.ui.unit.sp
 import com.umeonigiri.chargescreensaver.data.AlbumArtColorMode
 import com.umeonigiri.chargescreensaver.data.AmbientStrength
 import com.umeonigiri.chargescreensaver.data.AppSettings
-import com.umeonigiri.chargescreensaver.data.AutoBrightness
 import com.umeonigiri.chargescreensaver.data.BackgroundColorRules
 import com.umeonigiri.chargescreensaver.data.BackgroundSwatch
 import com.umeonigiri.chargescreensaver.data.CardBackgroundMode
@@ -110,7 +108,6 @@ import com.umeonigiri.chargescreensaver.data.SettingsProfile
 import com.umeonigiri.chargescreensaver.data.WidgetConfig
 import com.umeonigiri.chargescreensaver.data.WidgetId
 import com.umeonigiri.chargescreensaver.data.WidgetRegistry
-import com.umeonigiri.chargescreensaver.data.hasLightSensor
 import com.umeonigiri.chargescreensaver.data.seedCustomConfigFromPreset
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
 import com.umeonigiri.chargescreensaver.lyrics.LyricsTiming
@@ -136,7 +133,6 @@ internal fun LayoutAppearanceEditor(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val haptics = currentSettingHaptics()
-    val context = LocalContext.current
 
     // 1) 画面の向き
     SettingsGroupCard(title = "画面の向き") {
@@ -379,35 +375,25 @@ internal fun LayoutAppearanceEditor(
     Spacer(modifier = Modifier.height(12.dp))
 
     // 4) 明るさ（手動・自動）
+    // v2.5.0: 自動は端末の OS の明るさ設定（自動明るさ調整を含む）にそのまま従う。
+    //   手動は従来どおり設定した明るさを固定で使い、夜間減光は手動のときだけ掛かる。
     SettingsGroupCard(title = "画面の明るさ（手動・自動）") {
-        val sensorAvailable = remember { hasLightSensor(context) }
         SettingSegmentRow(
             title = "画面輝度",
-            subtitle = if (!sensorAvailable) {
-                "この端末には照度センサーが無いため、自動は選べません（手動の明るさを使います）"
-            } else if (appearance.brightnessAuto) {
-                "周囲の明るさに合わせて、アプリ内の画面だけを明るく/暗くします（OSの明るさは変えません）"
+            subtitle = if (appearance.brightnessAuto) {
+                "自動：OSの明るさに合わせます（端末の自動明るさ調整もそのまま使われます）"
             } else {
-                "設定した明るさをそのまま使います"
+                "手動：設定した明るさを固定で使います（夜間減光は手動のときだけ掛かります）"
             },
-            options = listOf(false to "手動", true to "自動"),
-            selected = appearance.brightnessAuto && sensorAvailable,
-            disabledOptions = if (sensorAvailable) emptySet() else setOf(true)
+            options = listOf(false to "手動", true to "OSに合わせる"),
+            selected = appearance.brightnessAuto
         ) { auto -> onChange { it.copy(brightnessAuto = auto) } }
         SettingsGroupDivider()
         AppearanceBrightnessSlider(
             brightness = appearance.brightness,
-            manualDimmed = appearance.brightnessAuto && sensorAvailable,
+            manualDimmed = appearance.brightnessAuto,
             onValue = { value -> onChange { it.copy(brightness = value) } }
         )
-        if (sensorAvailable) {
-            SettingsGroupDivider()
-            AppearanceAutoBrightnessRange(
-                appearance = appearance,
-                enabled = appearance.brightnessAuto,
-                onChange = onChange
-            )
-        }
     }
 
     Spacer(modifier = Modifier.height(12.dp))
@@ -416,7 +402,7 @@ internal fun LayoutAppearanceEditor(
     SettingsGroupCard(title = "時間・電源による自動化") {
         SettingToggle(
             label = "夜間減光（22:00〜6:00）",
-            subtitle = "夜は画面を控えめに暗くします（手動・自動の明るさの両方に掛かります）",
+            subtitle = "夜は画面を控えめに暗くします（手動の明るさに掛かります。自動＝OSの明るさに合わせる時はOSの設定に従います）",
             checked = appearance.nightDimmingEnabled
         ) { v -> onChange { it.copy(nightDimmingEnabled = v) } }
         SettingsGroupDivider()
@@ -799,116 +785,6 @@ internal fun AppearanceBrightnessSlider(
                 activeTrackColor = colorScheme.primary,
                 inactiveTrackColor = colorScheme.surfaceContainerHigh
             )
-        )
-    }
-}
-
-/** v2.1.2: 自動輝度の最低・最高輝度スライダー。 */
-@Composable
-internal fun AppearanceAutoBrightnessRange(
-    appearance: LayoutAppearance,
-    enabled: Boolean,
-    onChange: ((LayoutAppearance) -> LayoutAppearance) -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(modifier = Modifier.padding(vertical = 6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "自動の明るさの範囲",
-                color = if (enabled) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-                fontSize = 15.sp
-            )
-            Text(
-                "${(appearance.autoBrightnessMin * 100).roundToInt()}%〜" +
-                    "${(appearance.autoBrightnessMax * 100).roundToInt()}%",
-                color = if (enabled) colorScheme.primary else colorScheme.onSurfaceVariant,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-        Text(
-            text = "暗い場所では最低輝度、明るい場所では最高輝度になります。この範囲の外には出ません。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        AppearanceAutoBrightnessSliderRow(
-            label = "最低輝度（暗い場所）",
-            value = appearance.autoBrightnessMin,
-            enabled = enabled,
-            onValue = { v ->
-                val low = v.coerceIn(AutoBrightness.FLOOR, appearance.autoBrightnessMax)
-                onChange { it.copy(autoBrightnessMin = low) }
-            }
-        )
-        AppearanceAutoBrightnessSliderRow(
-            label = "最高輝度（明るい場所）",
-            value = appearance.autoBrightnessMax,
-            enabled = enabled,
-            onValue = { v ->
-                val high = v.coerceIn(appearance.autoBrightnessMin, 1f)
-                onChange { it.copy(autoBrightnessMax = high) }
-            }
-        )
-    }
-}
-
-@Composable
-internal fun AppearanceAutoBrightnessSliderRow(
-    label: String,
-    value: Float,
-    enabled: Boolean,
-    onValue: (Float) -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val haptics = currentSettingHaptics()
-    val state = rememberSyncedSliderState(value = value, range = AutoBrightness.FLOOR..1f)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            color = if (enabled) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            modifier = Modifier.width(140.dp)
-        )
-        Slider(
-            state = state,
-            onValueChange = { raw ->
-                val next = raw.coerceIn(AutoBrightness.FLOOR, 1f)
-                state.value = next
-                haptics.sliderTick(next)
-                onValue(next)
-            },
-            onValueChangeFinished = { haptics.sliderReleased() },
-            enabled = enabled,
-            modifier = Modifier
-                .weight(1f)
-                .semantics {
-                    stateDescription = "$label ${(value * 100).roundToInt()}%"
-                },
-            colors = SliderDefaults.colors(
-                thumbColor = colorScheme.primary,
-                activeTrackColor = colorScheme.primary,
-                inactiveTrackColor = colorScheme.surfaceContainerHigh,
-                disabledThumbColor = colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                disabledActiveTrackColor = colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                disabledInactiveTrackColor = colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
-            )
-        )
-        Text(
-            "${(value * 100).roundToInt()}%",
-            color = if (enabled) colorScheme.primary else colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            modifier = Modifier.width(44.dp),
-            textAlign = TextAlign.End
         )
     }
 }

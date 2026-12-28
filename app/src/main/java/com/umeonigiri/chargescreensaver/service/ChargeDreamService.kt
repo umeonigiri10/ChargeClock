@@ -28,6 +28,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.umeonigiri.chargescreensaver.MainActivity
 import com.umeonigiri.chargescreensaver.data.AppSettings
 import com.umeonigiri.chargescreensaver.data.BatteryMonitor
+import com.umeonigiri.chargescreensaver.data.BrightnessPolicy
 import com.umeonigiri.chargescreensaver.data.LayoutDefinition
 import com.umeonigiri.chargescreensaver.data.LayoutRepository
 import com.umeonigiri.chargescreensaver.data.LayoutResolver
@@ -92,7 +93,7 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
         trackTimingStore = TrackTimingStore(this)
         batteryMonitor = BatteryMonitor(this)
         MediaSessionHolder.init(this)
-        brightnessController = WindowBrightnessController(this) { window }
+        brightnessController = WindowBrightnessController { window }
         newsRepository = NewsRepository(this)
         // 明るい画面として扱う閾値（従来どおり 0.45）。
         brightnessController.onApplied = { level -> isScreenBright = level >= 0.45f }
@@ -160,21 +161,19 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
                     applyWindowOrientation(activeSettings.allowLandscape)
                 }
 
-                // v1.9.24 / v2.1.2: 明るさの設定が変わったら、その場で反映する
-                //   （手動⇄自動、自動の最低・最高輝度、夜間減光）。
+                // v1.9.24 / v2.1.2 / v2.5.0: 明るさの設定が変わったら、その場で反映する
+                //   （手動⇄自動（OSの明るさに合わせる）、夜間減光）。
                 LaunchedEffect(
                     activeSettings.brightness,
                     activeSettings.brightnessAuto,
-                    activeSettings.autoBrightnessMin,
-                    activeSettings.autoBrightnessMax,
                     activeSettings.nightDimmingEnabled
                 ) {
                     applyWindowBrightness(activeSettings)
                 }
 
-                // 夢の画面が破棄されるとき（終了・再生成）は、必ずセンサーを外す。
+                // 夢の画面が破棄されるとき（終了・再生成）は、ウィンドウの上書きを外して OS へ返す。
                 DisposableEffect(Unit) {
-                    onDispose { brightnessController.stopAuto() }
+                    onDispose { brightnessController.reset() }
                 }
 
                 // v2.0.0: スクリーンセーバーを表示している間だけ、RSS ニュースを更新間隔に合わせて自動更新する。
@@ -291,8 +290,8 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
         } catch (_: IllegalArgumentException) {
         }
         batteryMonitor.stop()
-        // v1.9.24: 画面が見えなくなったら照度センサーの購読をやめる（バッテリー消費を抑える）。
-        brightnessController.stopAuto()
+        // v2.5.0: 画面が見えなくなったら、ウィンドウの明るさ上書きを外して OS に返す。
+        brightnessController.reset()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
     }
@@ -304,9 +303,11 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
     }
 
     /**
-     * 画面輝度を適用する（v1.9.24: 手動／照度センサー連動の自動をここで振り分ける）。
+     * 画面輝度を適用する（v2.5.0: 自動は OS の明るさ設定にそのまま従う）。
      *
      * OS 全体の明るさは変えず、夢のウィンドウの `screenBrightness` だけを書く。
+     *  - 自動: `BRIGHTNESS_OVERRIDE_NONE`（-1f）で OS の明るさ（端末の自動明るさ調整を含む）に従う。
+     *  - 手動: 設定値（夜間減光 ON かつ 22:00〜6:00 なら 0.35 倍）を固定値で書く。
      */
     private fun applyWindowBrightness(settings: AppSettings) {
         // 画面を消さない設定は、輝度に関係なく毎回入れ直す（v1.3.2 と同じ扱い）。
@@ -314,22 +315,14 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
             flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         }
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val isNight = settings.nightDimmingEnabled && (hour >= 22 || hour < 6)
-        val nightFactor = if (isNight) 0.35f else 1f
-        val autoStarted = settings.brightnessAuto &&
-            brightnessController.startAuto(
-                minLevel = settings.autoBrightnessMin,
-                maxLevel = settings.autoBrightnessMax,
-                nightFactor = nightFactor
+        brightnessController.apply(
+            BrightnessPolicy.target(
+                brightnessAuto = settings.brightnessAuto,
+                brightness = settings.brightness,
+                nightDimmingEnabled = settings.nightDimmingEnabled,
+                hour = hour
             )
-        if (autoStarted) return
-        // 自動が使えない（センサーなし・開始失敗）ときは、手動の明るさへ安全に戻す。
-        val effective = if (isNight) {
-            (settings.brightness * 0.35f).coerceAtLeast(0.03f)
-        } else {
-            settings.brightness
-        }
-        brightnessController.applyManual(effective)
+        )
     }
 
     /**

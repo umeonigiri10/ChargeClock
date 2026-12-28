@@ -146,11 +146,11 @@ data class LayoutAppearance(
     val pixelShiftIntervalSec: Int = 120,
     /** 手動の画面輝度（0.05〜1.0）。 */
     val brightness: Float = 0.65f,
-    /** 照度センサー連動の自動輝度。 */
+    /** 自動輝度（v2.5.0 からは OS の明るさ設定にそのまま従う）。 */
     val brightnessAuto: Boolean = false,
-    /** 自動輝度の最低輝度。 */
+    /** v1.9.24 の照度センサー自動の最低輝度（v2.5.0 では未使用。保存値の互換のため残す）。 */
     val autoBrightnessMin: Float = AutoBrightness.DEFAULT_MIN,
-    /** 自動輝度の最高輝度。 */
+    /** v1.9.24 の照度センサー自動の最高輝度（v2.5.0 では未使用。保存値の互換のため残す）。 */
     val autoBrightnessMax: Float = AutoBrightness.DEFAULT_MAX,
     /** 夜間減光（22:00〜6:00）。 */
     val nightDimmingEnabled: Boolean = true,
