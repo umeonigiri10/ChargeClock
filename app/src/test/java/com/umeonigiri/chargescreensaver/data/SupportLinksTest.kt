@@ -82,6 +82,21 @@ class SupportLinksTest {
     }
 
     @Test
+    fun `事前入力 URL の実際のクエリはこの形になる`() {
+        val url = SupportLinks.prefilledContactUrl(
+            "SHARP SH-M31 / Android 17 (API 37)",
+            "v2.5.0 (191)"
+        )
+        assertEquals(
+            SupportLinks.CONTACT_FORM_URL +
+                "?usp=pp_url" +
+                "&entry.1011130110=SHARP%20SH-M31%20%2F%20Android%2017%20(API%2037)" +
+                "&entry.1160380664=v2.5.0%20(191)",
+            url
+        )
+    }
+
+    @Test
     fun `currentContactUrl は端末情報とビルド版から同じ URL を作る`() {
         val url = SupportLinks.currentContactUrl(
             manufacturer = "SHARP",
