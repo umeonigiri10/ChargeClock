@@ -120,3 +120,48 @@ internal fun stackMemberContentHeightPx(
     val link = stackMemberContentLinkScale(member, landscape)
     return (baseHeightPx * cs * link).roundToInt()
 }
+
+// -------------------------------------------------- 単体カード（v2.4.5）
+
+/**
+ * v2.4.5: 単体カード（スタックに入っていないカード）の中身の連動倍率。
+ *
+ * [com.umeonigiri.chargescreensaver.ui.ScreensaverWidgetCard] の NONE パスと同じ式。
+ * 幅比が 1 未満のときは [WidgetConfig.contentLinkScale] に加えて幅比でも頭打ちにする
+ * （狭い幅で文字がはみ出して切れないように）。
+ */
+internal fun singleCardContentLinkScale(widthRatio: Float, heightRatio: Float): Float {
+    val raw = WidgetConfig.contentLinkScale(widthRatio, heightRatio)
+    return if (widthRatio < 1f) {
+        raw.coerceAtMost(widthRatio.coerceAtLeast(0.15f))
+    } else {
+        raw
+    }
+}
+
+/**
+ * v2.4.5: 単体カードの枠（[WidgetHeightScale] に渡す高さ倍率）。
+ *
+ * `max(1, 高さ比 / 連動倍率)`。連動倍率は `min(1, 幅比, 高さ比)` なので常に `連動倍率 <= 高さ比`、
+ * つまり枠の高さ（基準の自然な高さ × カードサイズ比 × この倍率 × 連動倍率）は
+ * `基準の自然な高さ × カードサイズ比 × 高さ比` と等しい。幅比には依存しない（v2.4.4 の縦横独立を維持）。
+ */
+internal fun singleCardFrameHeightScale(heightRatio: Float, linkScale: Float): Float =
+    linkedHeightFrameScale(heightRatio, linkScale)
+
+/**
+ * v2.4.5: 単体カードの枠が、中身の自然な高さ（連動倍率ぶんの高さ）より高いか。
+ *
+ * true のとき、カード背景（Surface / Box.background）を枠いっぱいに広げる
+ * （[WidgetHeightScale] の fillFrame）。false のときは中身がちょうど枠の高さに収まっている。
+ */
+internal fun singleCardFrameIsTallerThanContent(frameHeightScale: Float): Boolean =
+    frameHeightScale.isFinite() && frameHeightScale > 1f + 0.0001f
+
+/** v2.4.5: 単体カードの枠の高さ（px 相当）。基準の自然な高さ × 高さ比 × カードサイズ比。 */
+internal fun singleCardFrameHeightPx(
+    baseHeightPx: Int,
+    heightRatio: Float,
+    cardScale: Float
+): Int = (baseHeightPx * heightRatio * cardScale).roundToInt()
+

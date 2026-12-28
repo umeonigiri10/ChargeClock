@@ -67,6 +67,7 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MultiMeasureLayout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -186,11 +187,68 @@ fun linkedHeightFrameScale(heightRatio: Float, link: Float): Float {
 fun WidgetHeightScale(
     heightScale: Float,
     modifier: Modifier = Modifier,
+    /**
+     * v2.4.5: true のとき、枠が中身の自然な高さより高くなったら、中身にも枠の高さ
+     * （「自然な高さ × heightScale」）を固定制約として渡して測り直し、カード背景
+     * （Surface / Box.background）が枠いっぱいに広がるようにする（fillMaxHeight が効く）。
+     * 中身の文字・アイコンは伸ばさず、枠の中で中央寄せのまま（[WidgetRenderScale] の
+     * 拡大は「カードサイズ」「文字サイズ」で行う）。
+     *
+     * v2.4.5 まで: 枠だけが高くなり、中身のカードは自然な高さのまま取り残されていた
+     * （実機報告「大きさを編集してもそれに合わせてカードの大きさが変わってない 枠だけ大きくなってる」）。
+     * スタック（[StackPageFillMode.FILL]）の「背景ごと枠いっぱいに広げて中身は中央」と同じ見え方になる。
+     */
+    fillFrame: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val safe = heightScale.coerceIn(0.1f, 20f)
     if (safe == 1f) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) { content() }
+        return
+    }
+    if (fillFrame && safe > 1f) {
+        // v2.4.5: 枠が中身より高くなるときだけ、枠の高さを固定制約にしてカード背景を枠いっぱいに広げる。
+        //   中身の自然な高さを測ってから同じ内容を枠の高さで測り直すため、複数回の計測が前提の
+        //   MultiMeasureLayout を使う（通常の Layout の Measurable は 1 回のレイアウトパスで
+        //   一度しか測れず、二度測ると IllegalStateException になる）。
+        //   注: この API は非推奨だが、Compose に同し機能の代替はなく（SubcomposeLayout も
+        //   同一パス内の再計測は不可）、この用途（非表示の検証用計測ではなく、枠の高さを
+        //   固定するための 2 回計測）に限って使う。
+        @Suppress("DEPRECATION")
+        MultiMeasureLayout(
+            modifier = modifier.clipToBounds(),
+            content = { Box(contentAlignment = Alignment.Center) { content() } }
+        ) { measurables, constraints ->
+            // 1回目: 枠の基準になる中身の自然な高さを測る（高さは無制限）。
+            val naturalPlaceables = measurables.map {
+                it.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+            }
+            val naturalWidth = naturalPlaceables.maxOfOrNull { it.width } ?: 0
+            val naturalHeight = naturalPlaceables.maxOfOrNull { it.height } ?: 0
+            val scaledHeight = (naturalHeight * safe).roundToInt().coerceAtLeast(1)
+            val maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight else Int.MAX_VALUE
+            val targetHeight = scaledHeight.coerceIn(constraints.minHeight, maxHeight)
+            if (targetHeight > naturalHeight) {
+                // 2回目: 枠の高さを固定制約にして測り直す。中身の fillMaxHeight / stretch が効き、
+                //   カード背景が枠いっぱいに広がる（中身の文字・アイコンは中央寄せのまま）。
+                val fixedConstraints = constraints.copy(
+                    minHeight = targetHeight,
+                    maxHeight = targetHeight
+                )
+                val placeables = measurables.map { it.measure(fixedConstraints) }
+                val fixedWidth = placeables.maxOfOrNull { it.width } ?: naturalWidth
+                layout(fixedWidth, targetHeight) {
+                    placeables.forEach { it.placeRelative((fixedWidth - it.width) / 2, 0) }
+                }
+            } else {
+                layout(naturalWidth, targetHeight) {
+                    val yOffset = (targetHeight - naturalHeight) / 2
+                    naturalPlaceables.forEach {
+                        it.placeRelative((naturalWidth - it.width) / 2, yOffset)
+                    }
+                }
+            }
+        }
         return
     }
     Layout(

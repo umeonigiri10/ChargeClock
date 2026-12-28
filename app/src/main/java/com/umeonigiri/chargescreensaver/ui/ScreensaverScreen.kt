@@ -313,6 +313,13 @@ fun ScreensaverScreen(
     startLayoutEdit: Boolean = false,
     /** v2.0.1: 上記の要求を受け取った通知。 */
     onStartLayoutEditConsumed: () -> Unit = {},
+    /**
+     * v2.4.5: レイアウト一覧の「ドラッグ配置編集」など、編集専用の入口から開いたか。
+     * false のときは表示専用のプレビューとして扱い、鉛筆ボタン・ドラッグ枠・リサイズハンドル・
+     * 編集バーを出さず、レイアウトを変更しない（依頼「プレビューから入ったら配置編集には
+     * ならないようにしてほしい」）。
+     */
+    allowDragEditEntry: Boolean = true,
     /** v2.1.0: 共通レイアウトライブラリ（本番・疑似で共有）。 */
     layoutLibrary: LayoutLibrary = LayoutLibrary(),
     /** v2.1.0: この画面が従うプロファイルの時間帯プラン（本番 Dream = 本番用、プレビュー = 疑似用）。 */
@@ -391,7 +398,11 @@ fun ScreensaverScreen(
     //   - previewLayoutOverride（編集画面の未保存ドラフトやドラッグ編集対象）があれば固定表示。
     //   - 時刻は minuteMillis の1分更新に合わせて判定し直すので、スクリーンセーバー起動中でも
     //     時間帯をまたいだ時点で自動的に次のレイアウトへ切り替わる。
-    val layoutEditAvailable = isPreview && onUpdateLayout != null
+    val layoutEditAvailable = LayoutEditEntryPolicy.allowsDragEditing(
+        isPreview = isPreview,
+        hasUpdateLayout = onUpdateLayout != null,
+        dragEditEntry = allowDragEditEntry
+    )
     val minuteCalendarNow = remember(minuteMillis) {
         Calendar.getInstance().apply { timeInMillis = minuteMillis }
     }

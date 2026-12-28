@@ -129,6 +129,10 @@ class MainActivity : ComponentActivity() {
             var startLayoutEdit by rememberSaveable { mutableStateOf(false) }
             // v2.1.0: 保存済みレイアウトを指定してドラッグ配置編集プレビューを開くときの対象 ID
             var dragEditLayoutId by rememberSaveable { mutableStateOf<String?>(null) }
+            // v2.4.5: レイアウト一覧の「ドラッグ配置編集」など、編集専用の入口から開いたセッションか。
+            //   設定の「プレビュー」ボタンから開いたときは false のままで、表示専用のプレビューになる
+            //   （依頼「プレビューから入ったら配置編集にはならないようにしてほしい」）。
+            var dragEditSession by rememberSaveable { mutableStateOf(false) }
             // v2.1.9: 疑似プレビューの歯車ボタンで設定へ戻るとき、いま表示していたアクティブな
             //   レイアウトの編集画面を直接開く要求（レイアウト ID）。SettingsScreen 側で処理後にクリアする。
             // v2.1.10: 横画面プレビューから設定へ戻ると設定画面を縦向きへ戻すため Activity が
@@ -325,6 +329,8 @@ class MainActivity : ComponentActivity() {
                         onOpenWidgetSettings = previewConfig.onOpenWidgetSettings,
                         startLayoutEdit = previewConfig.startLayoutEdit,
                         onStartLayoutEditConsumed = previewConfig.onStartLayoutEditConsumed,
+                        // v2.4.5: 編集画面・一覧からのプレビュー（全画面・インライン）は表示専用。
+                        allowDragEditEntry = false,
                         startWithOverlayControls = previewConfig.showControlsOnStart
                     )
                 }
@@ -356,6 +362,7 @@ class MainActivity : ComponentActivity() {
                         if (committed) {
                             previewBack.snapTo(0f)
                             dragEditLayoutId = null
+                            dragEditSession = false
                             isPreviewMode = false
                         }
                     }
@@ -396,6 +403,11 @@ class MainActivity : ComponentActivity() {
                         onStartPreview = {
                             // v1.5.1: v1.5.0 の最前面オーバーレイは実機クラッシュのため撤去し、
                             //   v1.4.11 までと同じアプリ内のプレビューだけに戻した。
+                            // v2.4.5: 設定の「疑似スクリーンセーバーを起動」は表示専用のプレビュー。
+                            //   ドラッグ配置編集には入らない。
+                            dragEditLayoutId = null
+                            dragEditSession = false
+                            startLayoutEdit = false
                             isPreviewMode = true
                         },
                         onOpenDreamSettings = {
@@ -440,6 +452,10 @@ class MainActivity : ComponentActivity() {
                                 ),
                                 System.currentTimeMillis()
                             )
+                            // v2.4.5: 通知の見た目確認も表示専用のプレビュー。
+                            dragEditLayoutId = null
+                            dragEditSession = false
+                            startLayoutEdit = false
                             isPreviewMode = true
                         },
                         trackTiming = TrackTiming.cardState(
@@ -467,7 +483,9 @@ class MainActivity : ComponentActivity() {
                         newsState = news,
                         onRefreshNews = { newsSettings -> newsRepository.refreshNow(newsSettings) },
                         // v2.0.1: プレビューを配置編集モードで開く・設定変更をニュース表示へ即時反映
+                        // v2.0.1: プレビューを配置編集モードで開く（編集専用の入口）。
                         onStartLayoutEditPreview = {
+                            dragEditSession = true
                             startLayoutEdit = true
                             isPreviewMode = true
                         },
@@ -500,6 +518,10 @@ class MainActivity : ComponentActivity() {
                                 ),
                                 System.currentTimeMillis()
                             )
+                            // v2.4.5: 勉強計測中通知の見た目確認も表示専用のプレビュー。
+                            dragEditLayoutId = null
+                            dragEditSession = false
+                            startLayoutEdit = false
                             isPreviewMode = true
                         },
                         // v2.1.0: 共通レイアウトライブラリ・時間帯プラン・編集画面のプレビュー
@@ -516,6 +538,7 @@ class MainActivity : ComponentActivity() {
                         onOpenWidgetSettingsRequestConsumed = { pendingWidgetSettingsWidget = null },
                         onOpenDragEditPreview = { layoutId ->
                             dragEditLayoutId = layoutId
+                            dragEditSession = true
                             startLayoutEdit = true
                             isPreviewMode = true
                         },
@@ -623,7 +646,9 @@ class MainActivity : ComponentActivity() {
                         },
                         // v2.1.0: プレビュー上のドラッグ配置編集は、共通レイアウトライブラリの
                         //   該当レイアウト（組み込みプリセットならプリセットを土台にした保存済みコピー）へ保存する。
-                        onUpdateLayout = { layoutId, transform ->
+                        // v2.4.5: ドラッグ配置編集の入口から開いたセッション（dragEditSession）だけに渡す。
+                        //   設定の「プレビュー」から開いた表示専用のプレビューでは配置を変更しない。
+                        onUpdateLayout = if (dragEditSession) { { layoutId, transform ->
                             val profiles = (
                                 if (syncBoth) SettingsSync.BOTH else listOf(editingProfile)
                             ) + SettingsProfile.PSEUDO_SCREENSAVER
@@ -635,9 +660,9 @@ class MainActivity : ComponentActivity() {
                             if (resultId != null && dragEditLayoutId == layoutId) {
                                 dragEditLayoutId = resultId
                             }
-                        },
+                        } } else null,
                         // v2.1.1: 編集モードの「＋」から非表示パーツを追加（表示 ON）。
-                        onAddLayoutWidget = { layoutId, id, landscape ->
+                        onAddLayoutWidget = if (dragEditSession) { { layoutId, id, landscape ->
                             val profiles = (
                                 if (syncBoth) SettingsSync.BOTH else listOf(editingProfile)
                             ) + SettingsProfile.PSEUDO_SCREENSAVER
@@ -650,11 +675,13 @@ class MainActivity : ComponentActivity() {
                             if (resultId != null && dragEditLayoutId == layoutId) {
                                 dragEditLayoutId = resultId
                             }
-                        },
+                        } } else null,
                         startLayoutEdit = startLayoutEdit,
                         onStartLayoutEditConsumed = { startLayoutEdit = false },
+                        allowDragEditEntry = dragEditSession,
                         onClose = {
                             dragEditLayoutId = null
+                            dragEditSession = false
                             startLayoutEdit = false
                             isPreviewMode = false
                         }

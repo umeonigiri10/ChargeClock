@@ -241,6 +241,9 @@ import com.umeonigiri.chargescreensaver.ui.widgets.WidgetCardScale
 import com.umeonigiri.chargescreensaver.ui.widgets.WidgetHeightScale
 import com.umeonigiri.chargescreensaver.ui.widgets.WidgetRenderScale
 import com.umeonigiri.chargescreensaver.ui.widgets.linkedHeightFrameScale
+import com.umeonigiri.chargescreensaver.ui.widgets.singleCardContentLinkScale
+import com.umeonigiri.chargescreensaver.ui.widgets.singleCardFrameHeightScale
+import com.umeonigiri.chargescreensaver.ui.widgets.singleCardFrameIsTallerThanContent
 import com.umeonigiri.chargescreensaver.ui.widgets.widgetCardWidthFraction
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -362,15 +365,11 @@ internal fun ScreensaverWidgetCard(
         } else {
             1f
         }
-        val rawLinkScaleForWidget = WidgetConfig.contentLinkScale(widthRatioForWidget, heightScaleForWidget)
         // v2.1.12: 時計と歌詞は高さ方向に伸ばしたときも枠に合わせて中身を大きくできる
         //   （時計は幅に合わせた自動縮小、歌詞は折り返しで収まる）。v2.4.4 からは拡大に使わない。
         // v2.1.13: 幅が基準未満なら幅の比で頭打ちにする（狭い幅で文字がはみ出して切れないように）。
-        val linkScaleForWidget = if (widthRatioForWidget < 1f) {
-            rawLinkScaleForWidget.coerceAtMost(widthRatioForWidget.coerceAtLeast(0.15f))
-        } else {
-            rawLinkScaleForWidget
-        }
+        // v2.4.5: 式を singleCardContentLinkScale へ集約（単体テストと同じ関数を使う）。
+        val linkScaleForWidget = singleCardContentLinkScale(widthRatioForWidget, heightScaleForWidget)
         // v2.1.12: 歌詞は文字の大きさが幅に対して相対的に大きくなったとき（高さ方向に拡大した等）、
         //   枠の幅でより多くの行に折り返せるようにする（切れにくくする）。
         val lyricGrow = ((cardScaleForWidget * linkScaleForWidget) /
@@ -952,19 +951,31 @@ internal fun ScreensaverWidgetCard(
                         }
                     }
                     StackPageFillMode.NONE -> {
+                        // v2.4.5: 単体カードでも、高さの枠が中身の自然な高さより高くなったら
+                        //   カード背景（Surface / Box.background）を枠いっぱいに広げる。
+                        //   以前は WidgetHeightScale が枠だけを高くし、中身のカードは自然な高さの
+                        //   まま（取り残された状態）だった。中身の文字・アイコンは伸ばさず枠の中で
+                        //   中央寄せにする（拡大はカードサイズ・文字サイズで行う = v2.4.4 のまま）。
+                        val frameHeightScale = singleCardFrameHeightScale(
+                            heightScaleForWidget,
+                            linkScaleForWidget
+                        )
+                        val fillCardFrame = singleCardFrameIsTallerThanContent(frameHeightScale)
                         WidgetHeightScale(
-                            heightScale = linkedHeightFrameScale(heightScaleForWidget, linkScaleForWidget),
-                            modifier = Modifier.fillMaxWidth()
+                            heightScale = frameHeightScale,
+                            modifier = Modifier.fillMaxWidth(),
+                            fillFrame = fillCardFrame
                         ) {
                         // v2.1.12: 自由配置キャンバスでは枠の縁に少し内側余白を取る（中身が枠線や
                         //   リサイズハンドルにぎりぎりまでくっつかないように）。余白もスケールに連動する。
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(if (fillCardFrame) Modifier.fillMaxHeight() else Modifier)
                                 .padding(horizontal = framePadding, vertical = framePadding * 0.75f),
                             contentAlignment = Alignment.Center
                         ) {
-                            widgetBody(false)
+                            widgetBody(fillCardFrame)
                         }
                         }
                     }

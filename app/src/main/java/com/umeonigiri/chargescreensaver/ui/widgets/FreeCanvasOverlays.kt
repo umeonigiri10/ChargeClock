@@ -34,6 +34,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.umeonigiri.chargescreensaver.data.EffectiveWidget
 import com.umeonigiri.chargescreensaver.data.WidgetCapabilities
 import com.umeonigiri.chargescreensaver.data.WidgetConfig
@@ -262,6 +263,10 @@ internal fun BoxScope.WidgetResizeHandles(
  * カード本体のレイアウト高さには一切含めない（キャンバス全体を覆う Layout に重ねて置く）ので、
  * スタックの当たり判定・maxTop はカード本体の大きさだけで計算され、画面最下部まで配置できる。
  * チップはカードの下に余白があれば下、無ければ（カードが画面下半分にあるときなど）上へ自動退避する。
+ *
+ * v2.4.5: [zIndex] で重なり順を明示する（[FreeCanvasZOrder.stackChipsZIndex]）。
+ * 選択中でないスタックのチップは選択中カードより背面に置き、選択中カードの
+ * 選択枠・リサイズハンドル・移動バーがチップより手前でタッチを受け取れるようにする。
  */
 @Composable
 internal fun StackSwitchChipsOverlay(
@@ -273,11 +278,13 @@ internal fun StackSwitchChipsOverlay(
     cardWidth: Int,
     cardHeight: Int,
     gapPx: Float,
-    onSelect: (Int, WidgetId) -> Unit
+    onSelect: (Int, WidgetId) -> Unit,
+    zIndex: Float = FreeCanvasZOrder.STACK_CHIPS_BEHIND
 ) {
     Layout(
         modifier = Modifier
             .fillMaxSize()
+            .zIndex(zIndex)
             .testTag("stackChips_$stackId"),
         content = {
             Row(

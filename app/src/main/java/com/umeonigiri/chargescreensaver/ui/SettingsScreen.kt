@@ -118,9 +118,7 @@ import com.umeonigiri.chargescreensaver.data.LyricsSizeScale
 import com.umeonigiri.chargescreensaver.data.LyricsSizeTarget
 import com.umeonigiri.chargescreensaver.data.MaterialYouSource
 import com.umeonigiri.chargescreensaver.data.LayoutDefinition
-import com.umeonigiri.chargescreensaver.data.LayoutEntryKind
 import com.umeonigiri.chargescreensaver.data.LayoutLibrary
-import com.umeonigiri.chargescreensaver.data.LayoutPreset
 import com.umeonigiri.chargescreensaver.data.LayoutRepository
 import com.umeonigiri.chargescreensaver.data.NewsSettings
 import com.umeonigiri.chargescreensaver.data.ProfileLayoutPlan
@@ -315,7 +313,9 @@ internal fun SettingsScreenContent(
     // v2.1.0: レイアウト編集画面等の「全画面でプレビュー」。設定画面の状態を保ったまま重ねて表示する。
     // v2.1.4: プレビューから直接編集できるよう対象（下書き／保存済み／組み込み）を区別して持つ。
     var fullPreviewTarget by remember { mutableStateOf<LayoutFullPreviewTarget?>(null) }
-    var fullPreviewStartEdit by remember { mutableStateOf(false) }
+    // v2.4.5: 全画面プレビューは表示専用にした（以前の fullPreviewStartEdit は廃止）。
+    //   プレビューを開いた直後にドラッグ配置編集モードへ入ることはなく、プレビュー内から
+    //   レイアウトを変更することもない（編集はレイアウト一覧の「ドラッグ配置編集」から）。
     // v2.1.13: カードをタップして対応する設定を開くためのフォーカス要求（編集画面へ渡す）。
     var widgetSettingsFocus by remember { mutableStateOf<WidgetSettingsFocus?>(null) }
 
@@ -347,7 +347,6 @@ internal fun SettingsScreenContent(
         editingLayoutId = resolved.id
         widgetSettingsFocus = WidgetSettingsFocus(resolved.id, widgetId)
         fullPreviewTarget = null
-        fullPreviewStartEdit = false
     }
 
     val previewDefinition: LayoutDefinition? = when (val target = fullPreviewTarget) {
@@ -376,13 +375,16 @@ internal fun SettingsScreenContent(
             is LayoutFullPreviewTarget.Draft -> target.draftState.value
             is LayoutFullPreviewTarget.Saved -> layoutLibrary.findSaved(target.layoutId) ?: target.initial
         }
-        // すでに Custom 自由配置の保存済みレイアウトは開いた直後から直接編集モードに入る。
-        // プリセットベースのレイアウトは閲覧として開き、鉛筆ボタンを押したときに自然に Custom 配置へ切り替える。
-        fullPreviewStartEdit = target !is LayoutFullPreviewTarget.BuiltIn &&
-            def.kind == LayoutEntryKind.SAVED &&
-            !def.isUserPreset &&
-            def.config.preset == LayoutPreset.CUSTOM &&
-            def.config.freePlacement
+        // v2.4.5: プレビューは表示専用。以前は保存済みの Custom 自由配置レイアウトを全画面プレビューで
+        //   開くと自動でドラッグ配置編集モードに入っていたが、プレビューからは配置編集にしない
+        //   （依頼「プレビューから入ったら配置編集にはならないようにしてほしい」）。
+        //   編集したいときはレイアウト一覧の「ドラッグ配置編集」から開く。
+        LayoutEditEntryPolicy.fullPreviewStartsEditOnOpen(
+            kind = def.kind,
+            isUserPreset = def.isUserPreset,
+            preset = def.config.preset,
+            freePlacement = def.config.freePlacement
+        )
         fullPreviewTarget = target
     }
 
@@ -577,48 +579,20 @@ internal fun SettingsScreenContent(
             BackHandler {
                 haptics.click()
                 fullPreviewTarget = null
-                fullPreviewStartEdit = false
             }
+            // v2.4.5: 全画面プレビュー（編集画面の「全画面でプレビュー」・レイアウト一覧の「プレビュー」）は
+            //   表示専用。onUpdateLayout / onAddLayoutWidget / startLayoutEdit を渡さないので、
+            //   配置変更や編集モードへの切り替えは起きない（ScreensaverScreen 側でも
+            //   allowDragEditEntry = false で編集不可にしている）。
             val previewConfig = when (previewTarget) {
                 is LayoutFullPreviewTarget.BuiltIn -> LayoutPreviewConfig(
                     showControlsOnStart = true
                 )
                 is LayoutFullPreviewTarget.Draft -> LayoutPreviewConfig(
-                    onUpdateLayout = { _, transform ->
-                        applyLayoutPreviewConfigEdit(previewTarget.draftState, transform)
-                    },
-                    onAddLayoutWidget = { _, id, landscape ->
-                        applyLayoutPreviewAddWidget(previewTarget.draftState, id, landscape)
-                    },
-                    startLayoutEdit = fullPreviewStartEdit,
-                    onStartLayoutEditConsumed = { fullPreviewStartEdit = false },
-                    showControlsOnStart = true,
-                    onOpenWidgetSettings = { layoutId, widgetId ->
-                        openWidgetSettingsInEditor(layoutId, widgetId)
-                    }
+                    showControlsOnStart = true
                 )
                 is LayoutFullPreviewTarget.Saved -> LayoutPreviewConfig(
-                    onUpdateLayout = { layoutId, transform ->
-                        layoutRepository?.applyLayoutEdit(
-                            layoutId = layoutId,
-                            profiles = emptyList<SettingsProfile>(),
-                            transform = transform
-                        )
-                    },
-                    onAddLayoutWidget = { layoutId, id, landscape ->
-                        layoutRepository?.addLayoutWidget(
-                            layoutId = layoutId,
-                            profiles = emptyList<SettingsProfile>(),
-                            id = id,
-                            landscape = landscape
-                        )
-                    },
-                    startLayoutEdit = fullPreviewStartEdit,
-                    onStartLayoutEditConsumed = { fullPreviewStartEdit = false },
-                    showControlsOnStart = true,
-                    onOpenWidgetSettings = { layoutId, widgetId ->
-                        openWidgetSettingsInEditor(layoutId, widgetId)
-                    }
+                    showControlsOnStart = true
                 )
             }
             Box(
@@ -629,7 +603,6 @@ internal fun SettingsScreenContent(
                 if (layoutPreviewContent != null) {
                     layoutPreviewContent.invoke(previewDef, previewConfig) {
                         fullPreviewTarget = null
-                        fullPreviewStartEdit = false
                     }
                 } else {
                     Column(
@@ -641,7 +614,6 @@ internal fun SettingsScreenContent(
                         Spacer(modifier = Modifier.height(12.dp))
                         FilledTonalButton(onClick = {
                             fullPreviewTarget = null
-                            fullPreviewStartEdit = false
                         },
     shapes = ButtonDefaults.shapes()
 ) { Text("戻る") }

@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.umeonigiri.chargescreensaver.data.EffectiveWidget
 import com.umeonigiri.chargescreensaver.data.StackMergeTarget
 import com.umeonigiri.chargescreensaver.data.WidgetCapabilities
@@ -576,6 +577,8 @@ fun FreeWidgetCanvas(
                     Box(
                         modifier = Modifier
                             .offset { IntOffset(stackLeft.roundToInt(), stackTop.roundToInt()) }
+                            // v2.4.5: 選択中（または移動中）のスタック本体と選択枠・ハンドルを最前面へ。
+                            .zIndex(FreeCanvasZOrder.cardZIndex(stackSelected, draggingStack))
                             .testTag("freeCanvasStack_${stack.id}")
                             .onSizeChanged { stackMeasured[stack.id] = it }
                             .graphicsLayer {
@@ -955,6 +958,10 @@ fun FreeWidgetCanvas(
                                 y = top.roundToInt()
                             )
                         }
+                        // v2.4.5: 選択中（またはドラッグ中）のカード本体と、その選択枠・
+                        //   リサイズハンドル・移動バーを最前面（他のカードやスタック切替チップより手前）へ。
+                        //   ハンドルはこの Box の子なので zIndex も一緒に上がり、重なったチップより先にタッチを受け取る。
+                        .zIndex(FreeCanvasZOrder.cardZIndex(selected, dragging))
                         .testTag("freeCanvasWidget_${widget.id.name}")
                         .onSizeChanged { measured[widget.id] = it }
                         .graphicsLayer {
@@ -1375,6 +1382,11 @@ fun FreeWidgetCanvas(
                     cardWidth = geo.width,
                     cardHeight = geo.height,
                     gapPx = chipGapPx,
+                    // v2.4.5: 選択中でないスタックのチップは選択中カード・ハンドルより背面へ。
+                    //   選択中スタック自身のチップは自分のカードより上に保ち、ページ切替を操作できるようにする。
+                    zIndex = FreeCanvasZOrder.stackChipsZIndex(
+                        stackSelected = selectedId != null && members.any { it.id == selectedId }
+                    ),
                     onSelect = { index, memberId ->
                         selectedId = memberId
                         stackPageIndices[stack.id] = index
@@ -1393,6 +1405,7 @@ fun FreeWidgetCanvas(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
+                        .zIndex(FreeCanvasZOrder.GUIDE)
                         .offset { IntOffset(gx.roundToInt() - 1, 0) }
                         .width(2.dp)
                         .fillMaxHeight()
@@ -1403,6 +1416,7 @@ fun FreeWidgetCanvas(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
+                        .zIndex(FreeCanvasZOrder.GUIDE)
                         .offset { IntOffset(0, gy.roundToInt() - 1) }
                         .fillMaxWidth()
                         .height(2.dp)
@@ -1454,6 +1468,7 @@ fun FreeWidgetCanvas(
                 shape = RoundedCornerShape(50),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .zIndex(FreeCanvasZOrder.PANEL)
                     .padding(bottom = 6.dp)
             ) {
                 Text(
@@ -1733,6 +1748,7 @@ fun FreeWidgetCanvas(
                         expandedWidth = expandedPanelWidth,
                         modifier = Modifier
                             .align(Alignment.TopStart)
+                            .zIndex(FreeCanvasZOrder.PANEL)
                             .offset { IntOffset(panelLeft.roundToInt(), panelTop.roundToInt()) }
                             .onSizeChanged { if (it.width > 0 && it.height > 0) panelSize = it }
                             .widthIn(max = panelMaxWidth)
@@ -1786,6 +1802,7 @@ fun FreeWidgetCanvas(
                         onMoveAlongEdge = moveQuickPanelHandle,
                         modifier = Modifier
                             .align(Alignment.TopStart)
+                            .zIndex(FreeCanvasZOrder.PANEL)
                             .offset { IntOffset(handleRect.left.roundToInt(), handleRect.top.roundToInt()) }
                             .size(
                                 with(density) { handleRect.width.toDp() },
@@ -1802,7 +1819,8 @@ fun FreeWidgetCanvas(
         AnimatedVisibility(
             visible = sheetOpen,
             enter = fadeIn(tween(180.motionMillis())),
-            exit = fadeOut(tween(160.motionMillis()))
+            exit = fadeOut(tween(160.motionMillis())),
+            modifier = Modifier.zIndex(FreeCanvasZOrder.SHEET)
         ) {
             Box(
                 modifier = Modifier
@@ -1819,7 +1837,7 @@ fun FreeWidgetCanvas(
             visible = sheetOpen,
             enter = slideInVertically(tween(260.motionMillis())) { it } + fadeIn(tween(200.motionMillis())),
             exit = slideOutVertically(tween(220.motionMillis())) { it } + fadeOut(tween(160.motionMillis())),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier.align(Alignment.BottomCenter).zIndex(FreeCanvasZOrder.SHEET)
         ) {
             if (sheetShownWidget != null) {
                 val sheetCaps = WidgetRegistry.capabilities(sheetShownWidget.id)
