@@ -2,13 +2,17 @@ package com.umeonigiri.chargescreensaver.data
 
 import android.content.Context
 import com.umeonigiri.chargescreensaver.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** 更新チェックの結果。 */
@@ -36,11 +40,29 @@ data class UpdateUiState(
  * 失敗・解析不能は静かに null。設定画面のチェックとバックグラウンドの定期チェックで共有する。
  */
 object UpdateFetcher {
-    fun fetch(): UpdateInfo? = runCatching {
+    fun fetch(): UpdateInfo? = runCatching { fetchBlocking(null) }.getOrNull()
+
+    /**
+     * v2.5.7: バックグラウンドの定期チェック用のキャンセル可能な取得。
+     *
+     * IO ディスパッチャ上で実行し、[cancellation] が中断されたとき・コルーチンがキャンセルされたときは
+     * [CancellationException] を投げる（通信失敗の null と区別する）。中断時は接続も [UpdateHttpCancellation] が切る。
+     */
+    suspend fun fetchCancellable(cancellation: UpdateHttpCancellation? = null): UpdateInfo? =
+        withContext(Dispatchers.IO) {
+            currentCoroutineContext().ensureActive()
+            val result = runCatching { fetchBlocking(cancellation) }
+            if (cancellation?.isCancelled == true) throw CancellationException("update check cancelled")
+            currentCoroutineContext().ensureActive()
+            result.getOrNull()
+        }
+
+    private fun fetchBlocking(cancellation: UpdateHttpCancellation?): UpdateInfo? {
         val kind = UpdateSourceConfig.ACTIVE
-        val response = UrlConnectionUpdateHttp().getText(UpdateSourceConfig.checkUrl(kind))
-        response?.let { UpdateSourceConfig.parse(kind, it.body) }
-    }.getOrNull()
+        val response = UrlConnectionUpdateHttp(cancellation = cancellation)
+            .getText(UpdateSourceConfig.checkUrl(kind))
+        return response?.let { UpdateSourceConfig.parse(kind, it.body) }
+    }
 }
 
 /**

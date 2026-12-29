@@ -3,6 +3,13 @@
 ChargeClock の主な変更履歴です。公開準備用のドラフトであり、日付・表現は公開前に整える必要があります。
 細かな内部変更・テストのみの変更は省略しています。完全な履歴は開発本家（Private）にあります。
 
+## v2.5.7
+
+- **再起動後も自動更新確認を継続**：12 時間おきのバックグラウンド更新チェック（JobScheduler・ジョブ ID `5502`）に `setPersisted(true)` を付け、端末を再起動しても予約が残るようにしました（`RECEIVE_BOOT_COMPLETED` 権限を追加）。端末によって persisted の登録に失敗したときは `setPersisted(false)` へフォールバックし、ログを残して次回のアプリ起動時に再登録します。
+- **更新確認中に処理が中断されたときの後始末**：`UpdateCheckJobService` が実行中のコルーチンと進行中の HTTP 接続を保持し、`onStopJob`／`onDestroy` でコルーチンをキャンセルして接続も切断するようにしました。完了時・停止時に参照を消し、`jobFinished` は 1 回の実行につき最大 1 回だけ呼びます。
+- **予約が成功したかを確認**：`UpdateCheckScheduler.schedule()` が `JobScheduler.schedule()` の戻り値（`RESULT_SUCCESS`／`RESULT_FAILURE`）を必ず確認し、失敗時は理由・ジョブ ID・設定（persisted など）をログに出力します。結果は `ScheduleResult`（成功・フォールバック成功・失敗など）で返し、例外はすべて内部で吸収してアプリの起動は止めません。
+- versionCode 198
+
 ## v2.5.6
 
 - **起動直後クラッシュ（v2.5.5）を緊急修正**：v2.5.5 で追加した WorkManager が、リリースビルドの R8 で Room 生成クラス（`androidx.work.impl.WorkDatabase_Impl`）のコンストラクタを削除され、アプリ起動時に `WorkManagerInitializer` が `RuntimeException: Cannot find implementation for androidx.work.impl.WorkDatabase. WorkDatabase_Impl does not exist` で落ちて起動できなくなっていました。
