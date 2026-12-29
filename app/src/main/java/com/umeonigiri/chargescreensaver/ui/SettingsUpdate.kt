@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -163,6 +164,68 @@ internal fun UpdateCheckRow(
             contentDescription = null,
             tint = colorScheme.onSurfaceVariant,
             modifier = Modifier.size(CcSpace.XL)
+        )
+    }
+}
+
+/**
+ * v2.5.5: 設定トップ「サポート」内の「更新の通知」行。
+ * ON のときに新しい版が見つかると Android の通知で知らせる。タップ／スイッチで ON/OFF。
+ * Android 13+ で通知が未許可のときは、ON にしたタイミングで許可を求める。
+ */
+@Composable
+internal fun UpdateNotifyRow(
+    enabled: Boolean,
+    permissionGranted: Boolean,
+    onToggle: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val status = when {
+        !enabled -> "OFF"
+        !permissionGranted -> "通知が許可されていません"
+        else -> "ON"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(CcRadius.Medium))
+            .clickable(onClick = onToggle)
+            .padding(horizontal = CcSpace.XS, vertical = CcSpace.RowVertical),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            color = colorScheme.primaryContainer,
+            shape = CircleShape,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = AppIcons.Notifications,
+                    contentDescription = null,
+                    tint = colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(CcSpace.XL)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(CcSpace.M))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "更新の通知",
+                color = colorScheme.onSurface,
+                fontSize = CcType.RowTitle.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = status,
+                color = colorScheme.onSurfaceVariant,
+                fontSize = CcType.Caption.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = { onToggle() }
         )
     }
 }

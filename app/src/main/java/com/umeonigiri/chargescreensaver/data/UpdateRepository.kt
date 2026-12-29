@@ -32,6 +32,18 @@ data class UpdateUiState(
 )
 
 /**
+ * 更新先から最新版の情報を1回取得する（v2.5.5）。
+ * 失敗・解析不能は静かに null。設定画面のチェックとバックグラウンドの定期チェックで共有する。
+ */
+object UpdateFetcher {
+    fun fetch(): UpdateInfo? = runCatching {
+        val kind = UpdateSourceConfig.ACTIVE
+        val response = UrlConnectionUpdateHttp().getText(UpdateSourceConfig.checkUrl(kind))
+        response?.let { UpdateSourceConfig.parse(kind, it.body) }
+    }.getOrNull()
+}
+
+/**
  * アプリ内アップデートの確認（v2.5.2）。
  *
  *  - 設定トップを表示したとき（[onSettingsShown]）: 前回チェックから [UpdateCachePolicy.AUTO_CHECK_INTERVAL_MS]
@@ -39,6 +51,11 @@ data class UpdateUiState(
  *  - 手動「更新を確認」（[checkNow]）: キャッシュを無視して必ず通信する。
  *  - 通信・解析の失敗は静かに [UpdateCheckResult.FAILED]（クラッシュさせない）。失敗時は前回の
  *    チェック時刻を進めず、次に設定を開いたときに再試行する。
+ *  - v2.5.5: 保存した「更新あり」のキャッシュを、いま動いているアプリの版（[BuildConfig.VERSION_CODE] /
+ *    [BuildConfig.VERSION_NAME]）と突き合わせる（[UpdateCacheReconciler]）。アプリを更新して現在版が
+ *    更新先と同じか新しくなっていたら、通信を待たずに即座に「最新」として扱い、キャッシュも破棄する。
+ *    画面に戻るたびに確認する [onResume] と、バックグラウンドの定期チェック
+ *    [applyBackgroundResult] からも同じ検証を通る。
  */
 object UpdateRepository {
 
@@ -58,6 +75,7 @@ object UpdateRepository {
     fun onSettingsShown(context: Context) {
         val appContext = context.applicationContext ?: context
         loadFromPrefsIfNeeded(appContext)
+        reconcileAndPersist(appContext)
         if (_state.value.checking) return
         if (!UpdateCachePolicy.shouldAutoCheck(_state.value.lastCheckedAtMs, System.currentTimeMillis())) return
         startCheck(appContext)
@@ -67,7 +85,35 @@ object UpdateRepository {
     fun checkNow(context: Context) {
         val appContext = context.applicationContext ?: context
         loadFromPrefsIfNeeded(appContext)
+        reconcileAndPersist(appContext)
         startCheck(appContext)
+    }
+
+    /**
+     * v2.5.5: 画面に戻るたび（MainActivity.onResume）に呼ぶ。
+     * アプリを上書き更新して戻ってきたとき、更新前に保存した「更新あり」のキャッシュが
+     * 現在の版と同じか古ければ即座に破棄して「最新」に切り替える（カード・ダイアログを引っ込める）。
+     */
+    fun onResume(context: Context) {
+        val appContext = context.applicationContext ?: context
+        loadFromPrefsIfNeeded(appContext)
+        reconcileAndPersist(appContext)
+    }
+
+    /**
+     * v2.5.5: バックグラウンドの定期チェック（UpdateCheckWorker）の結果を保存して画面へ反映する。
+     * @param available 新しい版があるときだけ更新先情報、無ければ null。
+     */
+    fun applyBackgroundResult(context: Context, available: UpdateInfo?) {
+        val appContext = context.applicationContext ?: context
+        val now = System.currentTimeMillis()
+        val result = if (available != null) UpdateCheckResult.UPDATE_AVAILABLE else UpdateCheckResult.UP_TO_DATE
+        saveToPrefs(appContext, now, result, available)
+        _state.value = _state.value.copy(
+            available = available,
+            lastCheckedAtMs = now,
+            lastResult = result
+        )
     }
 
     private fun loadFromPrefsIfNeeded(context: Context) {
@@ -79,12 +125,39 @@ object UpdateRepository {
             val info = prefs.getString(KEY_LAST_INFO, null)?.let { UpdateInfo.fromJson(it) }
             val result = prefs.getString(KEY_LAST_RESULT, null)
                 ?.let { name -> UpdateCheckResult.entries.firstOrNull { it.name == name } }
-            _state.value = _state.value.copy(
-                available = info,
-                lastCheckedAtMs = checkedAt,
-                lastResult = result
+            val reconciled = UpdateCacheReconciler.reconcile(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                result = result,
+                info = info
             )
+            _state.value = _state.value.copy(
+                available = reconciled.available,
+                lastCheckedAtMs = checkedAt,
+                lastResult = reconciled.result
+            )
+            // 古くなった「更新あり」は保存し直して破棄する（次の読み込みでも復活させない）。
+            if (reconciled.available != info || reconciled.result != result) {
+                saveToPrefs(context, checkedAt, reconciled.result, reconciled.available)
+            }
         }
+    }
+
+    /** 現在の版とキャッシュを突き合わせ、変わっていれば状態と保存内容の両方を更新する。 */
+    private fun reconcileAndPersist(context: Context) {
+        val current = _state.value
+        val reconciled = UpdateCacheReconciler.reconcile(
+            currentVersionName = BuildConfig.VERSION_NAME,
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            result = current.lastResult,
+            info = current.available
+        )
+        if (reconciled.available == current.available && reconciled.result == current.lastResult) return
+        _state.value = current.copy(
+            available = reconciled.available,
+            lastResult = reconciled.result
+        )
+        saveToPrefs(context, current.lastCheckedAtMs, reconciled.result, reconciled.available)
     }
 
     private fun startCheck(context: Context) {
@@ -92,11 +165,7 @@ object UpdateRepository {
         _state.value = _state.value.copy(checking = true)
         scope.launch {
             try {
-                val info = runCatching {
-                    val kind = UpdateSourceConfig.ACTIVE
-                    val response = UrlConnectionUpdateHttp().getText(UpdateSourceConfig.checkUrl(kind))
-                    response?.let { UpdateSourceConfig.parse(kind, it.body) }
-                }.getOrNull()
+                val info = UpdateFetcher.fetch()
                 val current = _state.value
                 if (info == null) {
                     // 通信・解析の失敗。前回の結果とチェック時刻はそのまま残す。
@@ -123,12 +192,12 @@ object UpdateRepository {
         }
     }
 
-    private fun saveToPrefs(context: Context, checkedAtMs: Long, result: UpdateCheckResult, info: UpdateInfo?) {
+    private fun saveToPrefs(context: Context, checkedAtMs: Long, result: UpdateCheckResult?, info: UpdateInfo?) {
         runCatching {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit()
                 .putLong(KEY_LAST_CHECKED, checkedAtMs)
-                .putString(KEY_LAST_RESULT, result.name)
+                .putString(KEY_LAST_RESULT, result?.name)
                 .putString(KEY_LAST_INFO, info?.toJson())
                 .apply()
         }

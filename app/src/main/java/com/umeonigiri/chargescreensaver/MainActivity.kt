@@ -50,6 +50,9 @@ import com.umeonigiri.chargescreensaver.data.SettingsRepository
 import com.umeonigiri.chargescreensaver.data.SettingsSync
 import com.umeonigiri.chargescreensaver.data.TrackTiming
 import com.umeonigiri.chargescreensaver.data.TrackTimingStore
+import com.umeonigiri.chargescreensaver.data.UpdateCheckScheduler
+import com.umeonigiri.chargescreensaver.data.UpdateNotificationPolicy
+import com.umeonigiri.chargescreensaver.data.UpdateRepository
 import com.umeonigiri.chargescreensaver.data.WidgetId
 import com.umeonigiri.chargescreensaver.data.withLibraryFetchDecision
 import com.umeonigiri.chargescreensaver.data.withLayoutVisibility
@@ -99,6 +102,21 @@ class MainActivity : ComponentActivity() {
     /** v1.4.9: 画面が表にあるか。バックグラウンドではオーディオビジュアライザーの音声解析を止める。 */
     private val screenResumed = MutableStateFlow(true)
 
+    /** v2.5.5: 更新通知のタップで起動・再開された回数（MainActivity から設定トップの更新ダイアログへ渡す）。 */
+    private val openUpdateRequests = MutableStateFlow(0)
+
+    private fun handleUpdateNotificationIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(UpdateNotificationPolicy.EXTRA_OPEN_UPDATE, false) != true) return
+        intent.removeExtra(UpdateNotificationPolicy.EXTRA_OPEN_UPDATE)
+        openUpdateRequests.value += 1
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleUpdateNotificationIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // v2.5.4: 設定画面はダーク配色なので、ステータスバー・ナビゲーションバーは端末の
@@ -117,8 +135,14 @@ class MainActivity : ComponentActivity() {
         MediaSessionHolder.init(this)
         brightnessController = WindowBrightnessController { window }
         newsRepository = NewsRepository(this)
+        // v2.5.5: 12時間おきのバックグラウンド更新チェック（WorkManager）を登録し、
+        //   更新通知のタップで起動されたときはダイアログ要求を積む。
+        UpdateCheckScheduler.schedule(this)
+        handleUpdateNotificationIntent(intent)
 
         setContent {
+            // v2.5.5: 更新通知のタップで開いたときは、プレビューを閉じて設定トップの更新ダイアログへ進める。
+            val openUpdateRequest by openUpdateRequests.collectAsState()
             // v1.4.8: 本番（DreamService）と疑似（プレビュー）で設定を分けて持つ
             val pseudoSettings by settingsRepository.pseudoSettings.collectAsState()
             // v2.1.0: 共通レイアウトライブラリと本番／疑似の時間帯プラン
@@ -158,6 +182,18 @@ class MainActivity : ComponentActivity() {
             //   「横向きを許可する」を SettingsScreen が知らせる。
             var fullPreviewActive by remember { mutableStateOf(false) }
             var fullPreviewAllowLandscape by remember { mutableStateOf(false) }
+            // v2.5.5: 更新通知のタップから更新ダイアログを開く要求（SettingsScreen 側で処理後にクリア）。
+            var openUpdateDialogRequest by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(openUpdateRequest) {
+                if (openUpdateRequest > 0) {
+                    isPreviewMode = false
+                    dragEditLayoutId = null
+                    dragEditSession = false
+                    startLayoutEdit = false
+                    openUpdateDialogRequest = true
+                    openUpdateRequests.value = 0
+                }
+            }
 
             // 設定画面でどちらのプロファイルを編集しているか（回転しても保つ）
             var editingProfileName by rememberSaveable {
@@ -556,7 +592,10 @@ class MainActivity : ComponentActivity() {
                         onFullPreviewOrientationChange = { active, allowLandscape ->
                             fullPreviewActive = active
                             fullPreviewAllowLandscape = allowLandscape
-                        }
+                        },
+                        // v2.5.5: 更新通知のタップから設定トップの更新ダイアログを開く。
+                        openUpdateDialogRequest = openUpdateDialogRequest,
+                        onOpenUpdateDialogRequestConsumed = { openUpdateDialogRequest = false }
                     )
                     AnimatedVisibility(
                         visible = isPreviewMode,
@@ -741,6 +780,8 @@ class MainActivity : ComponentActivity() {
         screenResumed.value = true
         batteryMonitor.refresh()
         MediaSessionHolder.refresh(this)
+        // v2.5.5: アプリを更新して戻ってきたとき、古い「更新あり」のキャッシュを即座に引っ込める。
+        UpdateRepository.onResume(this)
     }
 
     override fun onPause() {

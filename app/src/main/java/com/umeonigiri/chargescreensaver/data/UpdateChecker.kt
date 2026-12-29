@@ -140,6 +140,38 @@ fun isUpdateAvailable(
     return VersionOrder.compare(remoteName, currentVersionName) > 0
 }
 
+/**
+ * キャッシュに残った更新結果を、いま動いているアプリの版と突き合わせる（v2.5.5）。
+ *
+ * アプリを更新した直後は、更新前に保存した「v2.5.4 が更新あり」のキャッシュが6時間残るため、
+ * 通信せずにそのまま「更新してください」のカード・ダイアログを出し続けていた。
+ * 現在の版と同じか古い更新先しか無いキャッシュは「最新（UP_TO_DATE）」として扱い、
+ * 更新先情報を破棄（null）する。
+ */
+object UpdateCacheReconciler {
+
+    data class Reconciled(val result: UpdateCheckResult?, val available: UpdateInfo?)
+
+    fun reconcile(
+        currentVersionName: String,
+        currentVersionCode: Int,
+        result: UpdateCheckResult?,
+        info: UpdateInfo?
+    ): Reconciled {
+        if (info != null) {
+            return if (isUpdateAvailable(currentVersionName, currentVersionCode, info)) {
+                Reconciled(UpdateCheckResult.UPDATE_AVAILABLE, info)
+            } else {
+                Reconciled(UpdateCheckResult.UP_TO_DATE, null)
+            }
+        }
+        if (result == UpdateCheckResult.UPDATE_AVAILABLE) {
+            return Reconciled(UpdateCheckResult.UP_TO_DATE, null)
+        }
+        return Reconciled(result, null)
+    }
+}
+
 /** GitHub Releases API `releases/latest` の JSON を [UpdateInfo] にする。 */
 object GitHubReleaseParser {
 

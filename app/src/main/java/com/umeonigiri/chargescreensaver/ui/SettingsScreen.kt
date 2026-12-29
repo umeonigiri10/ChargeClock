@@ -113,7 +113,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.umeonigiri.chargescreensaver.audio.AudioVisualizerPermission
 import com.umeonigiri.chargescreensaver.BuildConfig
 import com.umeonigiri.chargescreensaver.data.UpdateCheckResult
+import com.umeonigiri.chargescreensaver.data.UpdateNotification
 import com.umeonigiri.chargescreensaver.data.UpdateRepository
+import com.umeonigiri.chargescreensaver.data.isUpdateAvailable
 import com.umeonigiri.chargescreensaver.audio.VisualizerDiagnostics
 import com.umeonigiri.chargescreensaver.data.AlbumArtColorMode
 import com.umeonigiri.chargescreensaver.data.AppSettings
@@ -209,7 +211,10 @@ fun SettingsScreen(
      * そのプレビューに映しているレイアウトの「横向きを許可する」を MainActivity へ知らせる
      * （MainActivity が requestedOrientation を切り替える）。
      */
-    onFullPreviewOrientationChange: (active: Boolean, allowLandscape: Boolean) -> Unit = { _, _ -> }
+    onFullPreviewOrientationChange: (active: Boolean, allowLandscape: Boolean) -> Unit = { _, _ -> },
+    /** v2.5.5: 更新通知のタップから開いたとき、設定トップへ戻して更新ダイアログを出す要求。 */
+    openUpdateDialogRequest: Boolean = false,
+    onOpenUpdateDialogRequestConsumed: () -> Unit = {}
 ) {
     // 振動のON/OFFと強さは設定画面全体で1つのハプティクスに集約する
     val haptics = rememberSettingHaptics(
@@ -246,7 +251,9 @@ fun SettingsScreen(
             onOpenLayoutEditorRequestConsumed = onOpenLayoutEditorRequestConsumed,
             openWidgetSettingsRequest = openWidgetSettingsRequest,
             onOpenWidgetSettingsRequestConsumed = onOpenWidgetSettingsRequestConsumed,
-            onFullPreviewOrientationChange = onFullPreviewOrientationChange
+            onFullPreviewOrientationChange = onFullPreviewOrientationChange,
+            openUpdateDialogRequest = openUpdateDialogRequest,
+            onOpenUpdateDialogRequestConsumed = onOpenUpdateDialogRequestConsumed
         )
     }
 }
@@ -282,7 +289,9 @@ internal fun SettingsScreenContent(
     onOpenLayoutEditorRequestConsumed: () -> Unit,
     openWidgetSettingsRequest: Pair<String, WidgetId>? = null,
     onOpenWidgetSettingsRequestConsumed: () -> Unit = {},
-    onFullPreviewOrientationChange: (active: Boolean, allowLandscape: Boolean) -> Unit = { _, _ -> }
+    onFullPreviewOrientationChange: (active: Boolean, allowLandscape: Boolean) -> Unit = { _, _ -> },
+    openUpdateDialogRequest: Boolean = false,
+    onOpenUpdateDialogRequestConsumed: () -> Unit = {}
 ) {
     val haptics = currentSettingHaptics()
     val context = LocalContext.current
@@ -339,6 +348,16 @@ internal fun SettingsScreenContent(
         selectedCategory = SettingsCategory.LAYOUT
         editingLayoutId = resolved.id
         onOpenLayoutEditorRequestConsumed()
+    }
+
+    // v2.5.5: 更新通知のタップで戻ったときは、どの画面を開いていても設定トップへ戻す
+    //   （更新ダイアログは SettingsHomeScreen 側が開く）。
+    LaunchedEffect(openUpdateDialogRequest) {
+        if (openUpdateDialogRequest) {
+            selectedCategory = null
+            editingLayoutId = null
+            fullPreviewTarget = null
+        }
     }
 
     // v2.1.13: 疑似プレビュー側のカード設定シートから「レイアウト編集で詳細設定を開く」で戻ったとき。
@@ -534,7 +553,9 @@ internal fun SettingsScreenContent(
                         haptics.click()
                         editingLayoutId = null
                         selectedCategory = selected
-                    }
+                    },
+                    openUpdateDialogRequest = openUpdateDialogRequest,
+                    onOpenUpdateDialogRequestConsumed = onOpenUpdateDialogRequestConsumed
                 )
             } else {
                 SettingsCategoryScreen(
@@ -647,7 +668,9 @@ internal fun SettingsHomeScreen(
     onStartPreview: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
-    onSelectCategory: (SettingsCategory) -> Unit
+    onSelectCategory: (SettingsCategory) -> Unit,
+    openUpdateDialogRequest: Boolean = false,
+    onOpenUpdateDialogRequestConsumed: () -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val haptics = currentSettingHaptics()
@@ -657,8 +680,54 @@ internal fun SettingsHomeScreen(
     val updateState by UpdateRepository.state.collectAsState()
     var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
     var manualCheckPending by remember { mutableStateOf(false) }
+    // v2.5.5: 更新の通知（バックグラウンドチェックで更新が見つかったら Android 通知）。
+    var notifyEnabled by remember { mutableStateOf(UpdateNotification.isEnabled(appContext)) }
+    var notifyPermission by remember { mutableStateOf(UpdateNotification.hasPermission(appContext)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notifyPermission = UpdateNotification.hasPermission(appContext)
+                notifyEnabled = UpdateNotification.isEnabled(appContext)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifyPermission = UpdateNotification.hasPermission(appContext)
+        if (granted) updateState.available?.let { UpdateNotification.notifyIfNew(appContext, it) }
+    }
+    fun onToggleUpdateNotify() {
+        haptics.click()
+        if (notifyEnabled) {
+            UpdateNotification.setEnabled(appContext, false)
+            notifyEnabled = false
+            return
+        }
+        UpdateNotification.setEnabled(appContext, true)
+        notifyEnabled = true
+        if (!UpdateNotification.hasRuntimePermission(appContext)) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            updateState.available?.let { UpdateNotification.notifyIfNew(appContext, it) }
+        }
+    }
     LaunchedEffect(Unit) {
         UpdateRepository.onSettingsShown(appContext)
+    }
+    // v2.5.5: 更新通知のタップから開いたとき。更新がまだ手元になければその場で確認する。
+    LaunchedEffect(openUpdateDialogRequest) {
+        if (!openUpdateDialogRequest) return@LaunchedEffect
+        if (UpdateRepository.state.value.available != null) {
+            showUpdateDialog = true
+        } else {
+            manualCheckPending = true
+            UpdateRepository.checkNow(appContext)
+        }
+        onOpenUpdateDialogRequestConsumed()
     }
     LaunchedEffect(updateState.checking, updateState.lastCheckedAtMs, updateState.lastResult) {
         if (manualCheckPending && !updateState.checking) {
@@ -807,6 +876,12 @@ internal fun SettingsHomeScreen(
                     UpdateRepository.checkNow(appContext)
                 }
             )
+            SettingsGroupDivider()
+            UpdateNotifyRow(
+                enabled = notifyEnabled,
+                permissionGranted = notifyPermission,
+                onToggle = { onToggleUpdateNotify() }
+            )
         }
 
         Spacer(modifier = Modifier.height(CcSpace.SectionGap))
@@ -875,7 +950,10 @@ internal fun SettingsHomeScreen(
     }
 
     // v2.5.2: 更新の詳細ダイアログ（単一の AlertDialog）。
-    val dialogInfo = updateState.available
+    // v2.5.5: いまの版より新しいときだけ出す（アプリ更新直後に古いキャッシュのダイアログが残らない）。
+    val dialogInfo = updateState.available?.takeIf {
+        isUpdateAvailable(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, it)
+    }
     if (showUpdateDialog && dialogInfo != null) {
         UpdateDialog(
             info = dialogInfo,

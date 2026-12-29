@@ -83,8 +83,8 @@ android {
         applicationId = "com.umeonigiri.chargescreensaver"
         minSdk = 26
         targetSdk = 37
-        versionCode = 195
-        versionName = "2.5.4"
+        versionCode = 196
+        versionName = "2.5.5"
 
         val escapedContact = lyricsContactEmail
             .replace("\\", "\\\\")
@@ -171,6 +171,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    // v2.5.5: 12時間おきのバックグラウンド更新チェック（WorkManager）
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
 
     // Compose BOM 2026.11.01 は Compose UI 1.13.0 を指し、compileSdk 37.1 が必要になる。
     // AGP 9.1 は API 37.0 までのため、material3 1.5.0 が要求する Compose 1.12 系を直接指定する。
