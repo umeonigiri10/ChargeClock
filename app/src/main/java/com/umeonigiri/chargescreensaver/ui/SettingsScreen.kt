@@ -111,6 +111,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.umeonigiri.chargescreensaver.audio.AudioVisualizerPermission
+import com.umeonigiri.chargescreensaver.BuildConfig
+import com.umeonigiri.chargescreensaver.data.UpdateCheckResult
+import com.umeonigiri.chargescreensaver.data.UpdateRepository
 import com.umeonigiri.chargescreensaver.audio.VisualizerDiagnostics
 import com.umeonigiri.chargescreensaver.data.AlbumArtColorMode
 import com.umeonigiri.chargescreensaver.data.AppSettings
@@ -649,6 +652,25 @@ internal fun SettingsHomeScreen(
     val colorScheme = MaterialTheme.colorScheme
     val haptics = currentSettingHaptics()
     val appContext = LocalContext.current
+    // v2.5.2: アプリ内アップデート確認。設定トップを開いたときに軽量に1回（6時間キャッシュ）、
+    //   「更新を確認」からはキャッシュを無視して確認する。
+    val updateState by UpdateRepository.state.collectAsState()
+    var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
+    var manualCheckPending by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        UpdateRepository.onSettingsShown(appContext)
+    }
+    LaunchedEffect(updateState.checking, updateState.lastCheckedAtMs, updateState.lastResult) {
+        if (manualCheckPending && !updateState.checking) {
+            manualCheckPending = false
+            if (updateState.lastResult == UpdateCheckResult.UPDATE_AVAILABLE && updateState.available != null) {
+                showUpdateDialog = true
+            }
+        }
+    }
+    LaunchedEffect(updateState.available) {
+        if (updateState.available == null) showUpdateDialog = false
+    }
     val atMusicVersion by com.umeonigiri.chargescreensaver.data.AtMusicRepository.version.collectAsState()
     val atMusicSummary = remember(atMusicVersion) {
         runCatching {
@@ -677,6 +699,19 @@ internal fun SettingsHomeScreen(
     ) {
         // M3E ヘッダー
         SettingsHeader()
+
+        // v2.5.2: アップデートがあるときだけ、設定トップ上部にコンパクトな更新カードを出す。
+        val availableUpdate = updateState.available
+        if (availableUpdate != null) {
+            Spacer(modifier = Modifier.height(CcSpace.SectionGap))
+            UpdateBannerCard(
+                info = availableUpdate,
+                onClick = {
+                    haptics.click()
+                    showUpdateDialog = true
+                }
+            )
+        }
 
         Spacer(modifier = Modifier.height(CcSpace.SectionGap))
 
@@ -752,6 +787,7 @@ internal fun SettingsHomeScreen(
         Spacer(modifier = Modifier.height(CcSpace.S))
 
         // v2.5.0: サポート（お問い合わせ・不具合報告）— 端末・OS とアプリバージョンを自動入力してフォームを開く
+        // v2.5.2: 「更新を確認」を追加（現在バージョンと直近の確認結果を併記）
         SettingsGroupCard(title = "サポート") {
             SupportContactRow(
                 title = "お問い合わせ・不具合報告",
@@ -759,6 +795,16 @@ internal fun SettingsHomeScreen(
                 onClick = {
                     haptics.click()
                     openSupportContactForm(appContext)
+                }
+            )
+            SettingsGroupDivider()
+            UpdateCheckRow(
+                currentVersion = BuildConfig.VERSION_NAME,
+                updateState = updateState,
+                onClick = {
+                    haptics.click()
+                    manualCheckPending = true
+                    UpdateRepository.checkNow(appContext)
                 }
             )
         }
@@ -826,6 +872,16 @@ internal fun SettingsHomeScreen(
             modifier = Modifier.padding(horizontal = CcSpace.S)
         )
         Spacer(modifier = Modifier.height(CcSpace.S))
+    }
+
+    // v2.5.2: 更新の詳細ダイアログ（単一の AlertDialog）。
+    val dialogInfo = updateState.available
+    if (showUpdateDialog && dialogInfo != null) {
+        UpdateDialog(
+            info = dialogInfo,
+            currentVersion = BuildConfig.VERSION_NAME,
+            onDismiss = { showUpdateDialog = false }
+        )
     }
 }
 

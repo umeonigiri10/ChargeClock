@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- v1.3.0: 歌詞の取得（LRCLIB API） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v2.5.2: アプリ内アップデートでダウンロードしたAPKをインストーラーへ渡す（不明なアプリのインストール） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- v1.4.9: オーディオビジュアライザー（再生中の音声出力ミックスの FFT 解析） -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -73,7 +75,8 @@
             </intent-filter>
         </service>
 
-        <!-- v1.8.2: at Music の統計カード（PNG）を共有するための FileProvider -->
+        <!-- v1.8.2: at Music の統計カード（PNG）を共有するための FileProvider
+             v2.5.2: アプリ内アップデートのAPK（Download/updates/・内部 files/updates/）もここからインストーラーへ渡す -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

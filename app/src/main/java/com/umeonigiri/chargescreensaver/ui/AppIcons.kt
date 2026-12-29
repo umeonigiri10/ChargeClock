@@ -217,6 +217,19 @@ object AppIcons {
         vector("Add", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z")
     }
 
+    /** v2.5.2: 設定トップの「アップデートあり」カード。 */
+    val SystemUpdate: ImageVector by lazy {
+        vector(
+            "SystemUpdate",
+            "M17 1H7c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-2-2-2zm0 18H7V5h10v14zm-1-6h-3V8h-2v5H8l4 4 4-4z"
+        )
+    }
+
+    /** v2.5.2: 更新のダウンロード。 */
+    val Download: ImageVector by lazy {
+        vector("Download", "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z")
+    }
+
     private fun vector(name: String, pathData: String): ImageVector =
         ImageVector.Builder(
             name = name,
