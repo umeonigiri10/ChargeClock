@@ -30,9 +30,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -278,31 +281,44 @@ internal fun LayoutLibraryCategory(
                         if (pseudoBands > 0) add("疑似: 時間帯 ${pseudoBands}件")
                     }
                     Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                        Text(
-                            text = preset.label,
-                            color = colorScheme.onSurface,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        // v2.1.4: プリセットに保存された表示・画面・詳細設定のサマリー
-                        Text(
-                            text = "${layoutVisibilitySummary(def.visibility)} · ${layoutAppearanceSummary(def.appearance)}",
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp
-                        )
-                        if (usages.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = usages.joinToString(" / "),
-                                color = colorScheme.primary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
+                        // v2.5.4: 名前・サマリーの右に「⋮（その他の操作）」を置き、ボタンは
+                        //   よく使う「編集」「プレビュー」の 1 段だけに整理した。
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = preset.label,
+                                    color = colorScheme.onSurface,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                // v2.1.4: プリセットに保存された表示・画面・詳細設定のサマリー
+                                Text(
+                                    text = "${layoutVisibilitySummary(def.visibility)} · ${layoutAppearanceSummary(def.appearance)}",
+                                    color = colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                    lineHeight = 15.sp
+                                )
+                                if (usages.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = usages.joinToString(" / "),
+                                        color = colorScheme.primary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                            LayoutOverflowMenuButton(
+                                actions = listOf(
+                                    LayoutOverflowAction(label = "カスタムとしてコピー") {
+                                        copyingPreset = preset
+                                    }
+                                )
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        // v2.1.5: 「編集」「プレビュー」「カスタムとしてコピー」を折り返さず 1 行に収める。
+                        Spacer(modifier = Modifier.height(4.dp))
+                        // v2.5.4: よく使う「編集」「プレビュー」だけを 1 行に並べる。
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -316,10 +332,6 @@ internal fun LayoutLibraryCategory(
                             SlotPillButton(text = "プレビュー", singleLine = true, onClick = {
                                 haptics.click()
                                 onOpenFullPreview(LayoutFullPreviewTarget.BuiltIn(def))
-                            })
-                            SlotPillButton(text = "カスタムとしてコピー", singleLine = true, onClick = {
-                                haptics.click()
-                                copyingPreset = preset
                             })
                         }
                     }
@@ -350,33 +362,47 @@ internal fun LayoutLibraryCategory(
                         val realUsage = layoutUsageOf(realPlan, def.id)
                         val pseudoUsage = layoutUsageOf(pseudoPlan, def.id)
                         Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                            Text(
-                                text = def.name,
-                                color = colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "${layoutConfigSummary(def.config)} · ${layoutVisibilitySummary(def.visibility)}",
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp
-                            )
-                            val usageText = buildList {
-                                if (realUsage.used) add(layoutUsageText(SettingsProfile.REAL_SCREENSAVER, realUsage))
-                                if (pseudoUsage.used) add(layoutUsageText(SettingsProfile.PSEUDO_SCREENSAVER, pseudoUsage))
-                            }
-                            if (usageText.isNotEmpty()) {
-                                Text(
-                                    text = usageText.joinToString(" / "),
-                                    color = colorScheme.primary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = def.name,
+                                        color = colorScheme.onSurface,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "${layoutConfigSummary(def.config)} · ${layoutVisibilitySummary(def.visibility)}",
+                                        color = colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    val usageText = buildList {
+                                        if (realUsage.used) add(layoutUsageText(SettingsProfile.REAL_SCREENSAVER, realUsage))
+                                        if (pseudoUsage.used) add(layoutUsageText(SettingsProfile.PSEUDO_SCREENSAVER, pseudoUsage))
+                                    }
+                                    if (usageText.isNotEmpty()) {
+                                        Text(
+                                            text = usageText.joinToString(" / "),
+                                            color = colorScheme.primary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                                // v2.5.4: カスタムとしてコピー・プリセットから削除は「⋮」にまとめる。
+                                LayoutOverflowMenuButton(
+                                    actions = listOf(
+                                        LayoutOverflowAction(label = "カスタムとしてコピー") {
+                                            copyingUserPresetId = def.id
+                                        },
+                                        LayoutOverflowAction(label = "プリセットから削除") {
+                                            demotingPresetId = def.id
+                                        }
+                                    )
                                 )
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            // v2.1.5: 「編集」「プレビュー」「カスタムとしてコピー」を折り返さず 1 行に収める。
+                            Spacer(modifier = Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -389,21 +415,6 @@ internal fun LayoutLibraryCategory(
                                 SlotPillButton(text = "プレビュー", singleLine = true, onClick = {
                                     haptics.click()
                                     onOpenFullPreview(LayoutFullPreviewTarget.BuiltIn(def))
-                                })
-                                SlotPillButton(text = "カスタムとしてコピー", singleLine = true, onClick = {
-                                    haptics.click()
-                                    copyingUserPresetId = def.id
-                                })
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SlotPillButton(text = "プリセットから削除", singleLine = true, onClick = {
-                                    haptics.click()
-                                    demotingPresetId = def.id
                                 })
                             }
                         }
@@ -455,81 +466,84 @@ internal fun LayoutLibraryCategory(
                     if (index > 0) SettingsGroupDivider()
                     val realUsage = layoutUsageOf(realPlan, def.id)
                     val pseudoUsage = layoutUsageOf(pseudoPlan, def.id)
+                    // v2.5.4: 名前・サマリーの右に「⋮（その他の操作）」、下に「編集」「プレビュー」の
+                    //   1 段だけ。副操作（ドラッグ配置編集・複製・名前変更・プリセットに追加・削除）は
+                    //   ⋮ のメニューへまとめ、狭い画面でもラベルが省略（…）されないようにした。
+                    val draggable = def.config.preset == LayoutPreset.CUSTOM && def.config.freePlacement
                     Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                        Text(
-                            text = def.name,
-                            color = colorScheme.onSurface,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${layoutConfigSummary(def.config)} · ${layoutVisibilitySummary(def.visibility)}",
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
-                        )
-                        val usageText = buildList {
-                            if (realUsage.used) add(layoutUsageText(SettingsProfile.REAL_SCREENSAVER, realUsage))
-                            if (pseudoUsage.used) add(layoutUsageText(SettingsProfile.PSEUDO_SCREENSAVER, pseudoUsage))
-                        }
-                        if (usageText.isNotEmpty()) {
-                            Text(
-                                text = usageText.joinToString(" / "),
-                                color = colorScheme.primary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = def.name,
+                                    color = colorScheme.onSurface,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${layoutConfigSummary(def.config)} · ${layoutVisibilitySummary(def.visibility)}",
+                                    color = colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp
+                                )
+                                val usageText = buildList {
+                                    if (realUsage.used) add(layoutUsageText(SettingsProfile.REAL_SCREENSAVER, realUsage))
+                                    if (pseudoUsage.used) add(layoutUsageText(SettingsProfile.PSEUDO_SCREENSAVER, pseudoUsage))
+                                }
+                                if (usageText.isNotEmpty()) {
+                                    Text(
+                                        text = usageText.joinToString(" / "),
+                                        color = colorScheme.primary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                            LayoutOverflowMenuButton(
+                                actions = buildList {
+                                    if (draggable) {
+                                        add(
+                                            LayoutOverflowAction(
+                                                label = "ドラッグ配置編集",
+                                                supporting = "カードを指で動かして配置"
+                                            ) {
+                                                onOpenDragEditPreview(def.id)
+                                            }
+                                        )
+                                    }
+                                    add(LayoutOverflowAction(label = "複製") {
+                                        duplicatingId = def.id
+                                    })
+                                    add(LayoutOverflowAction(label = "名前変更") {
+                                        renamingId = def.id
+                                    })
+                                    add(LayoutOverflowAction(label = "プリセットに追加") {
+                                        if (repository?.setLayoutUserPreset(def.id, true) != true) {
+                                            actionMessage = "プリセットに追加できませんでした"
+                                        }
+                                    })
+                                    add(
+                                        LayoutOverflowAction(label = "削除", destructive = true) {
+                                            // v2.1.1: 即削除せず、確認ダイアログをワンクッション挟む。
+                                            deletingId = def.id
+                                        }
+                                    )
+                                }
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SlotPillButton(text = "編集", active = true, onClick = {
+                            SlotPillButton(text = "編集", active = true, singleLine = true, onClick = {
                                 haptics.click()
                                 onEditingIdChange(def.id)
                             })
                             SlotPillButton(text = "プレビュー", singleLine = true, onClick = {
                                 haptics.click()
                                 onOpenFullPreview(LayoutFullPreviewTarget.Saved(def.id, def))
-                            })
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (def.config.preset == LayoutPreset.CUSTOM && def.config.freePlacement) {
-                                SlotPillButton(text = "ドラッグ配置編集", singleLine = true, onClick = {
-                                    haptics.click()
-                                    onOpenDragEditPreview(def.id)
-                                })
-                            }
-                            SlotPillButton(text = "複製", singleLine = true, onClick = {
-                                haptics.click()
-                                duplicatingId = def.id
-                            })
-                            SlotPillButton(text = "名前変更", singleLine = true, onClick = {
-                                haptics.click()
-                                renamingId = def.id
-                            })
-                            SlotPillButton(text = "削除", singleLine = true, onClick = {
-                                haptics.click()
-                                // v2.1.1: 即削除せず、確認ダイアログをワンクッション挟む。
-                                deletingId = def.id
-                            })
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SlotPillButton(text = "プリセットに追加", singleLine = true, onClick = {
-                                haptics.click()
-                                if (repository?.setLayoutUserPreset(def.id, true) != true) {
-                                    actionMessage = "プリセットに追加できませんでした"
-                                }
                             })
                         }
                     }
@@ -841,4 +855,80 @@ internal fun layoutUsageOf(plan: ProfileLayoutPlan, layoutId: String): LayoutRep
     val isDefault = plan.defaultLayoutId == layoutId
     val bandCount = plan.bands.count { it.layoutId == layoutId }
     return LayoutRepository.LayoutUsage(isDefault = isDefault, bandCount = bandCount)
+}
+
+/** v2.5.4: レイアウトカードの「⋮（その他の操作）」に入れる 1 項目。 */
+private data class LayoutOverflowAction(
+    val label: String,
+    val supporting: String? = null,
+    val destructive: Boolean = false,
+    val onClick: () -> Unit
+)
+
+/**
+ * v2.5.4: レイアウトカード右上の「⋮（その他の操作）」アイコンボタンとドロップダウンメニュー。
+ *
+ * 副操作をここにまとめることで、狭い画面でもボタンのラベルが省略表示（…）にならず、
+ * カードのボタンも「編集」「プレビュー」の 1 段でスッキリ見える。
+ */
+@Composable
+private fun LayoutOverflowMenuButton(actions: List<LayoutOverflowAction>) {
+    val colorScheme = MaterialTheme.colorScheme
+    val haptics = currentSettingHaptics()
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = {
+                haptics.click()
+                expanded = true
+            },
+            modifier = Modifier.size(CcTouch.CompactMin)
+        ) {
+            Icon(
+                imageVector = AppIcons.MoreVert,
+                contentDescription = "その他の操作",
+                tint = colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = colorScheme.surfaceContainerHighest
+        ) {
+            actions.forEachIndexed { index, action ->
+                if (action.destructive && index > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = CcSpace.XS),
+                        color = colorScheme.outlineVariant
+                    )
+                }
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(
+                                text = action.label,
+                                color = if (action.destructive) colorScheme.error else colorScheme.onSurface,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (action.supporting != null) {
+                                Text(
+                                    text = action.supporting,
+                                    color = colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        haptics.click()
+                        action.onClick()
+                    }
+                )
+            }
+        }
+    }
 }

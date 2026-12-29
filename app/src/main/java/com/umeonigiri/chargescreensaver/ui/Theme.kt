@@ -12,11 +12,14 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.umeonigiri.chargescreensaver.data.MaterialYouSource
 
@@ -68,6 +71,8 @@ internal val LocalTargetColorScheme = compositionLocalOf<ColorScheme?> { null }
  *  - ジャケットが無い・白黒・読み込み前は、システムのダイナミックカラー（壁紙）へ戻る
  *    （[AlbumArtColorScheme.from] が null を返す）。
  *  - [materialYouSource] が [MaterialYouSource.WALLPAPER] なら従来どおり壁紙ベース。
+ *  - v2.5.4: 配色の背景色からダーク／ライトを判定し、ステータスバー・ナビゲーションバーの
+ *    アイコン明暗（[SystemBarAppearance]）を描画中のテーマと同期する。
  *
  * 曲が変わって配色が変わるときは、ジャケット由来で変わる色をすべて
  * [animateColorAsState] でつないで、ひとつながりに滑らかに切り替わるようにしている
@@ -115,6 +120,13 @@ fun ChargeClockTheme(
     }
 
     val scheme = rememberAnimatedColorScheme(baseScheme)
+
+    // v2.5.4: ステータスバー・ナビゲーションバーの時計・電池・アイコンを、いま描いている配色の
+    //   明暗へ同期する（ダークなら白アイコン、ライトなら黒アイコン）。端末のライト／ダーク設定に
+    //   関係なく、実際に描画している配色（baseScheme.background）から判定する。
+    val darkTheme = SystemBarAppearance.isDarkBackground(baseScheme.background.toArgb())
+    val view = LocalView.current
+    SideEffect { SystemBarAppearance.applyToView(view, darkTheme) }
 
     // Material 3 1.5.0: Expressive テーマ。スイッチ・スライダー・ダイアログなどの
     // 既定の動きが MotionScheme.expressive() のバネ的なモーションになる。

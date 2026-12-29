@@ -1,12 +1,14 @@
 package com.umeonigiri.chargescreensaver
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -99,7 +101,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // v2.5.4: 設定画面はダーク配色なので、ステータスバー・ナビゲーションバーは端末の
+        //   ライト／ダーク設定に関係なく白アイコン固定（SystemBarStyle.dark）にする。
+        //   既定の auto は端末がライトモードだと黒アイコンになり、黒背景に溶けて見えなくなっていた。
+        //   描画中のテーマとの同期は ChargeClockTheme 側の SideEffect でも行う。
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.argb(0x80, 0x1b, 0x1b, 0x1b))
+        )
 
         settingsRepository = SettingsRepository(this)
         layoutRepository = LayoutRepository(this)
