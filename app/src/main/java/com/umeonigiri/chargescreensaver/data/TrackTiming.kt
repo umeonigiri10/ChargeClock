@@ -297,9 +297,33 @@ class TrackTimingStore(context: Context) {
     }
 
     init {
+        runCatching { migrateTimingDefaultZero(realPrefs) }
+        runCatching { migrateTimingDefaultZero(pseudoPrefs) }
         realPrefs.registerOnSharedPreferenceChangeListener(changeListener)
         pseudoPrefs.registerOnSharedPreferenceChangeListener(changeListener)
     }
+
+    /**
+     * v2.5.18: 歌詞の標準オフセットを 0.0秒へ統一したのに合わせ、曲ごとに保存された値が
+     * 旧既定値（+0.20秒 = [LyricsTiming.LEGACY_DEFAULT_OFFSET_MS]）ちょうどのままなら
+     * 一度だけ 0（標準）へ移行する。手動で合わせたほかの値はそのまま残す。
+     */
+    private fun migrateTimingDefaultZero(prefs: SharedPreferences) {
+        if (prefs.getBoolean(KEY_TRACK_TIMING_DEFAULT_ZERO_MIGRATED, false)) return
+        val raw = TrackTimingCodec.decode(prefs.getString(KEY_TRACK_TIMING, null))
+        val migrated = raw.map { (key, saved) ->
+            key to saved.copy(
+                offsetMs = LyricsTiming.migrateLegacyDefault(saved.offsetMs, migrated = false)
+            )
+        }
+        val editor = prefs.edit().putBoolean(KEY_TRACK_TIMING_DEFAULT_ZERO_MIGRATED, true)
+        if (migrated != raw) editor.putString(KEY_TRACK_TIMING, TrackTimingCodec.encode(migrated))
+        editor.apply()
+        flowFor(profileOf(prefs)).value = TrackTimingCodec.toMap(migrated)
+    }
+
+    private fun profileOf(prefs: SharedPreferences): SettingsProfile =
+        if (prefs === pseudoPrefs) SettingsProfile.PSEUDO_SCREENSAVER else SettingsProfile.REAL_SCREENSAVER
 
     /** 本番プロファイルの曲ごとの調整値。 */
     val realOffsets: StateFlow<Map<String, Int>> = realFlow.asStateFlow()
@@ -395,5 +419,8 @@ class TrackTimingStore(context: Context) {
     companion object {
         /** 曲ごとの調整値の一覧（JSON）を入れるキー。 */
         const val KEY_TRACK_TIMING = "lyricsTrackTimingOffsets"
+
+        /** v2.5.18: 曲ごとの値の旧既定値（+0.20秒）→ 0 移行を済ませた目印。 */
+        const val KEY_TRACK_TIMING_DEFAULT_ZERO_MIGRATED = "lyricsTrackTimingDefaultZeroMigrated"
     }
 }

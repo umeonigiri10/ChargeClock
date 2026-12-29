@@ -19,11 +19,29 @@ class LyricsTimingTest {
     // ------------------------------------------------------------- 既定値
 
     @Test
-    fun `既定は0点2秒早める`() {
-        assertEquals(200, LyricsTiming.DEFAULT_OFFSET_MS)
-        assertEquals(200, LyricsPreferences().timingOffsetMs)
-        assertEquals(200, AppSettings().lyricsTimingOffsetMs)
-        assertEquals(200, LyricsTiming.snap(LyricsTiming.DEFAULT_OFFSET_MS))
+    fun `v2_5_18の既定は0秒（標準）`() {
+        // v1.6.9〜v2.5.17 は 200（0.2秒早める）が既定だった。
+        // v2.5.18: 依頼「歌詞の標準がきょくによってはなぜか0.20秒早くになってるから0.0秒に統一して」。
+        assertEquals(0, LyricsTiming.DEFAULT_OFFSET_MS)
+        assertEquals(0, LyricsPreferences().timingOffsetMs)
+        assertEquals(0, AppSettings().lyricsTimingOffsetMs)
+        assertEquals(0, LyricsTiming.snap(LyricsTiming.DEFAULT_OFFSET_MS))
+        assertEquals(200, LyricsTiming.LEGACY_DEFAULT_OFFSET_MS)
+    }
+
+    @Test
+    fun `旧既定値の200だけを一度だけ0へ移行する`() {
+        // 未移行・旧既定値ちょうど → 0
+        assertEquals(0, LyricsTiming.migrateLegacyDefault(200, migrated = false))
+        // 手動で合わせたほかの値は触らない
+        assertEquals(350, LyricsTiming.migrateLegacyDefault(350, migrated = false))
+        assertEquals(-200, LyricsTiming.migrateLegacyDefault(-200, migrated = false))
+        assertEquals(0, LyricsTiming.migrateLegacyDefault(0, migrated = false))
+        // 移行済みなら、200 も手動の値としてそのまま
+        assertEquals(200, LyricsTiming.migrateLegacyDefault(200, migrated = true))
+        assertEquals(150, LyricsTiming.migrateLegacyDefault(150, migrated = true))
+        // 刻みから外れた 212 は 200 に丸めてから判定する
+        assertEquals(0, LyricsTiming.migrateLegacyDefault(212, migrated = false))
     }
 
     @Test

@@ -1118,6 +1118,8 @@ fun ScreensaverScreen(
         artist = media.artist,
         commonOffsetMs = settings.lyricsTimingOffsetMs
     )
+    // v2.5.18: 音楽プレーヤー左端のシャッフル・リピートの状態（ボタンのハイライト用）。
+    val playerModes by MediaSessionHolder.playerModes.collectAsState()
 
     // v1.7.0: 歌詞の状態は、通常画面の音楽帯とプレーヤーモードの両方で使うのでここでまとめる。
     val lyricsLoading = LyricsLoading.isVisible(settings.showLyrics, lyricsState)
@@ -2082,6 +2084,9 @@ fun ScreensaverScreen(
                 onAttributionClick = { _ -> if (!editModeActionsBlocked) lyricProviderSheetVisible = true },
                 onTimingChange = onSetTrackTimingOffset,
                 onTimingReset = onClearTrackTimingOffset,
+                playerModes = playerModes,
+                onToggleShuffle = { MediaSessionHolder.toggleShuffle() },
+                onCycleRepeat = { MediaSessionHolder.cycleRepeat() },
                 screenShared = screenShared,
                 jacketFlight = jacketFlight,
                 artAlpha = jacketAlpha,

@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.umeonigiri.chargescreensaver.data.AlbumArtColorMode
+import com.umeonigiri.chargescreensaver.data.PlayerLeftButtonAction
 import com.umeonigiri.chargescreensaver.data.AmbientStrength
 import com.umeonigiri.chargescreensaver.data.AppSettings
 import com.umeonigiri.chargescreensaver.data.AutoBrightness
@@ -762,6 +763,42 @@ internal fun LayoutEditorContent(
                             selected = draft.appearance.albumArtColorMode,
                             onSelect = { mode ->
                                 draft = draft.copy(appearance = draft.appearance.copy(albumArtColorMode = mode))
+                            }
+                        )
+                    }
+                    SettingsGroupDivider()
+                    // v2.5.18: 音楽プレーヤーモードの1番左のボタンに割り当てる機能（既定はシャッフル）。
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                    ) {
+                        Text("プレーヤー左端のボタン", color = colorScheme.onSurface, fontSize = 15.sp)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        SettingPills(
+                            options = listOf(
+                                PlayerLeftButtonAction.SHUFFLE to PlayerLeftButtonAction.SHUFFLE.label,
+                                PlayerLeftButtonAction.SEEK_BACK to PlayerLeftButtonAction.SEEK_BACK.label,
+                                PlayerLeftButtonAction.SEEK_FORWARD to PlayerLeftButtonAction.SEEK_FORWARD.label
+                            ),
+                            selected = draft.appearance.playerLeftButtonAction,
+                            onSelect = { action ->
+                                draft = draft.copy(
+                                    appearance = draft.appearance.copy(playerLeftButtonAction = action)
+                                )
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        SettingPills(
+                            options = listOf(
+                                PlayerLeftButtonAction.REPEAT to PlayerLeftButtonAction.REPEAT.label,
+                                PlayerLeftButtonAction.NONE to PlayerLeftButtonAction.NONE.label
+                            ),
+                            selected = draft.appearance.playerLeftButtonAction,
+                            onSelect = { action ->
+                                draft = draft.copy(
+                                    appearance = draft.appearance.copy(playerLeftButtonAction = action)
+                                )
                             }
                         )
                     }

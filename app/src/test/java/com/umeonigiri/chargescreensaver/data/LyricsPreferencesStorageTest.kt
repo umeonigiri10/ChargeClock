@@ -208,11 +208,25 @@ class LyricsPreferencesStorageTest {
     // ------------------------------------------- v1.6.9 歌詞のタイミング調整
 
     @Test
-    fun `歌詞のタイミング調整は既定で0点2秒早める`() {
-        assertEquals(200, LyricsPreferences().timingOffsetMs)
-        assertEquals(200, AppSettings().lyricsTimingOffsetMs)
-        assertEquals(200, FakePrefs().read().timingOffsetMs)
+    fun `v2_5_18の歌詞のタイミング調整の既定は0秒（標準）`() {
+        assertEquals(0, LyricsPreferences().timingOffsetMs)
+        assertEquals(0, AppSettings().lyricsTimingOffsetMs)
+        assertEquals(0, FakePrefs().read().timingOffsetMs)
         assertEquals(LyricsTiming.DEFAULT_OFFSET_MS, LyricsPreferences().timingOffsetMs)
+    }
+
+    @Test
+    fun `v2_5_18_旧既定値200の保存値は未移行なら0へ読み替え、移行済みならそのまま`() {
+        // 未移行（目印なし）で保存値が 200 → 0
+        val legacy = FakePrefs().apply { ints[LyricsPreferencesStorage.KEY_TIMING_OFFSET_MS] = 200 }
+        assertEquals(0, legacy.read().timingOffsetMs)
+        // 手動で合わせた 350 は未移行でもそのまま
+        val custom = FakePrefs().apply { ints[LyricsPreferencesStorage.KEY_TIMING_OFFSET_MS] = 350 }
+        assertEquals(350, custom.read().timingOffsetMs)
+        // 保存（write）すると移行済みの目印が付き、200 も手動の値として往復する
+        val saved = FakePrefs().apply { write(LyricsPreferences(timingOffsetMs = 200)) }
+        assertEquals(true, saved.booleans[LyricsPreferencesStorage.KEY_TIMING_DEFAULT_ZERO_MIGRATED])
+        assertEquals(200, saved.read().timingOffsetMs)
     }
 
     @Test
@@ -235,9 +249,14 @@ class LyricsPreferencesStorageTest {
         FakePrefs().apply { ints[LyricsPreferencesStorage.KEY_TIMING_OFFSET_MS] = -9_999 }
             .read()
             .let { assertEquals(LyricsTiming.MIN_OFFSET_MS, it.timingOffsetMs) }
+        // v2.5.18: 未移行の 212 は 200 に丸めたうえで旧既定値とみなし 0 へ。移行済みなら丸めた 200。
         FakePrefs().apply { ints[LyricsPreferencesStorage.KEY_TIMING_OFFSET_MS] = 212 }
             .read()
-            .let { assertEquals(200, it.timingOffsetMs) }
+            .let { assertEquals(0, it.timingOffsetMs) }
+        FakePrefs().apply {
+            booleans[LyricsPreferencesStorage.KEY_TIMING_DEFAULT_ZERO_MIGRATED] = true
+            ints[LyricsPreferencesStorage.KEY_TIMING_OFFSET_MS] = 212
+        }.read().let { assertEquals(200, it.timingOffsetMs) }
         // 保存するときも丸める（画面の表示と保存値が食い違わない）
         FakePrefs().apply { write(LyricsPreferences(timingOffsetMs = 237)) }
             .let { assertEquals(250, it.read().timingOffsetMs) }

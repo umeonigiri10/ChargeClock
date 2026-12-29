@@ -2,6 +2,7 @@ package com.umeonigiri.chargescreensaver.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.umeonigiri.chargescreensaver.lyrics.LyricsTiming
 import com.umeonigiri.chargescreensaver.notifications.NotificationPreferencesStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,12 +61,16 @@ class LayoutRepository(context: Context) {
             runCatching { backupCorruptLibrary(rawLibrary!!) }
         }
         val loadedLibrary = decodedLibrary?.library ?: LayoutLibrary()
-        _library.value = loadedLibrary
+        // v2.5.18: 歌詞の標準オフセットを 0.0秒へ統一。レイアウトごとの値が旧既定値（+0.20秒）の
+        //   ままなら、ここで一度だけ 0 へ移行する（手動で合わせたほかの値は触らない）。
+        val timingLibrary = runCatching { migrateTimingDefaultZeroIfNeeded(loadedLibrary) }
+            .getOrNull() ?: loadedLibrary
+        _library.value = timingLibrary
         val notices = ArrayList<String>()
         val realReport = ProfileLayoutPlanCodec.decodeWithReport(realPrefs.getString(KEY_LAYOUT_PLAN, null))
         val pseudoReport = ProfileLayoutPlanCodec.decodeWithReport(pseudoPrefs.getString(KEY_LAYOUT_PLAN, null))
-        _realPlan.value = sanitizePlan(realReport?.plan ?: ProfileLayoutPlan(), loadedLibrary)
-        _pseudoPlan.value = sanitizePlan(pseudoReport?.plan ?: ProfileLayoutPlan(), loadedLibrary)
+        _realPlan.value = sanitizePlan(realReport?.plan ?: ProfileLayoutPlan(), timingLibrary)
+        _pseudoPlan.value = sanitizePlan(pseudoReport?.plan ?: ProfileLayoutPlan(), timingLibrary)
         if (libraryCorrupt) {
             if (decodedLibrary == null) {
                 notices += "保存済みレイアウトのデータが壊れていたため、元のデータを退避して既定の状態で起動しました。"
@@ -80,6 +85,30 @@ class LayoutRepository(context: Context) {
         }
         notices += decodeNotices(libraryPrefs.getString(KEY_MIGRATION_NOTICES, null))
         _migrationNotices.value = notices.distinct()
+    }
+
+    /**
+     * v2.5.18: 保存済みレイアウト・組み込みプリセットの上書きに保存された歌詞タイミングが
+     * 旧既定値（+0.20秒 = [LyricsTiming.LEGACY_DEFAULT_OFFSET_MS]）ちょうどのままなら、
+     * 一度だけ 0.0秒（標準）へ移行する。ほかの値（手動で合わせた値）はそのまま残す。
+     */
+    private fun migrateTimingDefaultZeroIfNeeded(library: LayoutLibrary): LayoutLibrary {
+        if (libraryPrefs.getBoolean(KEY_TIMING_DEFAULT_ZERO_MIGRATED, false)) return library
+        fun migrateDetail(d: LayoutDetailSettings): LayoutDetailSettings =
+            if (d.lyricsTimingOffsetMs == LyricsTiming.LEGACY_DEFAULT_OFFSET_MS) {
+                d.copy(lyricsTimingOffsetMs = LyricsTiming.DEFAULT_OFFSET_MS)
+            } else {
+                d
+            }
+        val migrated = library.copy(
+            savedLayouts = library.savedLayouts.map { it.copy(detail = migrateDetail(it.detail)) },
+            presetOverrides = library.presetOverrides.mapValues { (_, o) ->
+                o.copy(detail = o.detail?.let { migrateDetail(it) })
+            }
+        )
+        if (migrated != library && !saveLibraryLocked(migrated)) return library
+        libraryPrefs.edit().putBoolean(KEY_TIMING_DEFAULT_ZERO_MIGRATED, true).commit()
+        return migrated
     }
 
     /**
@@ -882,6 +911,9 @@ class LayoutRepository(context: Context) {
         const val KEY_APPEARANCE_DATA_VERSION = "layoutAppearanceDataVersion"
         /** v2.1.3: 詳細設定（時計・歌詞・ニュース・通知）の移行を済ませたか。 */
         const val KEY_DETAIL_MIGRATION_DONE = "layoutDetailMigrationV1Done"
+
+        /** v2.5.18: レイアウト内の歌詞タイミングを旧既定値（+0.20秒）から 0 へ移行した目印。 */
+        const val KEY_TIMING_DEFAULT_ZERO_MIGRATED = "layoutLyricsTimingDefaultZeroMigrated"
         /** v2.1.3: 保存済みレイアウトに detail を保存したデータ版。 */
         const val KEY_DETAIL_DATA_VERSION = "layoutDetailDataVersion"
         /** v2.1.3: 詳細設定の移行前バックアップ（旧設定は変更しない）。 */

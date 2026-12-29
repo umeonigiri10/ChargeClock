@@ -99,8 +99,14 @@ data class AppSettings(
     // v1.6.0: 歌詞の提供元の優先順位とON/OFF
     val lyricsProviderOrder: List<LyricsProvider> = LyricsProvider.DEFAULT_ORDER,
     val lyricsEnabledProviders: Set<LyricsProvider> = LyricsProvider.DEFAULT_ORDER.toSet(),
-    // v1.6.9: 歌詞のタイミング調整（ミリ秒。＋で早く、－で遅く。既定は0.2秒早める）
+    // v1.6.9: 歌詞のタイミング調整（ミリ秒。＋で早く、－で遅く。v2.5.18 から既定は0.0秒）
     val lyricsTimingOffsetMs: Int = LyricsTiming.DEFAULT_OFFSET_MS,
+    /**
+     * v2.5.18: 音楽プレーヤーモードの1番左のボタンに割り当てる機能（既定はシャッフル）。
+     * 実際の描画は、アクティブなレイアウトの [LayoutAppearance.playerLeftButtonAction] を
+     * [withLayoutVisibility] で重ねた値を使う。
+     */
+    val playerLeftButtonAction: PlayerLeftButtonAction = PlayerLeftButtonAction.DEFAULT,
     // v1.9.2: 歌詞の大きさ（プレーヤー／通常画面それぞれの倍率 % と、どちらを動かすか）
     val lyricsSizeTarget: LyricsSizeTarget = LyricsSizeTarget.DEFAULT,
     val playerLyricsScalePercent: Int = LyricsSizeScale.DEFAULT_PERCENT,
@@ -355,6 +361,10 @@ class SettingsRepository(context: Context) {
             lyricsProviderOrder = lyrics.providerOrder,
             lyricsEnabledProviders = lyrics.enabledProviders,
             lyricsTimingOffsetMs = lyrics.timingOffsetMs,
+            // v2.5.18: 音楽プレーヤー左端のボタンの割り当て（未保存・知らない名前は既定のシャッフル）
+            playerLeftButtonAction = PlayerLeftButtonAction.fromName(
+                safeString(prefs, KEY_PLAYER_LEFT_BUTTON_ACTION)
+            ) ?: PlayerLeftButtonAction.DEFAULT,
             // v1.9.2: 歌詞の大きさ
             lyricsSizeTarget = lyrics.sizeTarget,
             playerLyricsScalePercent = lyrics.playerFontScalePercent,
@@ -510,6 +520,8 @@ class SettingsRepository(context: Context) {
             .putBoolean("showAlbumArt", next.showAlbumArt)
             .putBoolean("showLyrics", next.showLyrics)
             .putBoolean("showAudioVisualizer", next.showAudioVisualizer)
+            // v2.5.18: 音楽プレーヤー左端のボタンの割り当て
+            .putString(KEY_PLAYER_LEFT_BUTTON_ACTION, next.playerLeftButtonAction.name)
             .putString("albumArtColorMode", next.albumArtColorMode.name)
             .putBoolean("useMaterialYou", next.useMaterialYou)
             .putFloat("brightness", next.brightness)
@@ -624,6 +636,9 @@ class SettingsRepository(context: Context) {
 
         /** v2.1.8: カード背景の透明度（%）。 */
         const val KEY_CARD_BACKGROUND_ALPHA_PERCENT = "cardBackgroundAlphaPercent"
+
+        /** v2.5.18: 音楽プレーヤー左端のボタンの割り当て（[PlayerLeftButtonAction] の名前）。 */
+        const val KEY_PLAYER_LEFT_BUTTON_ACTION = "playerLeftButtonAction"
     }
 }
 

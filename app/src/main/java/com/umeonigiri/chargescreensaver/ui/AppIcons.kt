@@ -248,6 +248,33 @@ object AppIcons {
         )
     }
 
+    /** v2.5.18: 音楽プレーヤー左端の「シャッフル」ボタン（Icons.Rounded.Shuffle と同じ形）。 */
+    val Shuffle: ImageVector by lazy {
+        vector(
+            "Shuffle",
+            "M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 " +
+                "17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 " +
+                "2.04-3.13-3.13z"
+        )
+    }
+
+    /** v2.5.18: 音楽プレーヤー左端の「リピート」ボタン（Icons.Rounded.Repeat と同じ形）。 */
+    val Repeat: ImageVector by lazy {
+        vector(
+            "Repeat",
+            "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"
+        )
+    }
+
+    /** v2.5.18: 音楽プレーヤー左端の「リピート（1曲）」ボタン（Icons.Rounded.RepeatOne と同じ形）。 */
+    val RepeatOne: ImageVector by lazy {
+        vector(
+            "RepeatOne",
+            "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 " +
+                "1v1h1.5v4H13z"
+        )
+    }
+
     private fun vector(name: String, pathData: String): ImageVector =
         ImageVector.Builder(
             name = name,

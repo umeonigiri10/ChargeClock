@@ -87,6 +87,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,6 +137,8 @@ import com.umeonigiri.chargescreensaver.data.BatteryState
 import com.umeonigiri.chargescreensaver.data.LyricsAlignment
 import com.umeonigiri.chargescreensaver.data.LyricsFontSize
 import com.umeonigiri.chargescreensaver.data.LyricsSizeScale
+import com.umeonigiri.chargescreensaver.data.PlayerLeftButtonAction
+import com.umeonigiri.chargescreensaver.service.MediaModeControl
 import com.umeonigiri.chargescreensaver.data.TrackTiming
 import com.umeonigiri.chargescreensaver.lyrics.LyricLine
 import com.umeonigiri.chargescreensaver.lyrics.LyricWindow
@@ -464,6 +467,16 @@ internal fun PlayerTransport(
                     )
                 )
             },
+            // v2.5.18: 左端に「10秒送り」を割り当てたとき用。
+            onSeekForward = {
+                onSeekTo(
+                    PlayerModeStyle.shiftedPositionMs(
+                        currentMs = currentMs,
+                        deltaMs = 10_000L,
+                        durationMs = media.durationMs
+                    )
+                )
+            },
             onPreviousTrack = onPreviousTrack,
             onTogglePlayPause = onTogglePlayPause,
             onNextTrack = onNextTrack,
@@ -473,7 +486,28 @@ internal fun PlayerTransport(
 }
 
 /**
+ * v2.5.18: 音楽プレーヤーの「1番左のボタン」に割り当てる機能と、シャッフル／リピートの状態。
+ *
+ * 左端のボタンの割り当て（[PlayerLeftButtonAction]）はアクティブなレイアウトの設定
+ * （`settings.playerLeftButtonAction`）から、シャッフル／リピートの状態と操作は
+ * [com.umeonigiri.chargescreensaver.service.MediaSessionHolder] から [PlayerMode] が受け取り、
+ * CompositionLocal でここへ渡す（[PlayerSongTab]・[PlayerLyricsTab] の引数を増やさないため）。
+ * 既定（何も提供しないとき）は v2.5.17 までと同じ「10秒戻し」。
+ */
+internal data class PlayerLeftSlot(
+    val action: PlayerLeftButtonAction = PlayerLeftButtonAction.SEEK_BACK,
+    val shuffleOn: Boolean = false,
+    val repeatMode: Int = MediaModeControl.REPEAT_MODE_NONE,
+    val onToggleShuffle: () -> Unit = {},
+    val onCycleRepeat: () -> Unit = {}
+)
+
+/** v2.5.18: [PlayerLeftSlot] をプレーヤーの画面の奥から手前へ渡す。 */
+internal val LocalPlayerLeftSlot = staticCompositionLocalOf { PlayerLeftSlot() }
+
+/**
  * 再生コントロール（-10秒・前へ・再生/一時停止・次へ・タイミング調整）。v1.7.2 で M3E に。
+ * v2.5.18: 左端は [LocalPlayerLeftSlot] の割り当て（既定はシャッフル・設定で変更可）に。
  *
  * 真ん中の再生ボタンだけ大きく、**再生中は角丸四角・一時停止中は円** にバネで形が変わる。
  * 押すと縮んで弾む（`motionStiffness()` で 0.75 倍速）。
@@ -494,11 +528,14 @@ internal fun PlayerControls(
     /** v1.9.7: 通常画面⇄プレーヤーの移動のために、3つのボタンの位置を記録する。 */
     jacketFlight: JacketFlightState? = null,
     onSkipBack: () -> Unit,
+    /** v2.5.18: 左端に「10秒送り」を割り当てたときの動作。 */
+    onSeekForward: () -> Unit = {},
     onPreviousTrack: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNextTrack: () -> Unit,
     onToggleAdjust: () -> Unit
 ) {
+    val leftSlot = LocalPlayerLeftSlot.current
     // v1.9.7: 前へ・再生/一時停止・次へは、通常画面の同じ3つと「1組の移動」でつながる。
     //   移動中は実物を alpha 0 で隠し、最前面の1組が位置と大きさを変えて運ぶ。
     val transportAlpha = if (jacketFlight?.isHidden(FlightPart.PREV) == true) 0f else 1f
@@ -512,12 +549,35 @@ internal fun PlayerControls(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SkipSecondsButton(
-            seconds = 10,
-            backwards = true,
-            colors = colors,
-            onClick = onSkipBack
-        )
+        // v2.5.18: 1番左のボタン（シャッフル・10秒戻し・10秒送り・リピート・なし から選べる）。
+        when (leftSlot.action) {
+            PlayerLeftButtonAction.SHUFFLE -> ShuffleButton(
+                active = leftSlot.shuffleOn,
+                colors = colors,
+                onClick = leftSlot.onToggleShuffle
+            )
+            PlayerLeftButtonAction.REPEAT -> RepeatButton(
+                mode = leftSlot.repeatMode,
+                colors = colors,
+                onClick = leftSlot.onCycleRepeat
+            )
+            PlayerLeftButtonAction.SEEK_BACK -> SkipSecondsButton(
+                seconds = 10,
+                backwards = true,
+                colors = colors,
+                onClick = onSkipBack
+            )
+            PlayerLeftButtonAction.SEEK_FORWARD -> SkipSecondsButton(
+                seconds = 10,
+                backwards = false,
+                colors = colors,
+                onClick = onSeekForward
+            )
+            // なし：ボタンは出さないが、同じ幅の場所を空けて中央の再生ボタンのバランスを保つ。
+            PlayerLeftButtonAction.NONE -> Spacer(
+                modifier = Modifier.size(PlayerModeStyle.OUTER_BUTTON_DP.dp)
+            )
+        }
 
         M3eTonalIconButton(
             sizeDp = PlayerModeStyle.SKIP_BUTTON_DP,
@@ -596,6 +656,65 @@ internal fun PlayerControls(
     }
 }
 
+/**
+ * v2.5.18: 左端の「シャッフル」ボタン。
+ *
+ * オンのあいだは他の強調ボタン（タイミング調整を開いているとき）と同じく
+ * secondaryContainer でトーンを強めて、いまオンであることを示す。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ShuffleButton(
+    active: Boolean,
+    colors: PlayerM3Colors,
+    onClick: () -> Unit
+) {
+    M3eTonalIconButton(
+        sizeDp = PlayerModeStyle.OUTER_BUTTON_DP,
+        containerColor = if (active) colors.secondaryContainer else colors.surfaceContainerLow,
+        contentColor = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        onClick = onClick,
+        modifier = Modifier.testTag("playerLeftShuffle")
+    ) {
+        Icon(
+            imageVector = AppIcons.Shuffle,
+            contentDescription = if (active) "シャッフル オン" else "シャッフル オフ",
+            tint = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+/**
+ * v2.5.18: 左端の「リピート」ボタン。
+ *
+ * オフ→全曲→1曲→オフの順に切り替える。全曲・1曲のあいだはトーンを強め、
+ * 1曲のときはアイコンを [AppIcons.RepeatOne] にする。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun RepeatButton(
+    mode: Int,
+    colors: PlayerM3Colors,
+    onClick: () -> Unit
+) {
+    val active = mode != MediaModeControl.REPEAT_MODE_NONE
+    M3eTonalIconButton(
+        sizeDp = PlayerModeStyle.OUTER_BUTTON_DP,
+        containerColor = if (active) colors.secondaryContainer else colors.surfaceContainerLow,
+        contentColor = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        onClick = onClick,
+        modifier = Modifier.testTag("playerLeftRepeat")
+    ) {
+        Icon(
+            imageVector = if (mode == MediaModeControl.REPEAT_MODE_ONE) AppIcons.RepeatOne else AppIcons.Repeat,
+            contentDescription = MediaModeControl.repeatLabel(mode),
+            tint = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
 /** 丸い矢印＋数字の「10秒戻る」（v1.7.3 から M3E のトーナルなアイコンボタン）。 */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -613,7 +732,10 @@ internal fun SkipSecondsButton(
         onClick = onClick
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(26.dp)) {
+            // v2.5.18: 10秒送り（backwards = false）は左右反転して描く（数字はそのまま）。
+            Canvas(modifier = Modifier.size(26.dp).graphicsLayer {
+                if (!backwards) scaleX = -1f
+            }) {
                 val stroke = 1.5.dp.toPx()
                 val radius = size.minDimension / 2f - stroke
                 drawArc(

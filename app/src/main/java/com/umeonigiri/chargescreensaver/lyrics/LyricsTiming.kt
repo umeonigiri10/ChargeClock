@@ -26,8 +26,33 @@ object LyricsTiming {
     /** 設定スライダーの刻み（ミリ秒）。0.05秒ずつ。 */
     const val STEP_MS = 50
 
-    /** 初期値。歌詞が歌より少し遅れて見える端末が多いため、0.2秒早める。 */
-    const val DEFAULT_OFFSET_MS = 200
+    /**
+     * 初期値（標準）。v2.5.18: 依頼「歌詞の標準がきょくによってはなぜか0.20秒早くになってるから
+     * 0.0秒に統一して」により、0.2秒早める既定（200）から **0（0.00秒・標準）** へ変更した。
+     *
+     * v1.6.9〜v2.5.17 は「歌詞が歌より少し遅れて見える端末が多い」として 200ms を初期値にしていた。
+     * 手動の調整（-1.00〜+1.00秒・0.05秒刻み）と、曲ごとの保存値はそのまま使える。
+     */
+    const val DEFAULT_OFFSET_MS = 0
+
+    /**
+     * v2.5.18: v2.5.17 までの初期値（0.2秒早める）。保存済みの設定・レイアウト・曲ごとの値が
+     * この値のままなら「標準（未調整）」とみなして [DEFAULT_OFFSET_MS] へ移行する。
+     */
+    const val LEGACY_DEFAULT_OFFSET_MS = 200
+
+    /**
+     * v2.5.18: 旧既定値（+0.20秒）を 0へ移行する一度きりの変換。
+     *
+     * 移行済み（[migrated] = true）なら保存値をそのまま使う。未移行で、保存値が旧既定値ちょうど
+     * （[LEGACY_DEFAULT_OFFSET_MS]）のときだけ [DEFAULT_OFFSET_MS] を返す。ほかの値
+     * （手動で合わせた値）は触らない。
+     */
+    fun migrateLegacyDefault(savedMs: Int, migrated: Boolean): Int {
+        val snapped = snap(savedMs)
+        if (migrated) return snapped
+        return if (snapped == LEGACY_DEFAULT_OFFSET_MS) DEFAULT_OFFSET_MS else snapped
+    }
 
     /**
      * 設定スライダーの目盛りの数（両端を除いた中間の数）。

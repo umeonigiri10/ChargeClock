@@ -74,6 +74,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -145,6 +146,7 @@ import com.umeonigiri.chargescreensaver.lyrics.LyricLine
 import com.umeonigiri.chargescreensaver.lyrics.LyricWindow
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
 import com.umeonigiri.chargescreensaver.service.MediaInfoState
+import com.umeonigiri.chargescreensaver.service.PlayerModeState
 import com.umeonigiri.chargescreensaver.service.PlaybackSeek
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -455,6 +457,15 @@ internal fun PlayerMode(
     onTimingReset: (() -> Unit)? = null,
     timingSaved: Boolean = false,
     /**
+     * v2.5.18: 再生中アプリのシャッフル・リピートの状態（画面のボタンのハイライト用）。
+     * [MediaSessionHolder.playerModes] を渡す。既定はオフ・オフ。
+     */
+    playerModes: PlayerModeState = PlayerModeState(),
+    /** v2.5.18: 左端のボタンに「シャッフル」を割り当てたときの切り替え。 */
+    onToggleShuffle: () -> Unit = {},
+    /** v2.5.18: 左端のボタンに「リピート」を割り当てたときの切り替え。 */
+    onCycleRepeat: () -> Unit = {},
+    /**
      * 通知カード（または保留中）があるか（v1.9.1）。
      *
      * 横向きの「曲」タブで、通知が無いときは左ペインをジャケットにめいっぱい使うために要る。
@@ -658,6 +669,17 @@ internal fun PlayerMode(
     //   アンビエントはこの地色の上に重なって溶け合う。
     val playerScreenBackground = screenBackgroundColorOf(settings)
 
+    // v2.5.18: 音楽プレーヤー左端のボタンの割り当て（設定）と、シャッフル／リピートの状態・操作を
+    //   操作系（PlayerTransport / PlayerControls）へ渡す。表示中の曲のアプリに対する状態だけを使う。
+    val leftSlot = PlayerLeftSlot(
+        action = settings.playerLeftButtonAction,
+        shuffleOn = playerModes.forPackage(media.packageName).shuffleEnabled,
+        repeatMode = playerModes.forPackage(media.packageName).repeatMode,
+        onToggleShuffle = onToggleShuffle,
+        onCycleRepeat = onCycleRepeat
+    )
+
+    CompositionLocalProvider(LocalPlayerLeftSlot provides leftSlot) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -1436,6 +1458,7 @@ internal fun PlayerMode(
                 }
             }
         }
+    }
     }
 }
 

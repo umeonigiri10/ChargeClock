@@ -169,7 +169,12 @@ data class LayoutAppearance(
     /** カード背景の色（HEX `#RRGGBB`・色を指定のとき使う）。 */
     val cardBackgroundColorHex: String = BackgroundColorRules.DEFAULT_CARD_COLOR_HEX,
     /** カード背景の透明度（%、20〜100）。色を指定のとき使う。 */
-    val cardBackgroundAlphaPercent: Int = BackgroundColorRules.DEFAULT_CARD_ALPHA_PERCENT
+    val cardBackgroundAlphaPercent: Int = BackgroundColorRules.DEFAULT_CARD_ALPHA_PERCENT,
+    /**
+     * v2.5.18: 音楽プレーヤーモードの1番左のボタンに割り当てる機能。
+     * 既定は [PlayerLeftButtonAction.SHUFFLE]（依頼「10秒戻しじゃなくてプレイリストのシャッフルにして」）。
+     */
+    val playerLeftButtonAction: PlayerLeftButtonAction = PlayerLeftButtonAction.DEFAULT
 ) {
     /** 保存値が壊れていても範囲内に収める。 */
     fun sanitized(): LayoutAppearance = copy(
@@ -208,7 +213,8 @@ data class LayoutAppearance(
             autoBrightnessMax = settings.autoBrightnessMax,
             nightDimmingEnabled = settings.nightDimmingEnabled,
             powerSavingMode = settings.powerSavingMode,
-            exitOnUnplug = settings.exitOnUnplug
+            exitOnUnplug = settings.exitOnUnplug,
+            playerLeftButtonAction = settings.playerLeftButtonAction
         ).sanitized()
     }
 }
@@ -729,6 +735,7 @@ fun AppSettings.withLayoutVisibility(layout: LayoutDefinition): AppSettings {
         lyricsProviderOrder = d.lyricsProviderOrder,
         lyricsEnabledProviders = d.lyricsEnabledProviders,
         lyricsTimingOffsetMs = d.lyricsTimingOffsetMs,
+        playerLeftButtonAction = a.playerLeftButtonAction,
         lyricsSizeTarget = d.lyricsSizeTarget,
         playerLyricsScalePercent = d.playerLyricsScalePercent,
         mainLyricsScalePercent = d.mainLyricsScalePercent,
@@ -899,6 +906,8 @@ object LayoutLibraryCodec {
         put("cardBackgroundMode", a.cardBackgroundMode.name)
         put("cardBackgroundColorHex", a.cardBackgroundColorHex)
         put("cardBackgroundAlphaPercent", a.cardBackgroundAlphaPercent)
+        // v2.5.18: 音楽プレーヤー左端のボタンの割り当て
+        put("playerLeftButtonAction", a.playerLeftButtonAction.name)
     }
 
     fun decodeAppearance(o: JSONObject?): LayoutAppearance {
@@ -939,7 +948,10 @@ object LayoutLibraryCodec {
                 ?: defaults.cardBackgroundMode,
             cardBackgroundColorHex = o.optString("cardBackgroundColorHex", defaults.cardBackgroundColorHex)
                 .ifBlank { defaults.cardBackgroundColorHex },
-            cardBackgroundAlphaPercent = o.optInt("cardBackgroundAlphaPercent", defaults.cardBackgroundAlphaPercent)
+            cardBackgroundAlphaPercent = o.optInt("cardBackgroundAlphaPercent", defaults.cardBackgroundAlphaPercent),
+            // v2.5.18: 音楽プレーヤー左端のボタンの割り当て（無い旧 JSON は既定のシャッフル）
+            playerLeftButtonAction = PlayerLeftButtonAction.fromName(o.optString("playerLeftButtonAction", ""))
+                ?: defaults.playerLeftButtonAction
         ).sanitized()
     }
 

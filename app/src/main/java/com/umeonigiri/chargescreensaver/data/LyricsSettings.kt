@@ -199,6 +199,12 @@ object LyricsPreferencesStorage {
     /** v1.6.9: 歌詞のタイミング調整（ミリ秒。＋で早く、－で遅く）。 */
     const val KEY_TIMING_OFFSET_MS = "lyricsTimingOffsetMs"
 
+    /**
+     * v2.5.18: 歌詞の標準オフセットを 0.2秒 → 0.0秒へ移行したことを示す目印。
+     * 未移行で保存値が旧既定値（+0.20秒）ちょうどのときだけ 0 へ読み替える（[LyricsTiming.migrateLegacyDefault]）。
+     */
+    const val KEY_TIMING_DEFAULT_ZERO_MIGRATED = "lyricsTimingDefaultZeroMigrated"
+
     /** v1.9.2: 歌詞の大きさを変える範囲（`BOTH` / `PLAYER` / `MAIN`）。 */
     const val KEY_SIZE_TARGET = "lyricsSizeTarget"
 
@@ -247,8 +253,10 @@ object LyricsPreferencesStorage {
         // v2.2.9: リスクの高い提供元は既定OFF。旧バージョンの保存値からは一度だけ移行する。
         enabledProviders = readEnabledProviders(getString),
         // v1.6.9: 範囲外・刻みから外れた保存値は、読み出しのときに整える。
-        timingOffsetMs = LyricsTiming.snap(
-            getInt(KEY_TIMING_OFFSET_MS, LyricsTiming.DEFAULT_OFFSET_MS)
+        // v2.5.18: 標準（既定）を 0.0秒へ統一。旧既定値（+0.20秒）のままの保存値は一度だけ 0 へ移行する。
+        timingOffsetMs = LyricsTiming.migrateLegacyDefault(
+            savedMs = LyricsTiming.snap(getInt(KEY_TIMING_OFFSET_MS, LyricsTiming.DEFAULT_OFFSET_MS)),
+            migrated = getBoolean(KEY_TIMING_DEFAULT_ZERO_MIGRATED, false)
         ),
         // v1.9.2: 歌詞の大きさ（未保存・範囲外の値は既定値／刻みへ整える）
         sizeTarget = enumOrDefault(name = getString(KEY_SIZE_TARGET), fallback = LyricsSizeTarget.DEFAULT),
@@ -292,7 +300,9 @@ object LyricsPreferencesStorage {
         KEY_BOLD_CURRENT to preferences.boldCurrent,
         KEY_INTERLUDE_DOTS to preferences.showInterludeDots,
         // v2.3.17: 保存済みの false も true で上書きする（提供元表記は常に表示）。
-        KEY_ATTRIBUTION to true
+        KEY_ATTRIBUTION to true,
+        // v2.5.18: 標準オフセット 0.0秒への移行は一度で済ませる。
+        KEY_TIMING_DEFAULT_ZERO_MIGRATED to true
     )
 
     /** v1.6.9: 数値の設定（歌詞のタイミング調整・v1.9.2 の歌詞の大きさ）。 */

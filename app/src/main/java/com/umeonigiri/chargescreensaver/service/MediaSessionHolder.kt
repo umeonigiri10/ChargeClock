@@ -1029,6 +1029,110 @@ object MediaSessionHolder {
         sendSkip(MediaCommand.PREVIOUS)
     }
 
+    // ---- シャッフル・リピート（v2.5.18） ---------------------------------------
+
+    private val _playerModes = MutableStateFlow(PlayerModeState())
+
+    /** v2.5.18: 最後に送ったシャッフル・リピートの状態（画面のボタンのハイライト用）。 */
+    val playerModes: StateFlow<PlayerModeState> = _playerModes.asStateFlow()
+
+    /**
+     * v2.5.18: 再生中アプリのシャッフルを切り替える（オフ ⇄ オン）。
+     *
+     * Android 標準の `MediaController` にシャッフルの公開メソッドが無いため、
+     * MediaSessionCompat / media3 が公式クライアントとのあいだで使うカスタムアクション
+     * （[MediaModeControl.CUSTOM_ACTION_SET_SHUFFLE_MODE]）を送る。セッションが
+     * `PlaybackState.actions` にシャッフル対応のビットを宣言しているときだけ、送った値を
+     * 画面の状態（[playerModes]）へ反映する。対応していないアプリでも例外は投げず、
+     * 何も起きない（ログに「非対応の可能性」と残す）。
+     */
+    fun toggleShuffle() {
+        val state = _state.value
+        val target = commandTargets(state).firstOrNull()
+        val pkg = target?.let { packageOf(it) } ?: state.packageName
+        val prev = _playerModes.value
+        val sameSession = pkg.isNotEmpty() && prev.packageName == pkg
+        if (target == null) {
+            MediaControlLog.record("シャッフル → セッションなし")
+            return
+        }
+        val currentOn = sameSession && prev.shuffleEnabled
+        val nextOn = MediaModeControl.nextShuffleOn(currentOn)
+        val nextMode = MediaModeControl.nextShuffleMode(currentOn)
+        val actions = runCatching { target.playbackState?.actions ?: 0L }.getOrDefault(0L)
+        val supported = MediaModeControl.supportsShuffle(actions)
+        val extras = Bundle().apply {
+            putInt(MediaModeControl.ARGUMENT_SHUFFLE_MODE, nextMode)
+        }
+        val sent = runCatching {
+            target.transportControls.sendCustomAction(
+                MediaModeControl.CUSTOM_ACTION_SET_SHUFFLE_MODE,
+                extras
+            )
+        }.isSuccess
+        MediaControlLog.record(
+            "シャッフル ${if (nextOn) "オン" else "オフ"} → ${packageOf(target)} (" +
+                when {
+                    !sent -> "送れず"
+                    supported -> "送信"
+                    else -> "送信・非対応の可能性"
+                } + ")"
+        )
+        if (sent && supported) {
+            _playerModes.value = PlayerModeState(
+                packageName = pkg,
+                shuffleEnabled = nextOn,
+                repeatMode = if (sameSession) prev.repeatMode else MediaModeControl.REPEAT_MODE_NONE
+            )
+        }
+    }
+
+    /**
+     * v2.5.18: 再生中アプリのリピートを切り替える（オフ → 全曲 → 1曲 → オフ）。
+     *
+     * シャッフルと同じく [MediaModeControl.CUSTOM_ACTION_SET_REPEAT_MODE] を送る。
+     * 対応を宣言していないアプリでは何も起きず、例外も投げない。
+     */
+    fun cycleRepeat() {
+        val state = _state.value
+        val target = commandTargets(state).firstOrNull()
+        val pkg = target?.let { packageOf(it) } ?: state.packageName
+        val prev = _playerModes.value
+        val sameSession = pkg.isNotEmpty() && prev.packageName == pkg
+        if (target == null) {
+            MediaControlLog.record("リピート → セッションなし")
+            return
+        }
+        val currentMode = if (sameSession) prev.repeatMode else MediaModeControl.REPEAT_MODE_NONE
+        val nextMode = MediaModeControl.nextRepeatMode(currentMode)
+        val actions = runCatching { target.playbackState?.actions ?: 0L }.getOrDefault(0L)
+        val supported = MediaModeControl.supportsRepeat(actions)
+        val extras = Bundle().apply {
+            putInt(MediaModeControl.ARGUMENT_REPEAT_MODE, nextMode)
+        }
+        val sent = runCatching {
+            target.transportControls.sendCustomAction(
+                MediaModeControl.CUSTOM_ACTION_SET_REPEAT_MODE,
+                extras
+            )
+        }.isSuccess
+        MediaControlLog.record(
+            "${MediaModeControl.repeatLabel(nextMode)} → ${packageOf(target)} (" +
+                when {
+                    !sent -> "送れず"
+                    supported -> "送信"
+                    else -> "送信・非対応の可能性"
+                } + ")"
+        )
+        if (sent && supported) {
+            _playerModes.value = PlayerModeState(
+                packageName = pkg,
+                shuffleEnabled = if (sameSession) prev.shuffleEnabled else false,
+                repeatMode = nextMode
+            )
+        }
+    }
+
     // ---- 操作の送信（v1.3.3） ------------------------------------------------
 
     /**
