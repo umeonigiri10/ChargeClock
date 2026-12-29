@@ -83,8 +83,8 @@ android {
         applicationId = "com.umeonigiri.chargescreensaver"
         minSdk = 26
         targetSdk = 37
-        versionCode = 196
-        versionName = "2.5.5"
+        versionCode = 197
+        versionName = "2.5.6"
 
         val escapedContact = lyricsContactEmail
             .replace("\\", "\\\\")
@@ -171,8 +171,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    // v2.5.5: 12時間おきのバックグラウンド更新チェック（WorkManager）
-    implementation("androidx.work:work-runtime-ktx:2.10.5")
+    // v2.5.6: バックグラウンド更新チェックは Android 標準の JobScheduler を使う。
+    //   v2.5.5 で足した androidx.work:work-runtime-ktx:2.10.5 は、リリースビルドの R8 が
+    //   Room 生成クラス（androidx.work.impl.WorkDatabase_Impl）のコンストラクタを消してしまい、
+    //   起動時に WorkManager の初期化が失敗してアプリが起動直後にクラッシュしたため外した。
 
     // Compose BOM 2026.11.01 は Compose UI 1.13.0 を指し、compileSdk 37.1 が必要になる。
     // AGP 9.1 は API 37.0 までのため、material3 1.5.0 が要求する Compose 1.12 系を直接指定する。

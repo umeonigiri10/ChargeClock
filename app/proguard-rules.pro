@@ -9,6 +9,8 @@
 -keep class com.umeonigiri.chargescreensaver.MainActivity { *; }
 -keep class com.umeonigiri.chargescreensaver.service.ChargeDreamService { *; }
 -keep class com.umeonigiri.chargescreensaver.service.MediaNotificationListenerService { *; }
+# v2.5.6: JobScheduler がクラス名でバインドする更新チェック用 JobService
+-keep class com.umeonigiri.chargescreensaver.service.UpdateCheckJobService { *; }
 
 # enum の name()/valueOf() は SharedPreferences に色モード名を保存するのに使う
 -keepclassmembers enum * {

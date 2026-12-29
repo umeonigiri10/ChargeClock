@@ -3,6 +3,14 @@
 ChargeClock の主な変更履歴です。公開準備用のドラフトであり、日付・表現は公開前に整える必要があります。
 細かな内部変更・テストのみの変更は省略しています。完全な履歴は開発本家（Private）にあります。
 
+## v2.5.6
+
+- **起動直後クラッシュ（v2.5.5）を緊急修正**：v2.5.5 で追加した WorkManager が、リリースビルドの R8 で Room 生成クラス（`androidx.work.impl.WorkDatabase_Impl`）のコンストラクタを削除され、アプリ起動時に `WorkManagerInitializer` が `RuntimeException: Cannot find implementation for androidx.work.impl.WorkDatabase. WorkDatabase_Impl does not exist` で落ちて起動できなくなっていました。
+- **バックグラウンド更新チェックを Android 標準の JobScheduler に置換**：WorkManager / Room への依存を外し、`UpdateCheckJobService`（`JobService`）＋`UpdateCheckScheduler`（12 時間おき・ネット接続時のみ・同じジョブ ID `5502` は再登録しない）にしました。更新通知（チャンネル `updates`「アプリの更新」・同じ版は再通知しない・タップで更新ダイアログを開く）はそのまま維持しています。
+- **起動を守るガード**：バックグラウンド処理（`UpdateCheckScheduler.schedule()`・`UpdateBackgroundCheck.run()`・`UpdateRepository.onResume()`）は例外をすべて内側で握りつぶし、失敗してもアプリの起動・表示を止めません。
+- v2.5.5 のアイコン刷新（スレートネイビー×シアン）と、更新後に「更新してください」が引っ込むキャッシュ修正はそのまま入っています。
+- versionCode 197
+
 ## v2.5.5
 
 - **アプリアイコンの配色を刷新**：黒地＋琥珀色ピル（v2.5.3）をやめ、深いスレートネイビー（`#0F172A`）の背景に白い稲妻、右下に落ち着いたシアン（`#0E7490`）の角丸タグ＋白文字の `DEV` に変更しました。セーフゾーン（直径 66dp 円）内に収め、スクワークル・円形・角丸スクエア・48px の小サイズでも視認できます。更新通知用の白一色モノクロ小アイコン `ic_stat_update` を追加しました。

@@ -95,13 +95,15 @@ object UpdateRepository {
      * 現在の版と同じか古ければ即座に破棄して「最新」に切り替える（カード・ダイアログを引っ込める）。
      */
     fun onResume(context: Context) {
-        val appContext = context.applicationContext ?: context
-        loadFromPrefsIfNeeded(appContext)
-        reconcileAndPersist(appContext)
+        runCatching {
+            val appContext = context.applicationContext ?: context
+            loadFromPrefsIfNeeded(appContext)
+            reconcileAndPersist(appContext)
+        }
     }
 
     /**
-     * v2.5.5: バックグラウンドの定期チェック（UpdateCheckWorker）の結果を保存して画面へ反映する。
+     * v2.5.5: バックグラウンドの定期チェック（v2.5.6 から UpdateCheckJobService / UpdateBackgroundCheck）の結果を保存して画面へ反映する。
      * @param available 新しい版があるときだけ更新先情報、無ければ null。
      */
     fun applyBackgroundResult(context: Context, available: UpdateInfo?) {

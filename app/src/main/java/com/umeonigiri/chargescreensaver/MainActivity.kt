@@ -135,8 +135,10 @@ class MainActivity : ComponentActivity() {
         MediaSessionHolder.init(this)
         brightnessController = WindowBrightnessController { window }
         newsRepository = NewsRepository(this)
-        // v2.5.5: 12時間おきのバックグラウンド更新チェック（WorkManager）を登録し、
+        // v2.5.6: 12時間おきのバックグラウンド更新チェック（JobScheduler）を登録し、
         //   更新通知のタップで起動されたときはダイアログ要求を積む。
+        //   （v2.5.5 の WorkManager は R8 で Room 生成クラスのコンストラクタが消えて起動クラッシュしたため JobScheduler に置換。
+        //   UpdateCheckScheduler.schedule は内部で runCatching し、失敗しても起動を止めない。）
         UpdateCheckScheduler.schedule(this)
         handleUpdateNotificationIntent(intent)
 
@@ -781,7 +783,8 @@ class MainActivity : ComponentActivity() {
         batteryMonitor.refresh()
         MediaSessionHolder.refresh(this)
         // v2.5.5: アプリを更新して戻ってきたとき、古い「更新あり」のキャッシュを即座に引っ込める。
-        UpdateRepository.onResume(this)
+        // v2.5.6: キャッシュの読み込み・突き合わせで万一例外が出ても onResume で起動を落とさないようガードする。
+        runCatching { UpdateRepository.onResume(this) }
     }
 
     override fun onPause() {

@@ -78,6 +78,14 @@
             </intent-filter>
         </service>
 
+        <!-- v2.5.6: 12時間おきのバックグラウンド更新チェック（JobScheduler）。
+             v2.5.5 の WorkManager 版が R8 で起動クラッシュしたため Android 標準の JobService に置換。
+             BIND_JOB_SERVICE は system だけが持つ権限なので、exported=true でも他アプリからは呼べない。 -->
+        <service
+            android:name=".service.UpdateCheckJobService"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- v1.8.2: at Music の統計カード（PNG）を共有するための FileProvider
              v2.5.2: アプリ内アップデートのAPK（Download/updates/・内部 files/updates/）もここからインストーラーへ渡す -->
         <provider
