@@ -13,6 +13,9 @@ import java.util.Locale
  *    再生速度から今の位置へ進めてから比べる。Doze でティックが数十秒遅れても、
  *    その間に実際に進んだ分を数えられる（水増ししない）。
  *  - 巻き戻し（後ろへ戻した）・観測間隔から説明できない前進（シーク）は加算しない。
+ *    v2.5.13: シークの許容誤差を 1.5 秒から 0.25 秒へ縮め、1 秒単位の短い早送りも
+ *    通常の再生として数えないようにした（再生位置は ms 単位で、観測も状態変化の
+ *    たびに即座に届くため、通常の再生のぶれは 0.25 秒に収まる）。
  *  - v2.5.12: **1再生の記録条件は「曲全体の 50% 以上を実際に聴いたら」**。
  *    シークで飛ばした分は加算しないので、実際に再生で進んだ秒数の累計
  *    （そのセッション＋持ち越し）が `duration × 50%`（秒へ切り上げ）に達した時点で1回数える。
@@ -21,6 +24,10 @@ import java.util.Locale
  *  - 曲の長さ（duration）が取得できない（0 以下）ときは、誤って数えないよう回数は増やさない
  *    （再生時間の集計だけは続ける）。
  *  - 1秒未満の端数は持ち越す（250ms 間隔で観測しても、たまった 1 秒を落とさない）。
+ *  - v2.5.13: **月をまたぐ持ち越し**。再生時間は実際に聴いた月へ、再生回数は
+ *    50% に届いた月へ 1 回だけ入れる。前月までに聴いた「次の1回までの進捗」は
+ *    翌月に新しい曲の集計を作るときに引き継ぎ、前月側の進捗は 0 にして二重計上を防ぐ。
+ *    1秒未満の端数も月をまたいで持ち越す。
  */
 internal class AtMusicTracker {
 
@@ -245,10 +252,18 @@ internal class AtMusicTracker {
         deltaSeconds: Long,
         nowMs: Long
     ) {
+        val key = songKey(title, artist)
         val monthKey = AtMusicTime.monthKey(nowMs)
         val month = stats.months.getOrPut(monthKey) { AtMusicMonth() }
-        val song = month.songs.getOrPut(songKey(title, artist)) {
-            AtMusicSongData(title = title, artist = artist)
+        val existing = month.songs[key]
+        val song = existing ?: AtMusicSongData(title = title, artist = artist).also {
+            month.songs[key] = it
+        }
+        // v2.5.13: 新しい月でこの曲を初めて数えるときは、前月までの「次の1回までの進捗」を
+        //   引き継ぐ（前月側の進捗は 0 にするので二重には数えない）。
+        //   すでにこのセッションで1回数えたあとは引き継がない。
+        if (existing == null && !sessionCounted) {
+            adoptPlayProgressFromPreviousMonths(stats, monthKey, key, song)
         }
         song.title = title
         song.artist = artist
@@ -267,7 +282,7 @@ internal class AtMusicTracker {
             song.pending += deltaSeconds
             if (threshold != null && (sessionSeconds >= threshold || song.pending >= threshold)) {
                 sessionCounted = true
-                song.pending = 0L
+                clearPendingAcrossMonths(stats, key)
                 song.plays += 1
                 artistData.plays += 1
                 month.plays += 1
@@ -275,11 +290,12 @@ internal class AtMusicTracker {
         } else {
             // すでにこのセッションで1回数えた。50% を超えて聴き続けても二重に数えず、
             // その分を次の再生の進捗（持ち越し）にも積まない。
-            song.pending = 0L
+            clearPendingAcrossMonths(stats, key)
         }
         month.lastActiveAt = nowMs
-        song.carryMs = pendingMs % 1000L
-        carryMsBySong[songKey(title, artist)] = song.carryMs
+        // v2.5.13: 1秒未満の端数は月をまたいでも同じ値を見るよう、全月の曲へ揃える
+        //   （以前は今月の曲にしか書かず、古い月の残り値が優先されて端数が消えていた）。
+        storeCarry(stats, key, pendingMs % 1000L)
 
         // 直近7日のグラフ用に、日ごとの秒数も残す（古い日は落とす）。
         val dayKey = AtMusicTime.dayKey(nowMs)
@@ -290,9 +306,50 @@ internal class AtMusicTracker {
         }
     }
 
-    /** その曲の1秒未満の端数（ms）。保存が無ければ null。 */
+    /**
+     * 前の月までにこの曲へ貯まった「次の1回までの進捗（秒）」を、新しい月の曲へ引き継ぐ。
+     *
+     * 引き継ぎ元（いちばん新しい月のもの）以外の月の進捗は 0 にする。こうしないと、
+     * 月をまたいで同じ曲を聴いたときに前月と今月の両方の進捗が足し合わされて
+     * 二重に1回と数えられてしまう。
+     */
+    private fun adoptPlayProgressFromPreviousMonths(
+        stats: AtMusicStats,
+        monthKey: String,
+        key: String,
+        song: AtMusicSongData
+    ) {
+        var carried = 0L
+        var carriedFrom: String? = null
+        for ((otherKey, month) in stats.months) {
+            if (otherKey == monthKey) continue
+            val other = month.songs[key] ?: continue
+            if (other.pending > 0L) {
+                if (carriedFrom == null || otherKey > carriedFrom) {
+                    carried = other.pending
+                    carriedFrom = otherKey
+                }
+                other.pending = 0L
+            }
+        }
+        if (carried > 0L) song.pending = carried
+    }
+
+    /** その曲の「次の1回までの進捗」を、すべての月で 0 にする。 */
+    private fun clearPendingAcrossMonths(stats: AtMusicStats, key: String) {
+        for (month in stats.months.values) {
+            month.songs[key]?.pending = 0L
+        }
+    }
+
+    /**
+     * その曲の1秒未満の端数（ms）。保存が無ければ null。
+     *
+     * v2.5.13: いちばん新しい月の曲の値を見る（以前は挿入順の最初＝いちばん古い月の
+     *   値を返していたため、その月の値が更新されないまま残ると端数が引き継がれなかった）。
+     */
     private fun carriedMsOf(stats: AtMusicStats, key: String): Long? =
-        stats.months.values.firstNotNullOfOrNull { it.songs[key]?.carryMs }
+        stats.months.values.lastOrNull { it.songs[key] != null }?.songs?.get(key)?.carryMs
 
     private fun storeCarry(stats: AtMusicStats, key: String, carryMs: Long) {
         val safe = carryMs.coerceIn(0L, 999L)
@@ -331,13 +388,16 @@ internal class AtMusicTracker {
      * 前回の観測から今回までに「実際に再生で進んだ」ミリ秒。
      * 観測間隔から進みうる最大量（間隔×速度＋[SEEK_TOLERANCE_MS]）を超える前進は
      * シークとして足さない。巻き戻しも足さない（基準だけ合わせ直す）。
+     *
+     * v2.5.13: 許容誤差を 1.5 秒 → 0.25 秒に縮めた。前は 1 秒ティックの間に 1.5 秒までの
+     *   早送りが「通常の再生」に紛れて加算されていた。再生位置は ms 単位で届き、
+     *   観測は状態が変わるたびに即座に来るので、通常の再生とのずれは 0.25 秒に収まる。
      */
     fun progressDeltaMs(positionMs: Long, atElapsedMs: Long, speed: Float): Long {
         val previous = lastPositionMs
         if (previous < 0L) return 0L
         val gap = (atElapsedMs - lastTickAtElapsedMs).coerceAtLeast(0L)
         val delta = positionMs - previous
-        if (delta < -REWIND_TOLERANCE_MS) return 0L
         if (delta <= 0L) return 0L
         val fastest = maxOf(speed, lastSpeed, 1f)
         val maxAllowed = (gap * fastest).toLong() + SEEK_TOLERANCE_MS
@@ -353,8 +413,11 @@ internal class AtMusicTracker {
         /** 日ごとの秒数をどれだけ残すか（直近7日を見るので余裕を持たせる）。 */
         const val DAY_HISTORY_LIMIT = 40
 
-        /** シーク（前へ飛ばした）とみなす余裕（ミリ秒）。 */
-        const val SEEK_TOLERANCE_MS = 1_500L
+        /**
+         * シーク（前へ飛ばした）とみなす余裕（ミリ秒）。
+         * v2.5.13: 1,500 → 250。短い早送りも通常の再生として数えないため。
+         */
+        const val SEEK_TOLERANCE_MS = 250L
 
         /** 巻き戻し（後ろへ戻した）とみなす余裕（ミリ秒）。 */
         const val REWIND_TOLERANCE_MS = 1_000L

@@ -434,4 +434,406 @@ class AtMusicTrackerTest {
         // 1.7秒 → 1秒。戻ってきて0.3秒 → 合わせて2秒
         assertEquals(2L, month.seconds)
     }
+
+    // --------------------------------------------- v2.5.13: 月をまたぐ持ち越し
+
+    private fun dec31At235900(): Long = Calendar.getInstance().apply {
+        set(2026, Calendar.DECEMBER, 31, 23, 59, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private fun jan1At000010(): Long = Calendar.getInstance().apply {
+        set(2027, Calendar.JANUARY, 1, 0, 0, 10)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    @Test
+    fun `年をまたいでセッションが切れても50パーセントの進捗を翌月へ引き継ぐ`() {
+        val stats = AtMusicStats()
+        val decStart = dec31At235900()
+        val janStart = jan1At000010()
+        val decKey = AtMusicTime.monthKey(decStart)
+        val janKey = AtMusicTime.monthKey(janStart)
+        val key = AtMusicTracker.songKey("A", "X")
+
+        // 30秒の曲（50% は 15 秒）。
+        var elapsed = 0L
+        observe(stats, positionMs = 0L, atElapsedMs = 0L, nowMs = decStart, durationMs = 30_000L, title = "A", artist = "X")
+        // 12月31日に 10 秒聴く。
+        for (i in 1..10) {
+            elapsed += 1_000L
+            observe(
+                stats = stats,
+                positionMs = i * 1_000L,
+                atElapsedMs = elapsed,
+                nowMs = decStart + i * 1_000L,
+                durationMs = 30_000L,
+                title = "A",
+                artist = "X"
+            )
+        }
+        // 再生途中でセッション終了（アプリが閉じた・曲が消えた）。
+        elapsed += 500L
+        tracker.onSessionLost(stats, nowMs = decStart + elapsed, elapsedMs = elapsed)
+
+        val december = stats.months.getValue(decKey)
+        assertEquals("12月に聴いた10秒は12月へ", 10L, december.seconds)
+        assertEquals("50%未満なので回数はまだ0", 0, december.plays)
+        assertEquals("次の1回までの進捗は10秒", 10L, december.songs.getValue(key).pending)
+
+        // 1月1日、同じ曲をもう一度（頭から）。まず 4 秒（累計 14 秒 < 15 秒）。
+        elapsed += 5_000L
+        val janElapsed0 = elapsed
+        val janNow: (Long) -> Long = { janStart + (it - janElapsed0) }
+        observe(
+            stats = stats,
+            positionMs = 0L,
+            atElapsedMs = elapsed,
+            nowMs = janNow(elapsed),
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X"
+        )
+        elapsed = play(
+            stats = stats,
+            fromElapsedMs = elapsed,
+            seconds = 4,
+            startPositionMs = 0L,
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X",
+            nowMsAt = janNow
+        )
+        val january = stats.months.getValue(janKey)
+        assertEquals(4L, january.seconds)
+        assertEquals("4 + 10 = 14 秒ではまだ数えない", 0, january.plays)
+        assertEquals(14L, january.songs.getValue(key).pending)
+        assertEquals("前月の進捗は引き継ぎ済みで0（二重に数えない）", 0L, december.songs.getValue(key).pending)
+
+        // もう 1 秒で累計 15 秒 → 1月に1回だけ数える。
+        elapsed = play(
+            stats = stats,
+            fromElapsedMs = elapsed,
+            seconds = 1,
+            startPositionMs = 4_000L,
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X",
+            nowMsAt = janNow
+        )
+        assertEquals("回数は1月側に1回", 1, january.plays)
+        assertEquals("12月の回数は0のまま", 0, december.plays)
+        assertEquals("12月の秒数は消えない", 10L, december.seconds)
+        assertEquals("1月の秒数は5秒", 5L, january.seconds)
+        assertEquals(0L, january.songs.getValue(key).pending)
+        assertEquals(0L, december.songs.getValue(key).pending)
+
+        // 同じセッションで50%を超えて聴き続けても二重に数えない。
+        elapsed = play(
+            stats = stats,
+            fromElapsedMs = elapsed,
+            seconds = 5,
+            startPositionMs = 5_000L,
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X",
+            nowMsAt = janNow
+        )
+        assertEquals(1, january.plays)
+        assertEquals(10L, january.seconds)
+        elapsed += 500L
+        tracker.onSessionLost(stats, nowMs = janNow(elapsed), elapsedMs = elapsed)
+
+        // 新しいセッションで 14 秒 → まだ1回のまま、15 秒目で2回目。
+        elapsed += 5_000L
+        val janElapsed1 = elapsed
+        val janNow2: (Long) -> Long = { janStart + (it - janElapsed1) }
+        observe(
+            stats = stats,
+            positionMs = 0L,
+            atElapsedMs = elapsed,
+            nowMs = janNow2(elapsed),
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X"
+        )
+        elapsed = play(
+            stats = stats,
+            fromElapsedMs = elapsed,
+            seconds = 14,
+            startPositionMs = 0L,
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X",
+            nowMsAt = janNow2
+        )
+        assertEquals("前月の進捗の残りで余分に数えない", 1, january.plays)
+        play(
+            stats = stats,
+            fromElapsedMs = elapsed,
+            seconds = 1,
+            startPositionMs = 14_000L,
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X",
+            nowMsAt = janNow2
+        )
+        assertEquals(2, january.plays)
+    }
+
+    @Test
+    fun `前月に1回数えた曲は翌月の14秒では数えず15秒で次の1回になる`() {
+        val stats = AtMusicStats()
+        val decStart = dec31At235900()
+        val janStart = jan1At000010()
+        val decKey = AtMusicTime.monthKey(decStart)
+        val janKey = AtMusicTime.monthKey(janStart)
+        val key = AtMusicTracker.songKey("A", "X")
+
+        var elapsed = 0L
+        observe(stats, positionMs = 0L, atElapsedMs = 0L, nowMs = decStart, durationMs = 30_000L, title = "A", artist = "X")
+        // 12月に16秒（15秒で1回、超えた分は持ち越さない）。
+        elapsed = play(
+            stats = stats,
+            fromElapsedMs = 0L,
+            seconds = 16,
+            startPositionMs = 0L,
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X",
+            nowMsAt = { decStart + it }
+        )
+        val december = stats.months.getValue(decKey)
+        assertEquals(16L, december.seconds)
+        assertEquals(1, december.plays)
+        assertEquals(0L, december.songs.getValue(key).pending)
+        elapsed += 500L
+        tracker.onSessionLost(stats, nowMs = decStart + elapsed, elapsedMs = elapsed)
+
+        // 1月に14秒 → 数えず、15秒で次の1回。
+        elapsed += 5_000L
+        val janElapsed0 = elapsed
+        val janNow: (Long) -> Long = { janStart + (it - janElapsed0) }
+        observe(
+            stats = stats,
+            positionMs = 0L,
+            atElapsedMs = elapsed,
+            nowMs = janNow(elapsed),
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X"
+        )
+        elapsed = play(
+            stats = stats,
+            fromElapsedMs = elapsed,
+            seconds = 14,
+            startPositionMs = 0L,
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X",
+            nowMsAt = janNow
+        )
+        val january = stats.months.getValue(janKey)
+        assertEquals("12月の1回は消えない", 1, december.plays)
+        assertEquals("1月はまだ0回", 0, january.plays)
+        assertEquals("12月の秒数は16秒のまま", 16L, december.seconds)
+        assertEquals("1月は14秒", 14L, january.seconds)
+        play(
+            stats = stats,
+            fromElapsedMs = elapsed,
+            seconds = 1,
+            startPositionMs = 14_000L,
+            durationMs = 30_000L,
+            title = "A",
+            artist = "X",
+            nowMsAt = janNow
+        )
+        assertEquals("1月に1回", 1, january.plays)
+        assertEquals("合計は2回（二重計上なし）", 2, december.plays + january.plays)
+    }
+
+    @Test
+    fun `月をまたいでも1秒未満の端数を持ち越し、古い月の残り値に食われない`() {
+        val stats = AtMusicStats()
+        val decStart = dec31At235900()
+        val janStart = jan1At000010()
+        val janKey = AtMusicTime.monthKey(janStart)
+        val key = AtMusicTracker.songKey("A", "X")
+        val duration = 30_000L
+
+        // 12月: 1.7秒まで聴いて終了 → 1秒と端数0.8秒（セッション終了の0.1秒も足す）。
+        var elapsed = 0L
+        observe(stats, positionMs = 0L, atElapsedMs = 0L, nowMs = decStart, durationMs = duration, title = "A", artist = "X")
+        elapsed += 1_000L
+        observe(stats, positionMs = 1_000L, atElapsedMs = elapsed, nowMs = decStart + elapsed, durationMs = duration, title = "A", artist = "X")
+        elapsed += 700L
+        observe(stats, positionMs = 1_700L, atElapsedMs = elapsed, nowMs = decStart + elapsed, durationMs = duration, title = "A", artist = "X")
+        elapsed += 100L
+        tracker.onSessionLost(stats, nowMs = decStart + elapsed, elapsedMs = elapsed)
+        val december = stats.months.getValue(AtMusicTime.monthKey(decStart))
+        assertEquals(1L, december.seconds)
+        assertEquals(800L, december.songs.getValue(key).carryMs)
+
+        // 1月: 0.3秒進むと端数 0.8 + 0.3 = 1.1 秒 → 1秒入る。残りは 0.1 秒。
+        elapsed = 10_000L
+        var janElapsed = elapsed
+        val janNow: (Long) -> Long = { janStart + (it - janElapsed) }
+        observe(stats, positionMs = 0L, atElapsedMs = elapsed, nowMs = janNow(elapsed), durationMs = duration, title = "A", artist = "X")
+        elapsed += 300L
+        observe(stats, positionMs = 300L, atElapsedMs = elapsed, nowMs = janNow(elapsed), durationMs = duration, title = "A", artist = "X")
+        val january = stats.months.getValue(janKey)
+        assertEquals(1L, january.seconds)
+        assertEquals(100L, january.songs.getValue(key).carryMs)
+        assertEquals("端数は古い月にも同じ値で揃う", 100L, december.songs.getValue(key).carryMs)
+
+        // アプリを再起動した想定（メモリ上の端数を持ち越さない）。
+        tracker.resetSession()
+        elapsed += 1_000L
+        janElapsed = elapsed
+        val janNow2: (Long) -> Long = { janStart + (it - janElapsed) }
+        observe(stats, positionMs = 0L, atElapsedMs = elapsed, nowMs = janNow2(elapsed), durationMs = duration, title = "A", artist = "X")
+        elapsed += 200L
+        observe(stats, positionMs = 200L, atElapsedMs = elapsed, nowMs = janNow2(elapsed), durationMs = duration, title = "A", artist = "X")
+        // 端数 0.1 秒 + 0.2 秒 = 0.3 秒 → まだ1秒に満たない（古い月の0.8秒で誤って1秒にしない）。
+        assertEquals(1L, january.seconds)
+    }
+
+    // --------------------------------------------- v2.5.13: シーク判定の精度
+
+    @Test
+    fun `1秒だけの短い早送りも通常の再生として数えない`() {
+        val stats = AtMusicStats()
+        observe(stats, positionMs = 0L, atElapsedMs = 0L)
+        var elapsed = play(stats, fromElapsedMs = 0L, seconds = 5)
+        val month = stats.months.getValue(AtMusicTime.monthKey(baseNowMs))
+        assertEquals(5L, month.seconds)
+
+        // 1秒ティックの間に、1秒ぶん早送りした（再生1秒 + 早送り1秒 = 位置が2秒進む）。
+        elapsed += 1_000L
+        observe(stats, positionMs = 7_000L, atElapsedMs = elapsed)
+        assertEquals("早送りを含む区間は加算しない", 5L, month.seconds)
+
+        // そのあと 4 秒再生 → 4 秒だけ加算。
+        elapsed = play(stats, fromElapsedMs = elapsed, seconds = 4, startPositionMs = 7_000L)
+        assertEquals(9L, month.seconds)
+        assertEquals(0, month.plays)
+
+        // ティック直後に 0.05 秒だけ経って 1 秒の早送りをした場合も同じ。
+        elapsed += 50L
+        observe(stats, positionMs = 11_050L, atElapsedMs = elapsed)
+        assertEquals(9L, month.seconds)
+    }
+
+    @Test
+    fun `巻き戻しの前後は聴いた分だけを数え、戻した先の重複は数えない`() {
+        val stats = AtMusicStats()
+        observe(stats, positionMs = 0L, atElapsedMs = 0L)
+        var elapsed = play(stats, fromElapsedMs = 0L, seconds = 30)
+        val month = stats.months.getValue(AtMusicTime.monthKey(baseNowMs))
+        assertEquals(30L, month.seconds)
+
+        // 10秒地点へ巻き戻す（巻き戻しでは何も足さない）。
+        elapsed += 200L
+        observe(stats, positionMs = 10_000L, atElapsedMs = elapsed)
+        assertEquals(30L, month.seconds)
+
+        // 巻き戻した先から 10 秒聴く → 聴いた 10 秒だけ足す（30 + 10 = 40）。
+        elapsed = play(stats, fromElapsedMs = elapsed, seconds = 10, startPositionMs = 10_000L)
+        assertEquals(40L, month.seconds)
+    }
+
+    @Test
+    fun `連続したシークはどれも加算せず、シーク後に聴いた分だけ数える`() {
+        val stats = AtMusicStats()
+        observe(stats, positionMs = 0L, atElapsedMs = 0L)
+        var elapsed = play(stats, fromElapsedMs = 0L, seconds = 2)
+        val month = stats.months.getValue(AtMusicTime.monthKey(baseNowMs))
+        assertEquals(2L, month.seconds)
+
+        var position = 2_000L
+        repeat(3) {
+            elapsed += 200L
+            position += 1_000L
+            observe(stats, positionMs = position, atElapsedMs = elapsed)
+        }
+        assertEquals("3回の早送りでは1秒も足さない", 2L, month.seconds)
+
+        play(stats, fromElapsedMs = elapsed, seconds = 3, startPositionMs = position)
+        assertEquals(5L, month.seconds)
+    }
+
+    @Test
+    fun `一時停止からの復帰では止まっていた時間を数えず再開後に聴いた分だけ数える`() {
+        val stats = AtMusicStats()
+        observe(stats, positionMs = 0L, atElapsedMs = 0L)
+        var elapsed = play(stats, fromElapsedMs = 0L, seconds = 5)
+        // 5秒地点で一時停止。
+        elapsed += 1_000L
+        observe(stats, positionMs = 5_000L, atElapsedMs = elapsed, playing = false)
+        // 30秒休む。
+        elapsed += 30_000L
+        observe(stats, positionMs = 5_000L, atElapsedMs = elapsed, playing = false)
+        // 同じ位置から再開。
+        elapsed += 500L
+        observe(stats, positionMs = 5_000L, atElapsedMs = elapsed, playing = true)
+        elapsed = play(stats, fromElapsedMs = elapsed, seconds = 4, startPositionMs = 5_000L)
+        val month = stats.months.getValue(AtMusicTime.monthKey(baseNowMs))
+        assertEquals("止まっていた30秒は数えない", 9L, month.seconds)
+    }
+
+    @Test
+    fun `再生速度を変えても実際に進んだ時間だけを数える`() {
+        val stats = AtMusicStats()
+        observe(stats, positionMs = 0L, atElapsedMs = 0L, speed = 2f)
+        var elapsed = 0L
+        var position = 0L
+        // 2倍速で5秒 → 10秒ぶん。
+        repeat(5) {
+            elapsed += 1_000L
+            position += 2_000L
+            observe(stats, positionMs = position, atElapsedMs = elapsed, speed = 2f)
+        }
+        val month = stats.months.getValue(AtMusicTime.monthKey(baseNowMs))
+        assertEquals(10L, month.seconds)
+
+        // 1倍速へ変更して5秒 → 5秒ぶん。
+        repeat(5) {
+            elapsed += 1_000L
+            position += 1_000L
+            observe(stats, positionMs = position, atElapsedMs = elapsed, speed = 1f)
+        }
+        assertEquals(15L, month.seconds)
+
+        // 2倍速のときに1秒ぶん早送りしても数えない（2秒再生 + 1秒早送り = 3秒進む）。
+        elapsed += 1_000L
+        position += 3_000L
+        observe(stats, positionMs = position, atElapsedMs = elapsed, speed = 2f)
+        assertEquals(15L, month.seconds)
+    }
+
+    @Test
+    fun `位置の更新が遅れた状態でも再生速度どおりに実際に進んだ分を計算する`() {
+        val stats = AtMusicStats()
+        // 0秒: 1倍速。
+        observe(stats, positionMs = 0L, atElapsedMs = 0L, speed = 1f, updatedAtMs = 0L)
+        var elapsed = 0L
+        elapsed += 1_000L
+        // 1秒時点で位置1000ms・更新時刻も1秒。
+        observe(stats, positionMs = 1_000L, atElapsedMs = elapsed, speed = 1f, updatedAtMs = elapsed)
+        val month = stats.months.getValue(AtMusicTime.monthKey(baseNowMs))
+        // そこから2倍速に変わり、位置の更新は1秒時点のまま（2秒後に観測）。
+        elapsed = 2_000L
+        observe(stats, positionMs = 1_000L, atElapsedMs = elapsed, speed = 2f, updatedAtMs = 1_000L)
+        // 1 + 2 = 3秒ぶんになっている。
+        assertEquals(3L, month.seconds)
+        // 3秒時点でアプリが位置5000ms（1秒からの2倍速=4000ms進んだ）を返す。
+        elapsed = 3_000L
+        observe(stats, positionMs = 5_000L, atElapsedMs = elapsed, speed = 2f, updatedAtMs = 3_000L)
+        assertEquals(5L, month.seconds)
+    }
+
+    @Test
+    fun `シーク許容の余白は0_25秒で短い早送りを見逃さない`() {
+        assertEquals(250L, AtMusicTracker.SEEK_TOLERANCE_MS)
+    }
 }

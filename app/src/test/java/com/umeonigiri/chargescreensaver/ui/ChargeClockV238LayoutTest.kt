@@ -63,9 +63,13 @@ class ChargeClockV238LayoutTest {
         val oldArt = artSizeDp(oldInfoBlock)
         val newArt = artSizeDp(PlayerModeStyle.WIDE_LYRICS_INFO_BLOCK_DP)
 
-        // 変更前（実機 v2.3.7 のスクリーンショットと同じ 105dp 相当）
-        assertEquals(105f, oldArt, 1f)
-        // 変更後はちょうど 30dp 大きい（105dp → 135dp）
+        // 変更前（v2.3.7 当時のスクリーンショットは 105dp 相当。v2.3.16 でヘッダーが
+        //   40→44dp に伸びたため、今の同じ計算では 4dp 小さい 101dp になる）。
+        //   大切なのは「クレジットの予約（30dp）を外したぶん、ちょうど大きくなる」こと。
+        val oldExpected = tabAreaHeightDp() - PlayerModeStyle.PLAYER_TRANSPORT_HEIGHT_DP - oldInfoBlock
+        assertEquals(oldExpected, oldArt, 0.01f)
+        assertTrue("変更前は 105dp 相当より小さい: $oldArt", oldArt in 100f..106f)
+        // 変更後はちょうど 30dp 大きい（101dp → 131dp）。
         assertEquals(oldArt + PlayerModeStyle.LYRICS_CREDIT_BLOCK_DP, newArt, 0.01f)
         assertTrue("変更前より大きい: $oldArt -> $newArt", newArt > oldArt)
     }

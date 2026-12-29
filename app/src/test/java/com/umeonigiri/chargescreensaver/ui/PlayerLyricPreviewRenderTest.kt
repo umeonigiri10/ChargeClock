@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import com.umeonigiri.chargescreensaver.audio.AudioVisualizerMonitor
 import com.umeonigiri.chargescreensaver.data.AppSettings
 import com.umeonigiri.chargescreensaver.data.BatteryState
+import com.umeonigiri.chargescreensaver.data.JacketLyricsDisplay
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
 import com.umeonigiri.chargescreensaver.lyrics.TtmlParser
 import com.umeonigiri.chargescreensaver.service.MediaInfoState
@@ -83,7 +84,8 @@ class PlayerLyricPreviewRenderTest {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
                     PlayerMode(
-                        settings = AppSettings(),
+                        // v2.5.13: 1行歌詞プレビューは v2.3.15 から「1行」設定（SINGLE_LINE）のときに出る。
+                        settings = AppSettings(portraitJacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE),
                         battery = BatteryState(levelPercent = 82, isCharging = true, minutesTo100 = 24),
                         media = media(position),
                         timeText = "18:24",
@@ -132,7 +134,8 @@ class PlayerLyricPreviewRenderTest {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
                     PlayerMode(
-                        settings = AppSettings(),
+                        // v2.5.13: 1行歌詞プレビューは「1行」設定（SINGLE_LINE）のときに出る。
+                        settings = AppSettings(portraitJacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE),
                         battery = BatteryState(levelPercent = 82, isCharging = true, minutesTo100 = 24),
                         media = media(position),
                         timeText = "18:24",

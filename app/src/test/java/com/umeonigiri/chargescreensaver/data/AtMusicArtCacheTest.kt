@@ -224,4 +224,148 @@ class AtMusicArtCacheTest {
         assertNull(AtMusicArtCache.fileFor(context, "別の曲", "歌手"))
         assertFalse(AtMusicArtCache.fileName(key).endsWith(AtMusicArtCache.TEMP_SUFFIX))
     }
+
+    // ---------------------------------------- v2.5.13: 保存処理の堅牢化 --
+
+    /** エピソードのファイルとして使える小さな JPEG のバイト列。 */
+    private fun jpgBytes(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        art(16, 16).compress(Bitmap.CompressFormat.JPEG, 80, out)
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `前回の保存中に終了して残った一時ファイルは次の保存で片付ける`() {
+        val dir = AtMusicArtCache.dir(context).apply { mkdirs() }
+        val stale = File(dir, "0123456789abcdef0123.jpg" + AtMusicArtCache.TEMP_SUFFIX)
+        stale.writeBytes(byteArrayOf(1, 2, 3, 4))
+        val stale2 = File(dir, "another-old.jpg.tmp")
+        stale2.writeBytes(byteArrayOf(5, 6))
+
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+
+        assertFalse("古い一時ファイルは残さない", stale.exists())
+        assertFalse(stale2.exists())
+        val leftovers = dir.listFiles()
+            ?.filter { it.name.endsWith(AtMusicArtCache.TEMP_SUFFIX) } ?: emptyList()
+        assertTrue("一時ファイルは残らない: ${leftovers.map { it.name }}", leftovers.isEmpty())
+        assertNotNull(AtMusicArtCache.load(context, "曲", "歌手"))
+    }
+
+    @Test
+    fun `同じ曲の保存が重なっても二重に保存せず版も1回だけ上がる`() {
+        val before = AtMusicArtCache.version.value
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+
+        assertEquals(1, AtMusicArtCache.count(context))
+        assertEquals("保存は1回だけ版が上がる", before + 1, AtMusicArtCache.version.value)
+        assertNotNull(AtMusicArtCache.load(context, "曲", "歌手"))
+    }
+
+    @Test
+    fun `上限を超えたら古い画像から消え、新しい画像と最近の200枚は残る`() {
+        val dir = AtMusicArtCache.dir(context).apply { mkdirs() }
+        val bytes = jpgBytes()
+        val base = System.currentTimeMillis() - 1_000_000L
+        for (i in 0 until AtMusicArtRules.MAX_FILES) {
+            val file = File(dir, String.format("dummy%03d.jpg", i))
+            file.writeBytes(bytes)
+            file.setLastModified(base + i * 1_000L)
+        }
+        assertEquals(AtMusicArtRules.MAX_FILES, AtMusicArtCache.count(context))
+
+        AtMusicArtCache.capture(context, "新しい曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+
+        assertEquals("上限は200枚のまま", AtMusicArtRules.MAX_FILES, AtMusicArtCache.count(context))
+        assertFalse("いちばん古い1枚が消える", File(dir, "dummy000.jpg").exists())
+        assertTrue("次の古い1枚は残る", File(dir, "dummy001.jpg").exists())
+        assertNotNull("新しい画像は残る", AtMusicArtCache.fileFor(context, "新しい曲", "歌手"))
+    }
+
+    @Test
+    fun `統計リセットの直後に同じ曲が届いても新しい保存が残る`() {
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicRepository.clearAll(context)
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        AtMusicArtCache.awaitForTest()
+
+        assertNotNull("リセット後の保存は残る", AtMusicArtCache.fileFor(context, "曲", "歌手"))
+        assertNotNull(AtMusicArtCache.load(context, "曲", "歌手"))
+        assertEquals(1, AtMusicArtCache.count(context))
+    }
+
+    @Test
+    fun `大量の保存とリセットが同時に起きてもリセット後に古い保存が復活しない`() {
+        for (i in 0 until 12) {
+            AtMusicArtCache.capture(context, "曲$i", "歌手", art())
+        }
+        AtMusicRepository.clearAll(context)
+        AtMusicArtCache.awaitForTest()
+        AtMusicArtCache.awaitForTest()
+
+        assertEquals("リセット後に古い保存は残らない", 0, AtMusicArtCache.count(context))
+        val leftovers = AtMusicArtCache.dir(context).listFiles()?.map { it.name } ?: emptyList()
+        assertTrue("一時ファイルも残らない: $leftovers", leftovers.isEmpty())
+    }
+
+    @Test
+    fun `破損した画像は読み込みで削除され、次の保存で正しく作り直される`() {
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        val file = AtMusicArtCache.fileFor(context, "曲", "歌手")
+        assertNotNull(file)
+        file!!.writeBytes(byteArrayOf(0x11, 0x22, 0x33, 0x44))
+
+        assertNull("破損ファイルは読めない", AtMusicArtCache.load(context, "曲", "歌手"))
+        assertNull("破損ファイルは削除される", AtMusicArtCache.fileFor(context, "曲", "歌手"))
+
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        val decoded = AtMusicArtCache.load(context, "曲", "歌手")
+        assertNotNull("保存し直した画像を読める", decoded)
+        assertEquals(AtMusicArtRules.THUMB_PX, decoded?.width)
+    }
+
+    @Test
+    fun `破損したファイルが残っていても次の保存で上書きして直す`() {
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        val file = AtMusicArtCache.fileFor(context, "曲", "歌手")!!
+        file.writeBytes(byteArrayOf(0x55, 0x66, 0x77))
+        // アプリを再起動した想定（メモリ上の「保存済み」の印がない）。
+        AtMusicArtCache.forgetForTest()
+
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        val decoded = AtMusicArtCache.load(context, "曲", "歌手")
+        assertNotNull("破損していたファイルは作り直される", decoded)
+        assertEquals(AtMusicArtRules.THUMB_PX, decoded?.width)
+    }
+
+    @Test
+    fun `保存に失敗しても既存の正常な画像は失わない`() {
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        val file = AtMusicArtCache.fileFor(context, "曲", "歌手")!!
+        val sizeBefore = file.length()
+        assertNotNull(AtMusicArtCache.load(context, "曲", "歌手"))
+
+        // アプリ再起動後に、使い物にならない Bitmap が届いた想定。
+        AtMusicArtCache.forgetForTest()
+        val broken = art()
+        broken.recycle()
+        AtMusicArtCache.capture(context, "曲", "歌手", broken)
+        AtMusicArtCache.awaitForTest()
+
+        assertEquals("既存のファイルは残る", sizeBefore, file.length())
+        val after = AtMusicArtCache.load(context, "曲", "歌手")
+        assertNotNull("既存の正常な画像を読める", after)
+        assertEquals(AtMusicArtRules.THUMB_PX, after?.width)
+        assertEquals(1, AtMusicArtCache.count(context))
+    }
 }

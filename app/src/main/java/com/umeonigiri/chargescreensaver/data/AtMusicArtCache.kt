@@ -55,8 +55,14 @@ object AtMusicArtCache {
     private val saved = HashSet<String>()
     private val lastAttemptAt = HashMap<String, Long>()
 
-    /** いま裏スレッドで保存中の曲キー（二重に積まない／ファイル未完成を消えたと誤認しない）。 */
-    private val pending = HashSet<String>()
+    /**
+     * いま裏スレッドで保存中の曲キー → 予約したときの世代（v2.5.13）。
+     *
+     * 同じ曲を二重に積まない／ファイル未完成を消えたと誤認しないためのもの。
+     * 世代も持つのは、clear() のあとに新しく同じ曲の保存が予約されたとき、
+     * 古い保存の完了が新しい予約の印を消してしまわないようにするため。
+     */
+    private val pending = HashMap<String, Int>()
 
     private val _version = MutableStateFlow(0)
 
@@ -91,11 +97,42 @@ object AtMusicArtCache {
 
     /** 表示用に読み込む（無ければ null）。 */
     fun load(context: Context, title: String, artist: String): Bitmap? = try {
-        fileFor(context, title, artist)?.let { file ->
-            BitmapFactory.decodeFile(file.absolutePath)
+        val file = fileFor(context, title, artist)
+        if (file == null) {
+            null
+        } else {
+            val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+            if (bitmap == null) {
+                // v2.5.13: 破損した画像ファイル（途中で切れた JPEG など）は削除し、
+                //   「保存済み」の印も外して次の capture で保存し直せるようにする。
+                onCorruptFile(file, keyFor(title, artist))
+                null
+            } else {
+                bitmap
+            }
         }
     } catch (_: Throwable) {
         null
+    }
+
+    /**
+     * 復号できなかった画像ファイルを片付ける。
+     *
+     * 保存中の曲（pending）は書きかけの競合を避けるため触らない（保存が終われば
+     * 書き直され、版が上がって画面も読み直す）。
+     */
+    private fun onCorruptFile(file: File, key: String) {
+        var removed = false
+        synchronized(lock) {
+            if (key in pending) return
+            if (file.exists()) runCatching { file.delete() }
+            if (!file.exists()) {
+                removed = true
+                saved -= key
+                lastAttemptAt.remove(key)
+            }
+        }
+        if (removed) bump()
     }
 
     /**
@@ -128,30 +165,37 @@ object AtMusicArtCache {
                 // その場で保存し直せるようにする。
                 lastAttemptAt.remove(key)
             }
+            if (key in pending) return
             if (!AtMusicArtRules.shouldAttempt(nowElapsedMs, lastAttemptAt[key])) return
             if (!AtMusicRepository.isShowArt(context)) return
             // 記録してから投げる（同じ曲を何度も積まない）。
             lastAttemptAt[key] = nowElapsedMs
             saved += key
-            pending += key
             // v1.9.15: 保存の予約と世代番号の取得を同じロックの中で行う。
             //   v1.9.12 はロックを離れてから世代を読んでいたため、その直前に
             //   clear() が走ると「削除後の世代」を拾ってしまい、保存し終わった
             //   古いタスクが自分を最新と誤認して、消したサムネイルを復活させていた。
             startedGeneration = generation
+            pending[key] = startedGeneration
             source = art
         }
         executor.execute {
             val ok = save(appContext, key, source)
             synchronized(lock) {
-                pending -= key
+                // 自分の予約（同じ世代のもの）だけを外す。clear() のあとに同じ曲が
+                //   新しく予約されていたら、その印は残す。
+                if (pending[key] == startedGeneration) pending.remove(key)
                 if (!ok && generation == startedGeneration) saved -= key
             }
             if (ok && !isCurrentGeneration(startedGeneration)) {
                 // 保存している間に削除された（統計のリセット）。書いたものをすぐ消す。
-                runCatching { File(dir(appContext), fileName(key)).delete() }
                 // saved は clear() が空にしている。削除後に新しく予約された同じ曲の
                 // 登録を消さないよう、ここでは saved に触らない。
+                synchronized(lock) {
+                    if (!isCurrentGeneration(startedGeneration)) {
+                        runCatching { File(dir(appContext), fileName(key)).delete() }
+                    }
+                }
                 return@execute
             }
             if (ok) bump()
@@ -189,46 +233,92 @@ object AtMusicArtCache {
 
     private fun save(context: Context, key: String, source: Bitmap): Boolean {
         if (source.isRecycled) return false
+        val dir = dir(context).apply { if (!isDirectory) mkdirs() }
+        val file = File(dir, fileName(key))
+        var temp: File? = null
         try {
-            val dir = dir(context).apply { if (!isDirectory) mkdirs() }
-            val file = File(dir, fileName(key))
-            // すでに同じファイルがあれば書き直さない（無駄な I/O をしない）。
-            if (!(file.isFile && file.length() > 0L)) {
-                val thumb = AtMusicArtRules.thumbnail(source) ?: return false
-                val temp = File(dir, file.name + TEMP_SUFFIX)
-                // v2.5.12: 書きかけのファイルを画面が読むと、途中で切れた JPEG を
-                //   復号できず「ジャケット無し」のまま固定される。いったん .tmp に
-                //   書き終えてから一気に .jpg へ置き換え、完成したものだけを見せる。
-                val written = try {
-                    java.io.FileOutputStream(temp).use { out ->
-                        thumb.compress(Bitmap.CompressFormat.JPEG, AtMusicArtRules.JPEG_QUALITY, out)
-                    }
-                } finally {
-                    if (thumb !== source) thumb.recycle()
-                }
-                if (!written) {
-                    runCatching { temp.delete() }
+            // v2.5.13: 前回の保存中にアプリが終了して残った .tmp を片付ける
+            //   （保存は1本の裏スレッドで直列なので、ここで残っている .tmp は古いものだけ）。
+            cleanupTempFiles(dir)
+            // すでに同じファイルがあれば書き直さない（既存の正常な画像を上書きしない）。
+            //   v2.5.13: 中身が壊れていないかも確かめ、復号できないファイルだけ作り直す。
+            if (file.isFile && file.length() > 0L) {
+                val existing = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+                if (existing != null) {
+                    existing.recycle()
                     enforceLimit(context)
-                    return false
+                    return true
                 }
-                if (!temp.renameTo(file)) {
-                    // 置き換え先が残っていて rename できない環境（古いファイルがある）は消して再試行。
-                    runCatching { file.delete() }
-                    if (!temp.renameTo(file)) {
-                        runCatching { temp.delete() }
-                        enforceLimit(context)
-                        return false
-                    }
-                }
+                runCatching { file.delete() }
             }
+            val thumb = AtMusicArtRules.thumbnail(source) ?: return false
+            val t = File(dir, file.name + TEMP_SUFFIX)
+            temp = t
+            // v2.5.12: 書きかけのファイルを画面が読むと、途中で切れた JPEG を
+            //   復号できず「ジャケット無し」のまま固定される。いったん .tmp に
+            //   書き終えてから一気に .jpg へ置き換え、完成したものだけを見せる。
+            val written = try {
+                java.io.FileOutputStream(t).use { out ->
+                    thumb.compress(Bitmap.CompressFormat.JPEG, AtMusicArtRules.JPEG_QUALITY, out)
+                }
+            } finally {
+                if (thumb !== source) thumb.recycle()
+            }
+            if (!written || !t.isFile || t.length() <= 0L) {
+                runCatching { t.delete() }
+                temp = null
+                enforceLimit(context)
+                return false
+            }
+            if (!replaceWithTemp(dir, file, t)) {
+                runCatching { t.delete() }
+                temp = null
+                enforceLimit(context)
+                return false
+            }
+            temp = null
         } catch (_: Throwable) {
-            // 書き込めない（容量不足など）ときは、次にまた試す。
+            // 書き込めない（容量不足など）ときは、次にまた試す。既存の正常な画像は残す。
+            temp?.let { runCatching { it.delete() } }
             enforceLimit(context)
             return false
         }
         // 保存できたときも、増えすぎた分は古いものから消す。
         enforceLimit(context)
         return true
+    }
+
+    /**
+     * 一時ファイルを完成品へ置き換える（v2.5.13）。
+     *
+     * 置き換え先に古いファイルが残っていて rename できない環境でも、既存の正常な画像を
+     * 失わないよう、退避 → 置換 → 不要になった退避を削除、の順で行う。
+     * 置換に失敗したときは退避した元の画像を戻す。
+     */
+    private fun replaceWithTemp(dir: File, file: File, temp: File): Boolean {
+        if (temp.renameTo(file)) return true
+        if (!file.exists()) return temp.renameTo(file)
+        val backup = File(dir, file.name + BACKUP_SUFFIX)
+        runCatching { backup.delete() }
+        if (!file.renameTo(backup)) return false
+        val replaced = temp.renameTo(file)
+        if (replaced) {
+            runCatching { backup.delete() }
+            return true
+        }
+        runCatching { backup.renameTo(file) }
+        return false
+    }
+
+    /** 書きかけの一時ファイル（前回の保存中にアプリが終了して残ったもの）を削除する。 */
+    private fun cleanupTempFiles(dir: File) {
+        try {
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name.endsWith(TEMP_SUFFIX)) runCatching { f.delete() }
+            }
+        } catch (_: Throwable) {
+            // 消せなくても保存は続ける。
+        }
     }
 
     /** 上限を超えたぶんを、古いものから消す。 */
@@ -273,6 +363,9 @@ object AtMusicArtCache {
 
     /** 書きかけの一時ファイルの拡張子。 */
     internal const val TEMP_SUFFIX = ".tmp"
+
+    /** 置き換え中だけ使う退避ファイルの拡張子（v2.5.13）。 */
+    internal const val BACKUP_SUFFIX = ".bak"
 }
 
 /**

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.umeonigiri.chargescreensaver.audio.AudioVisualizerMonitor
 import com.umeonigiri.chargescreensaver.data.AppSettings
 import com.umeonigiri.chargescreensaver.data.BatteryState
+import com.umeonigiri.chargescreensaver.data.JacketLyricsDisplay
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
 import com.umeonigiri.chargescreensaver.lyrics.TtmlParser
 import com.umeonigiri.chargescreensaver.notifications.NotificationCard
@@ -139,7 +140,9 @@ class PlayerModeRenderTest {
         onBackgroundTap: () -> Unit = {},
         /** v1.8.4: ジャケットのスワイプで前後の曲へ送られたかを見る。 */
         onNext: () -> Unit = {},
-        onPrevious: () -> Unit = {}
+        onPrevious: () -> Unit = {},
+        /** v2.5.13: テストごとに変えたい設定（既定は AppSettings()）。 */
+        settings: AppSettings = AppSettings()
     ) {
         seeked = mutableListOf()
         val monitor = AudioVisualizerMonitor(RuntimeEnvironment.getApplication())
@@ -148,7 +151,7 @@ class PlayerModeRenderTest {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
                     PlayerMode(
-                        settings = AppSettings(),
+                        settings = settings,
                         battery = BatteryState(
                             levelPercent = 82,
                             isCharging = true,
@@ -371,8 +374,10 @@ class PlayerModeRenderTest {
     @Test
     fun `曲タブからは歌詞ボックスのタップと左スワイプで歌詞タブへ切り替えられる`() {
         // v2.1.19: [曲|歌詞] ピルを削除し、タブ切替は歌詞ボックスのタップ・ジャケットタップ・
-        //   左右スワイプに。まず歌詞ボックスのタップで歌詞タブへ。
-        showPlayer()
+        //   左右スワイプに。
+        // v2.3.15: 既定のジャケット拡大中の歌詞は複数行（行タップはシーク）になったので、
+        //   1行歌詞ボックスのタップで切り替わるのは「1行」設定のとき。ここで確かめる。
+        showPlayer(settings = AppSettings(portraitJacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE))
         rule.onNodeWithTag("playerLyricPreview").performClick()
         rule.mainClock.advanceTimeBy(800)
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
@@ -468,8 +473,12 @@ class PlayerModeRenderTest {
     @Test
     fun `tapping a line below the current one seeks`() {
         // 一時停止中の曲なら、自動で時計を進めても止まらない（カラオケのフレームループが無い）
-        showPlayer(media = media(isPlaying = false), autoAdvance = true)
-        // v2.1.19: ピル削除に伴い、歌詞タブへは1行歌詞ボックスのタップで入る。
+        showPlayer(
+            media = media(isPlaying = false),
+            autoAdvance = true,
+            settings = AppSettings(portraitJacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE)
+        )
+        // v2.1.19: ピル削除に伴い、歌詞タブへは1行歌詞ボックスのタップで入る（1行設定のとき）。
         rule.onNodeWithTag("playerLyricPreview").performClick()
         rule.waitForIdle()
         assertTrue(seeked.isEmpty())
@@ -734,11 +743,14 @@ class PlayerModeRenderTest {
         //   パッと消えて入れ替わるのではなく、大きなジャケットが何フレームもかけて
         //   ミニジャケットの大きさへ縮んでいく（Shared Element Transition）ことを、
         //   実際に描かれたジャケットの面積で確かめる。
-        showPlayer(initialTab = PlayerTab.SONG)
+        showPlayer(
+            initialTab = PlayerTab.SONG,
+            settings = AppSettings(portraitJacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE)
+        )
         val big = jacketPixels(rule.onRoot().captureToImage().asAndroidBitmap())
         assertTrue("曲タブでは大きなジャケットが描かれている: $big", big > 5_000)
 
-        // v2.1.19: ピル削除に伴い、歌詞タブへは1行歌詞ボックスのタップで入る。
+        // v2.1.19: ピル削除に伴い、歌詞タブへは1行歌詞ボックスのタップで入る（1行設定のとき）。
         rule.onNodeWithTag("playerLyricPreview").performClick()
         val mids = mutableListOf<Int>()
         repeat(4) {
@@ -751,7 +763,11 @@ class PlayerModeRenderTest {
 
         assertTrue(
             "動きの途中は、元より小さくミニジャケットより大きい: big=$big mids=$mids small=$small",
-            mids.all { it < big } && mids.any { it > small + 400 }
+            // v2.5.13: 切り替わりの最初の2フレームは、共有要素の旧ジャケットと新ジャケットが
+            //   一瞬重なって描かれ、画素数が元よりわずかに（実測 +0.6%）上回ることがある。
+            //   2% の許容を入れたうえで、中間の大きさがあること・最後はミニジャケット並みに
+            //   なることを確かめる。
+            mids.all { it < big * 1.02f } && mids.any { it > small + 400 }
         )
         assertTrue("最後はミニジャケットくらい: $small / $big", small < big / 3)
     }

@@ -516,15 +516,28 @@ internal fun FloatingDismissPanelHost(
         }
 
         // 初回計測できたら、既定位置（クランプ後）へ置く。
+        // v2.5.13: パネルの高さが分かった直後の最初のフレームで、この効果が
+        //   「高さ0のときの defaultTop / bounds」を持ったまま実行されることがあり、
+        //   下端の余白（bottomPadding）が効かず画面下端に張り付いていた。
+        //   実行時に今の panelH で bounds と既定位置を計算し直す。
+        val latestDefaultPosition by rememberUpdatedState(defaultPosition)
         LaunchedEffect(resetKey, panelH > 0, containerW, containerH, panelW) {
             if (panelH > 0 && !initialized) {
-                val (cl, ct) = FloatingPanelDismiss.clampPosition(defaultLeft, defaultTop, bounds)
+                val h = panelH.toFloat()
+                val nowBounds = FloatingBounds(
+                    minLeft = safe.left,
+                    minTop = safe.top,
+                    maxLeft = (containerW - safe.right - panelW).coerceAtLeast(safe.left),
+                    maxTop = (containerH - safe.bottom - h).coerceAtLeast(safe.top)
+                )
+                val (dl, dt) = latestDefaultPosition(containerW, containerH, panelW, h, safe)
+                val (cl, ct) = FloatingPanelDismiss.clampPosition(dl, dt, nowBounds)
                 restingLeft = cl
                 restingTop = ct
                 animX.snapTo(cl)
                 animY.snapTo(ct)
                 dragPos = Offset(cl, ct)
-                lastCenter = Offset(cl + panelW / 2f, ct + panelH / 2f)
+                lastCenter = Offset(cl + panelW / 2f, ct + h / 2f)
                 initialized = true
             }
         }

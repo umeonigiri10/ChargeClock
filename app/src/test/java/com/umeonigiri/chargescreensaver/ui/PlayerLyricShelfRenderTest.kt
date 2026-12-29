@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.umeonigiri.chargescreensaver.audio.AudioVisualizerMonitor
 import com.umeonigiri.chargescreensaver.data.AppSettings
 import com.umeonigiri.chargescreensaver.data.BatteryState
+import com.umeonigiri.chargescreensaver.data.JacketLyricsDisplay
 import com.umeonigiri.chargescreensaver.lyrics.LrcParser
 import com.umeonigiri.chargescreensaver.lyrics.LyricLine
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
@@ -100,15 +101,17 @@ class PlayerLyricShelfRenderTest {
         position: MutableState<Long>,
         lines: List<LyricLine>,
         tab: PlayerTab,
-        showInterludeDots: Boolean = true
-    ) = showSongs(position, mutableStateOf(lines), tab, showInterludeDots)
+        showInterludeDots: Boolean = true,
+        jacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT
+    ) = showSongs(position, mutableStateOf(lines), tab, showInterludeDots, jacketLyricsDisplay)
 
     /** 曲（歌詞のリスト）を差し替えられる版（v1.7.6 の曲変わりの確認用）。 */
     private fun showSongs(
         position: MutableState<Long>,
         songs: MutableState<List<LyricLine>>,
         tab: PlayerTab,
-        showInterludeDots: Boolean = true
+        showInterludeDots: Boolean = true,
+        jacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT
     ) {
         // カラオケと「・・・」は毎フレーム描き直すので、時計は手で進める。
         rule.mainClock.autoAdvance = false
@@ -118,7 +121,10 @@ class PlayerLyricShelfRenderTest {
             MaterialTheme {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     PlayerMode(
-                        settings = AppSettings(showInterludeDots = showInterludeDots),
+                        settings = AppSettings(
+                            showInterludeDots = showInterludeDots,
+                            portraitJacketLyricsDisplay = jacketLyricsDisplay
+                        ),
                         battery = BatteryState(
                             levelPercent = 82,
                             isCharging = true,
@@ -333,7 +339,13 @@ class PlayerLyricShelfRenderTest {
 
     @Test
     fun `曲タブの1行プレビューは歌詞の行を出す`() {
-        show(mutableStateOf(5_000L), lines(withInterlude), PlayerTab.SONG)
+        // v2.5.13: 1行プレビューは v2.3.15 から「1行」設定（SINGLE_LINE）のときに出る。
+        show(
+            mutableStateOf(5_000L),
+            lines(withInterlude),
+            PlayerTab.SONG,
+            jacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE
+        )
 
         rule.onNodeWithText("テストの声が聞こえた").assertIsDisplayed()
         assertEquals(
@@ -351,7 +363,13 @@ class PlayerLyricShelfRenderTest {
 
     @Test
     fun `曲タブの1行プレビューも間奏では3点になる`() {
-        show(mutableStateOf(11_000L), lines(withInterlude), PlayerTab.SONG)
+        // v2.5.13: 1行プレビューは「1行」設定（SINGLE_LINE）のときに出る。
+        show(
+            mutableStateOf(11_000L),
+            lines(withInterlude),
+            PlayerTab.SONG,
+            jacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE
+        )
 
         rule.onNodeWithTag("playerPreviewDots", useUnmergedTree = true).assertIsDisplayed()
         assertTrue(
@@ -376,8 +394,14 @@ class PlayerLyricShelfRenderTest {
     fun `曲タブの1行プレビューの3点は歌詞の文字と同じ左位置から出る`() {
         // v1.9.1: 依頼「ジャケット拡大時の歌詞の部分、・・・だけ左に寄ってて枠から外れてる」。
         //   歌詞の文字は左右16dpの内側から始まるので、3点の左端もそこに揃える。
+        // v2.5.13: 1行プレビューは「1行」設定（SINGLE_LINE）のときに出る。
         val position = mutableStateOf(5_000L)
-        show(position, lines(withInterlude), PlayerTab.SONG)
+        show(
+            position,
+            lines(withInterlude),
+            PlayerTab.SONG,
+            jacketLyricsDisplay = JacketLyricsDisplay.SINGLE_LINE
+        )
 
         val textImage = rule.onNodeWithTag("playerLyricPreview").captureToImage().asAndroidBitmap()
         val textLeft = leftmostBrightColumn(textImage)
@@ -439,14 +463,15 @@ class PlayerLyricShelfRenderTest {
     /**
      * 歌詞タブで**2行に折り返す長い行**を持つカラオケ歌詞（単語同期の TTML）。
      *
-     * 80文字（10文字×8）を 21sp・幅359dp で組むと2行に折り返す（何文字目で折り返すかは
-     * 端末のフォント次第なので、長めにして確実に2行目へ入るようにしている）。
+     * v2.3.7 で現在行の最大行数が 2 → 3 行になったため、以前の 80 文字は 3 行に折り返す
+     * ようになり、このテストの前提（2行に折り返す行）と合わなくなっていた。
+     * 21sp・幅359dp でちょうど 2 行に折り返す 30 文字（10文字×3）にして確かめる。
      * 実機で「2行になると色が薄いまま＆下の歌詞と被る」と言われた形をそのまま作る。
      * 次の行までを7秒にして、間奏の「・・・」（8秒以上）に切り替わらないようにする。
      */
     private val twoLineTtml = """
 <tt xmlns="http://www.w3.org/ns/ttml"><body dur="1:00.000"><div begin="0:00.000" end="1:00.000">
-<p begin="0:10.000" end="0:17.000"><span begin="0:10.000" end="0:10.875">ああああああああああ</span><span begin="0:10.875" end="0:11.750">いいいいいいいいいい</span><span begin="0:11.750" end="0:12.625">うううううううううう</span><span begin="0:12.625" end="0:13.500">ええええええええええ</span><span begin="0:13.500" end="0:14.375">おおおおおおおおおお</span><span begin="0:14.375" end="0:15.250">かかかかかかかかかか</span><span begin="0:15.250" end="0:16.125">きききききききききき</span><span begin="0:16.125" end="0:17.000">くくくくくくくくくく</span></p>
+<p begin="0:10.000" end="0:17.000"><span begin="0:10.000" end="0:10.875">ああああああああああ</span><span begin="0:10.875" end="0:11.750">いいいいいいいいいい</span><span begin="0:11.750" end="0:12.625">うううううううううう</span></p>
 <p begin="0:17.000" end="0:30.000"><span begin="0:17.000" end="0:30.000">次の行の歌詞</span></p>
 </div></body></tt>
 """.trimIndent()

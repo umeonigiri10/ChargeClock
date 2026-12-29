@@ -25,6 +25,7 @@ import androidx.compose.ui.test.swipeRight
 import com.umeonigiri.chargescreensaver.audio.AudioVisualizerMonitor
 import com.umeonigiri.chargescreensaver.data.AppSettings
 import com.umeonigiri.chargescreensaver.data.BatteryState
+import com.umeonigiri.chargescreensaver.data.JacketLyricsDisplay
 import com.umeonigiri.chargescreensaver.lyrics.LyricLine
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
 import com.umeonigiri.chargescreensaver.notifications.NotificationCard
@@ -108,7 +109,9 @@ class PlayerLandscapeRenderTest {
         initialTab: PlayerTab = PlayerTab.SONG,
         cards: List<NotificationCard> = listOf(
             card(1, "ポルンガ", "明日の理科部って何時からやったっけ？")
-        )
+        ),
+        /** v2.5.13: 曲タブの歌詞を1行プレビュー（SINGLE_LINE）で出すか（既定は複数行）。 */
+        singleLineLyrics: Boolean = false
     ) {
         // v1.9.1: 通知があるとき／無いときで左ペインのジャケットの大きさが変わる。
         nextCount = 0
@@ -120,7 +123,14 @@ class PlayerLandscapeRenderTest {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
                     PlayerMode(
-                        settings = AppSettings(allowLandscape = true),
+                        settings = AppSettings(
+                            allowLandscape = true,
+                            landscapeJacketLyricsDisplay = if (singleLineLyrics) {
+                                JacketLyricsDisplay.SINGLE_LINE
+                            } else {
+                                JacketLyricsDisplay.DEFAULT
+                            }
+                        ),
                         battery = BatteryState(levelPercent = 82, isCharging = true, minutesTo100 = 24),
                         media = media(),
                         timeText = "18:24",
@@ -233,7 +243,9 @@ class PlayerLandscapeRenderTest {
     @Test
     fun `横向きでもスワイプと歌詞ボックスで歌詞タブへ切り替えられる`() {
         // v2.1.19: [曲|歌詞] ピルを削除。右ペイン（曲タブ）の左スワイプで歌詞タブへ。
-        showLandscape()
+        // v2.3.15: 既定の曲タブの歌詞は複数行（行タップはシーク）になったので、
+        //   1行歌詞ボックスのタップで切り替わるのは「1行」設定のとき。
+        showLandscape(singleLineLyrics = true)
         rule.onNodeWithTag("playerSongTabWide").performTouchInput { swipeLeft() }
         rule.mainClock.advanceTimeBy(800)
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
@@ -321,10 +333,11 @@ class PlayerLandscapeRenderTest {
         // v1.9 時代は1行歌詞の下の真ん中だったが、v2.1.6〜7 で横画面のビジュアライザーは
         //   右端の縦カラム（上＝ビジュアライザー、下＝歌詞提供元クレジット）へ右揃えで移動し、
         //   曲名・歌手名と同じ行に並ぶ。
+        // v2.5.13: 曲タブの歌詞は v2.3.15 から複数行の棚（playerJacketLyricsShelf）が既定。
         showLandscape()
 
         val right = rule.onNodeWithTag("playerLandscapeRight").getUnclippedBoundsInRoot()
-        val preview = rule.onNodeWithTag("playerLyricPreview").getUnclippedBoundsInRoot()
+        val shelf = rule.onNodeWithTag("playerJacketLyricsShelf").getUnclippedBoundsInRoot()
         val visualizer = rule.onNodeWithTag("playerVisualizerWide").getUnclippedBoundsInRoot()
 
         assertEquals(
@@ -338,8 +351,8 @@ class PlayerLandscapeRenderTest {
             visualizer.left.value >= right.left.value - 1f
         )
         assertTrue(
-            "1行歌詞プレビューの上（曲名の行）にある: visualizer=${visualizer.bottom} preview=${preview.top}",
-            visualizer.bottom.value <= preview.top.value + 1f
+            "歌詞エリアの上（曲名の行）にある: visualizer=${visualizer.bottom} shelf=${shelf.top}",
+            visualizer.bottom.value <= shelf.top.value + 1f
         )
     }
 

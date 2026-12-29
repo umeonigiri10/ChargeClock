@@ -564,17 +564,12 @@ internal fun PlayerMode(
             PlayerModeStyle.notificationAreaHeightDp(measuredCardDp = 0f, count = 1).dp
         }
     }
-    // v2.1.15: タイミング調整カードを「操作バーのレイヤーの上」に重ねるための下端の余白。
-    //   通知があるときは伸びた通知スロット（と縦画面のすき間）のぶんだけ持ち上げて、
-    //   カードが操作バーに重なる位置に置く。スロットの高さと同じ曲線で補間する。
-    val timingPanelBottomInsetDp by animateDpAsState(
-        targetValue = if (hasNotifications) notificationSlotNaturalDp else 0.dp,
-        animationSpec = tween(
-            PlayerModeStyle.NOTIFICATION_SLOT_ANIM_MS.motionMillis(),
-            easing = FastOutSlowInEasing
-        ),
-        label = "playerTimingNotificationInset"
-    )
+    // v2.5.13: タイミング調整カードを「操作バーのレイヤーの上」に重ねるための下端の余白。
+    //   通知があるときは伸びた通知スロット（と縦画面のすき間）のぶんだけ持ち上げる。
+    //   v2.4.0 の浮かぶパネル（FloatingDismissPanelHost）は既定位置を開いた瞬間に決めるため、
+    //   伸縮アニメーション中の値を渡すと、画面を開いた直後に開いたときスロットの高さが
+    //   まだ 0 に近く、通知エリアに重なってしまう。目標値をそのまま渡す。
+    val timingPanelBottomInsetDp: Dp = if (hasNotifications) notificationSlotNaturalDp else 0.dp
 
     // v1.8.1: アンビエントを再生中の音に合わせて動かす（設定ON かつ 再生中だけ）。
     //   無音・権限なし（バーが 0）のときは動かず、ベースのアンビエントのまま静止する。

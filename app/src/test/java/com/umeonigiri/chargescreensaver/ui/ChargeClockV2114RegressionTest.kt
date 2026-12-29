@@ -14,6 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -159,8 +162,9 @@ class ChargeClockV2114RegressionTest {
         rule.onNodeWithTag("widgetSettingsSheet").assertExists()
         rule.onNodeWithTag("widgetSettingsScrim").assertExists()
 
-        // シート内の「このウィジェットを隠す」を押す。
-        rule.onNodeWithText("このウィジェットを隠す").performClick()
+        // シート内の「隠す」を押す（v2.1.17 でラベルが「このウィジェットを隠す」から「隠す」へ短くなった。
+        //   クイックパネル側にも「隠す」があるので、設定シートの中の方を選ぶ）。
+        rule.onNode(hasText("隠す") and hasAnyAncestor(hasTestTag("widgetSettingsSheet"))).performClick()
         rule.mainClock.advanceTimeBy(800)
         rule.waitForIdle()
 
