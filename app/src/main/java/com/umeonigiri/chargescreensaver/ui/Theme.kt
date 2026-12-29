@@ -91,13 +91,15 @@ fun ChargeClockTheme(
     albumArt: Bitmap? = null,
     /** v2.3.3: 曲切替直後でジャケット画像だけがまだ届かず、再取得待ちのあいだ true。 */
     albumArtPending: Boolean = false,
+    /** v2.5.8: 再生中か（曲切替の一瞬の false でも直前のジャケットの色を保つために使う）。 */
+    albumArtActive: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
 
     // v2.3.3: ジャケットだけが遅れて届く曲切替の一瞬の null で、配色が壁紙の色へ
     //   動き出さないよう、取得待ちのあいだは直前のジャケットを色の計算に使う。
-    val colorAlbumArt = rememberColorSourceAlbumArt(albumArt, albumArtPending)
+    val colorAlbumArt = rememberColorSourceAlbumArt(albumArt, albumArtPending, albumArtActive)
 
     // ジャケット色ベースの配色。ジャケットが変わったときだけ作り直す。
     val jacketScheme = remember(materialYouSource, colorAlbumArt) {

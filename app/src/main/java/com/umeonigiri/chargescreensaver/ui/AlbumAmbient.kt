@@ -7,9 +7,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -104,6 +109,53 @@ internal object AlbumAmbientColor {
             radiusFraction = 0.62f
         )
     )
+}
+
+/**
+ * v2.5.8: 曲切替の途中で `media.isActive` が一瞬 false になっても、すぐにアンビエントを
+ * 消さないための猶予付きの「再生中」判定。
+ *
+ * 曲を飛ばした瞬間に再生状態やメタデータが一瞬空になるアプリがあり、そのまま
+ * `shouldShow(mediaActive = false)` にすると、アンビエントが暗くなった直後に前の曲の色が
+ * 一瞬戻る（暗転 → 旧色フラッシュ）ように見えていた。同じ時間だけ「再生中」を保ち、
+ * 本当に停止したときだけアンビエントを消す。
+ */
+internal class AmbientActivityHold(
+    private val graceMs: Long = ColorSourceArtHold.INACTIVE_GRACE_MS
+) {
+    private var heldActive = false
+    private var inactiveSinceMs: Long? = null
+
+    fun update(active: Boolean, nowMs: Long): Boolean {
+        if (active) {
+            heldActive = true
+            inactiveSinceMs = null
+            return true
+        }
+        if (!heldActive) return false
+        val since = inactiveSinceMs ?: nowMs.also { inactiveSinceMs = it }
+        if (nowMs - since >= graceMs) {
+            heldActive = false
+            return false
+        }
+        return true
+    }
+}
+
+/** [AmbientActivityHold] を Compose で使う版。猶予時間の満了時にも再評価する。 */
+@Composable
+internal fun rememberAmbientMediaActive(mediaActive: Boolean): Boolean {
+    val hold = remember { AmbientActivityHold() }
+    var expiredTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(mediaActive) {
+        if (!mediaActive) {
+            delay(ColorSourceArtHold.INACTIVE_GRACE_MS)
+            expiredTick += 1
+        }
+    }
+    val nowMs = SystemClock.elapsedRealtime()
+    if (expiredTick < 0) return mediaActive
+    return hold.update(mediaActive, nowMs)
 }
 
 /** アンビエントの出し入れにかける時間（0.75倍速のアプリ全体に合わせる）。 */

@@ -339,7 +339,8 @@ class MainActivity : ComponentActivity() {
                     useMaterialYou = previewAppearance.useMaterialYou,
                     materialYouSource = previewAppearance.materialYouSource,
                     albumArt = media.albumArt,
-                    albumArtPending = media.albumArtPending
+                    albumArtPending = media.albumArtPending,
+                    albumArtActive = media.isActive
                 ) {
                     ScreensaverScreen(
                         initialSettings = pseudoSettings,
@@ -388,7 +389,8 @@ class MainActivity : ComponentActivity() {
                 useMaterialYou = themeSettings.useMaterialYou,
                 materialYouSource = themeSettings.materialYouSource,
                 albumArt = media.albumArt,
-                albumArtPending = media.albumArtPending
+                albumArtPending = media.albumArtPending,
+                albumArtActive = media.isActive
             ) {
                 // v1.6.7: 設定 ⇄ プレビューの切り替えに、フェード＋控えめな拡大縮小の
                 //   アニメーションを付けた（以前は瞬時に切り替わっていた）。

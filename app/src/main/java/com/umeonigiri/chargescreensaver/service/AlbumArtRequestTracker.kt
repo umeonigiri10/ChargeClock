@@ -37,7 +37,12 @@ internal class AlbumArtRequestTracker {
         hasCachedArt: Boolean,
         allowRetry: Boolean = false
     ): Request? {
-        if (key != latestKey || stamp != latestStamp) {
+        // v2.5.8: 同じ曲を見ているときに画像スタンプだけが読めない読み直し（定期的な poll や
+        //   playbackState の更新など）で、進行中のデコードを打ち消さない。以前は stamp が
+        //   null になっただけで世代を進めて inFlight を消していたため、取得中のジャケットが
+        //   破棄され「未取得で確定」と誤判定されていた（曲切替の暗転の一因）。
+        val sameTrackWithoutStamp = key != null && key == latestKey && stamp == null && latestStamp != null
+        if (!sameTrackWithoutStamp && (key != latestKey || stamp != latestStamp)) {
             latestKey = key
             latestStamp = stamp
             generation++
@@ -80,6 +85,13 @@ internal class AlbumArtRequestTracker {
     fun isInFlight(key: String?, stamp: String?): Boolean =
         key != null && stamp != null && inFlightKey == key && inFlightStamp == stamp
 
+    /**
+     * v2.5.8: スタンプが読めない読み直しでも、同じ曲の取得が進行中なら true。
+     * （`isInFlight` は stamp が null だと false になるため、待機判定はこちらも見る）
+     */
+    fun isInFlightForKey(key: String?): Boolean =
+        key != null && inFlightKey == key
+
     /** 曲が消えた・権限を失ったなどで、進行中の取得結果をすべて無効にする。 */
     fun invalidate() {
         generation++
@@ -90,4 +102,26 @@ internal class AlbumArtRequestTracker {
         failedKey = null
         failedStamp = null
     }
+}
+
+/**
+ * v2.5.8: `MediaInfoState.albumArtPending` を決める純粋な規則。
+ *
+ * 曲切替の途中（新しい曲名は届いたがジャケットはまだ）のあいだ true を返し、
+ * 画面が直前のジャケットの色を保てるようにする。曲名が届いてから一定の猶予
+ * （[graceMs]）のあいだも true にしておき、メタデータの届き方がアプリごとに
+ * 違っても途中で「ジャケット無し」に確定して暗転しないようにする。
+ */
+internal object AlbumArtPendingPolicy {
+    /** 曲が変わってから「ジャケットが無い曲」と確定するまでの猶予（ms）。 */
+    const val GRACE_MS = 2_000L
+
+    fun isPending(
+        hasArt: Boolean,
+        hasArtKey: Boolean,
+        mediaActive: Boolean,
+        inFlight: Boolean,
+        retryWaiting: Boolean,
+        withinGrace: Boolean
+    ): Boolean = !hasArt && hasArtKey && mediaActive && (inFlight || retryWaiting || withinGrace)
 }

@@ -221,6 +221,14 @@ object MediaSessionHolder {
     private var artRetryPending = false
 
     /**
+     * v2.5.8: 曲が変わってから「ジャケットが無い曲」と確定するまでの猶予。
+     * 曲キーが変わった時刻を覚えておき、猶予のあいだは albumArtPending を true にして
+     * 画面が直前のジャケットの色を保てるようにする（曲切替の暗転・旧色フラッシュ対策）。
+     */
+    private var artGraceKey: String? = null
+    private var artGraceStartedElapsedMs = 0L
+
+    /**
      * アルバムアートのデコード結果キャッシュ。
      * v1.0.12: アートが null のまま固定しない（後から届くアートを取り直す）。
      */
@@ -577,6 +585,7 @@ object MediaSessionHolder {
         seekReport = null
         mainHandler.removeCallbacks(verifyRunnable)
         mainHandler.removeCallbacks(seekReportRunnable)
+        resetArtGrace()
         _state.value = MediaInfoState(hasPermission = hasPermission, isActive = false)
     }
 
@@ -608,6 +617,7 @@ object MediaSessionHolder {
             albumArtCache.clear()
             artTracker.invalidate()
             cancelArtRetries()
+            resetArtGrace()
             _state.value = _state.value.copy(
                 hasPermission = true,
                 isActive = false,
@@ -637,7 +647,13 @@ object MediaSessionHolder {
         val artKey = artKeyOf(metadata, title, artist)
         // v2.3.18: ジャケットのデコード・コピー・縮小はバックグラウンドで行い、
         //   メインスレッドではキャッシュ済みの結果を参照するだけにする。
-        if (artKey == null) albumArtCache.clear()
+        // v2.5.8: 曲切替の途中でメタデータが一瞬 null / 空になってもキャッシュを消さない
+        //   （曲キーが違えば参照されないし、元の曲に戻ったときも再デコードせず即座に使える）。
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        if (artKey != artGraceKey) {
+            artGraceKey = artKey
+            artGraceStartedElapsedMs = nowElapsedMs
+        }
         val artStamp = metadata?.let { artStampTokenOf(it) }
         val exactArt = if (artKey != null) albumArtCache.peek(artKey, artStamp) else null
         // 同じ曲で画像だけ差し替わった場合も、取得が終わるまでは前のアートを見せてちらつきを防ぐ。
@@ -654,7 +670,9 @@ object MediaSessionHolder {
 
         if (art != null) {
             cancelArtRetries()
-        } else if (scheduleArtRetries && artKey != null) {
+        } else if (artKey != null && (scheduleArtRetries || artRetryKey != artKey)) {
+            // v2.5.8: 定期的な poll で新しい曲を先に見つけた場合も、取りこぼさないよう
+            //   リトライのバーストを始める（以前は scheduleArtRetries=true のときだけだった）。
             startArtRetryBurst(artKey)
         }
 
@@ -687,8 +705,16 @@ object MediaSessionHolder {
             mediaId = mediaId,
             // v2.3.3: ジャケットだけが遅れて届く曲切替のあいだ true（色を直前のジャケットのまま保つ）。
             // v2.3.18: 非同期取得の進行中も待機中として扱う。
-            albumArtPending = art == null &&
-                (artTracker.isInFlight(artKey, artStamp) || (artRetryPending && artRetryKey == artKey))
+            // v2.5.8: 曲が変わってから猶予のあいだも待機中とみなし、一瞬の null で
+            //   アンビエントが暗転して前の曲の色が戻る現象を防ぐ。
+            albumArtPending = AlbumArtPendingPolicy.isPending(
+                hasArt = art != null,
+                hasArtKey = artKey != null,
+                mediaActive = isActive,
+                inFlight = artTracker.isInFlight(artKey, artStamp) || artTracker.isInFlightForKey(artKey),
+                retryWaiting = artRetryPending && artRetryKey == artKey,
+                withinGrace = nowElapsedMs - artGraceStartedElapsedMs < AlbumArtPendingPolicy.GRACE_MS
+            )
         )
         // 同じ内容のときは流さない（2秒ごとのポーリングで再コンポーズさせない）
         if (next != _state.value) {
@@ -892,6 +918,12 @@ object MediaSessionHolder {
         artRetryAttempt = 0
         artRetryKey = null
         mainHandler.removeCallbacks(artRetryRunnable)
+    }
+
+    /** v2.5.8: ジャケット待機の猶予タイマーをリセットする。 */
+    private fun resetArtGrace() {
+        artGraceKey = null
+        artGraceStartedElapsedMs = 0L
     }
 
     /**

@@ -1,13 +1,18 @@
 package com.umeonigiri.chargescreensaver.ui
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.delay
 
 /**
  * 曲が変わったときに、ジャケットから取り出した色（[AlbumArtPalette.Tint]）を
@@ -76,26 +81,82 @@ internal fun rememberAnimatedAlbumTint(target: AlbumArtPalette.Tint): AlbumArtPa
 }
 
 /**
- * v2.3.3: 曲切替の直後、ジャケット画像だけが遅れて届くことがある（曲名→ジャケットの
+ * v2.3.3 / v2.5.8: 曲切替の直後、ジャケット画像だけが遅れて届くことがある（曲名→ジャケットの
  * 2段階でメタデータが届くアプリ）。その一瞬 [albumArt] が null に戻ると、テーマ・カード・
  * アンビエントの色が「ジャケット無し」の色へ動き出してしまう。
  *
- * 取得を再試行中のあいだ（[pending]）は、色の計算に直前のジャケットを使い続け、
- * 新しいジャケットが届いたら（または未取得が確定したら）そのまま次の色へつなぐ。
+ * v2.5.8: 次の2つの一瞬の途中状態でも直前の色を保つようにした。
+ *  - ジャケットの取得待ち（[pending]）のあいだ。
+ *  - 曲切替の途中で再生状態が一瞬 false になる／曲名が空のメタデータが届く（[mediaActive] が
+ *    短く false になる）あいだ。[ColorSourceArtHold.INACTIVE_GRACE_MS] までは直前の
+ *    ジャケットを色ソースに使い続け、本当に再生が止まったときだけ手放す。
+ * これにより、曲を飛ばしたときに一度暗くなってから前の曲のアンビエントが一瞬戻る
+ * 「暗転 → 旧色フラッシュ」を起こさず、新しい曲の確定色が届いたタイミングでそのまま
+ * 滑らかに遷移する。
+ *
  * 表示するジャケット画像そのものには使わない（画像は実際に届いてから出す）。
  */
 @Composable
-internal fun rememberColorSourceAlbumArt(albumArt: Bitmap?, pending: Boolean): Bitmap? {
-    val holder = remember { ColorSourceArtHold() }
-    return holder.resolve(albumArt, pending)
+internal fun rememberColorSourceAlbumArt(
+    albumArt: Bitmap?,
+    pending: Boolean,
+    mediaActive: Boolean = true
+): Bitmap? {
+    val holder = remember { ColorSourceArtHold<Bitmap>() }
+    // 再生が止まった（false）ときに猶予時間の経過後にもう一度評価するためのきっかけ。
+    var expiredTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(mediaActive) {
+        if (!mediaActive) {
+            delay(ColorSourceArtHold.INACTIVE_GRACE_MS)
+            expiredTick += 1
+        }
+    }
+    val nowMs = SystemClock.elapsedRealtime()
+    // expiredTick を読むことで、猶予時間の満了時に再評価されるようにする。
+    if (expiredTick < 0) return null
+    return holder.resolve(albumArt, pending, mediaActive, nowMs)
 }
 
-/** [rememberColorSourceAlbumArt] の保持用（再コンポーズをまたいで直前の色ソースを覚える）。 */
-private class ColorSourceArtHold {
-    private var last: Bitmap? = null
+/**
+ * [rememberColorSourceAlbumArt] の保持ロジック（v2.5.8: 純粋な状態機械に整理）。
+ *
+ * [T] はジャケット画像の型（本番は `android.graphics.Bitmap`、テストでは文字列など）。
+ *
+ *  - 再生中（[active] = true）:
+ *    - 新しいジャケット [art] が届いたら、それを新しい色ソースにする（前の色から滑らかに遷移）。
+ *    - 届いていないが取得待ち（[pending]）なら、直前の色ソース [last] を保つ。
+ *    - 届かず取得待ちでもない＝この曲にはジャケットが無いと確定したら、前の曲の色を
+ *      引きずらないよう手放す。
+ *  - 再生中でない（[active] = false）:
+ *    - 曲切替の途中の一瞬の false かもしれないので、[inactiveGraceMs] のあいだは直前の
+ *      色ソースを保つ。そのあいだに再生中へ戻ればそのまま継続する。
+ *    - [inactiveGraceMs] 以上 false が続いたら本当に止まったとみなして手放す。
+ */
+internal class ColorSourceArtHold<T : Any>(
+    private val inactiveGraceMs: Long = INACTIVE_GRACE_MS
+) {
+    private var last: T? = null
+    private var inactiveSinceMs: Long? = null
 
-    fun resolve(albumArt: Bitmap?, pending: Boolean): Bitmap? {
-        if (!pending) last = albumArt
-        return if (pending) last else albumArt
+    fun resolve(art: T?, pending: Boolean, active: Boolean, nowMs: Long): T? {
+        if (art != null) last = art
+        if (active) {
+            inactiveSinceMs = null
+            if (art != null) return art
+            if (pending) return last
+            last = null
+            return null
+        }
+        val since = inactiveSinceMs ?: nowMs.also { inactiveSinceMs = it }
+        if (nowMs - since >= inactiveGraceMs) {
+            last = null
+            return null
+        }
+        return last
+    }
+
+    companion object {
+        /** 曲切替の途中で一瞬 false になっても前の色を保つ猶予（プレーヤーの自動クローズ猶予と同等）。 */
+        const val INACTIVE_GRACE_MS = 1_200L
     }
 }

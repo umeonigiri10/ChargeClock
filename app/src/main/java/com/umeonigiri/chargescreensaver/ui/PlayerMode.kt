@@ -500,7 +500,11 @@ internal fun PlayerMode(
     //   二重に遅れないようそこへは抽出したままの色を渡す。
     // v2.3.3: ジャケットだけが遅れて届く曲切替の一瞬の null で色が揺れないよう、
     //   取得待ちのあいだは直前のジャケットを色の計算に使う。
-    val colorSourceAlbumArt = rememberColorSourceAlbumArt(media.albumArt, media.albumArtPending)
+    val colorSourceAlbumArt = rememberColorSourceAlbumArt(
+        media.albumArt,
+        media.albumArtPending,
+        media.isActive
+    )
     val rawPalette = remember(colorSourceAlbumArt) { AlbumArtPalette.tintOf(colorSourceAlbumArt) }
     val palette = rememberAnimatedAlbumTint(rawPalette)
     val primaryTint = Color(palette.primaryArgb)

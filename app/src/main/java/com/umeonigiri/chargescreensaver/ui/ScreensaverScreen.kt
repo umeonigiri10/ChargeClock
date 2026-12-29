@@ -535,10 +535,17 @@ fun ScreensaverScreen(
     // v2.3.3: 曲切替直後にジャケットだけが遅れて届くあいだの一瞬の null で、テーマ・カード・
     //   アンビエントの色が「ジャケット無し」の色へ動き出さないよう、色の計算には
     //   取得待ちのあいだ直前のジャケットを使い続ける。
-    val colorSourceAlbumArt = rememberColorSourceAlbumArt(media.albumArt, media.albumArtPending)
+    val colorSourceAlbumArt = rememberColorSourceAlbumArt(
+        media.albumArt,
+        media.albumArtPending,
+        media.isActive
+    )
+    // v2.5.8: 曲切替の一瞬の isActive=false でアンビエントを消して暗転させないよう、
+    //   少しのあいだ「再生中」を保つ。
+    val ambientMediaActive = rememberAmbientMediaActive(media.isActive)
     val mainAmbientVisible = AlbumAmbient.shouldShow(
         showMainAmbient = settings.showMainAmbient,
-        mediaActive = media.isActive,
+        mediaActive = ambientMediaActive,
         hasAlbumArt = colorSourceAlbumArt != null
     )
     val ambientPulse = rememberAmbientPulse(
