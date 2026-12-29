@@ -3,6 +3,11 @@
 ChargeClock の主な変更履歴です。公開準備用のドラフトであり、日付・表現は公開前に整える必要があります。
 細かな内部変更・テストのみの変更は省略しています。完全な履歴は開発本家（Private）にあります。
 
+## v2.5.16
+
+- **バックグラウンド更新通知の JobScheduler 予約失敗を修正**：実機の診断画面で `persisted=true` / `persisted=false` の両方の予約が `SecurityException: android.permission.ACCESS_NETWORK_STATE required for jobs with a connectivity constraint` で失敗していました。v2.5.6 で WorkManager から JobScheduler へ置き換えた際、`UpdateCheckScheduler` が `setRequiredNetworkType(NETWORK_TYPE_ANY)` を指定しているのに `AndroidManifest.xml` に `ACCESS_NETWORK_STATE` 権限が宣言されていませんでした。`<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />` を追加しました（他の権限・機能は変更していません）。
+- versionCode 207
+
 ## v2.5.15
 
 - **通知カードの背景に不自然な四角形の境界が出る不具合を修正**：通知カードの `Surface` に付けていた影（`shadowElevation`。1件 8dp・2件 3dp・3件以上 2dp）は、角丸の外へ広がる部分が親側の矩形クリップ（通常表示の縦スクロール領域、スタック／枠いっぱい表示の `clipToBounds()` と固定枠）にカードの幅・高さちょうどで切られ、角丸の切り欠きの中だけに影が残って「角丸とは別の四角い境界（パッチ）」に見えていました。v2.3.9 で音楽プレーヤーの通知カードを影 0dp にして黒い四角を解消したのと同じ原因のため、通常の通知カードも枚数によらず影を 0dp にしました（角丸・背景色・透明度・カード寸法は従来どおり、`clipToBounds()` も変更しません）。

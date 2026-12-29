@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- v1.3.0: 歌詞の取得（LRCLIB API） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v2.5.16: バックグラウンド更新確認の JobScheduler ジョブでネット接続制約（NETWORK_TYPE_ANY）を使うため必須。
+         無いと schedule() が SecurityException: ACCESS_NETWORK_STATE required... で拒否される -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- v2.5.2: アプリ内アップデートでダウンロードしたAPKをインストーラーへ渡す（不明なアプリのインストール） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- v2.5.5: バックグラウンドで見つけた新しい版を Android 通知で知らせる（Android 13+） -->
