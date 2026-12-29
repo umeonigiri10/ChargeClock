@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -887,6 +888,11 @@ private fun UpdateCheckDiagnosticsCard() {
     var diag by remember { mutableStateOf(UpdateDiagnostics.snapshot(context)) }
     var notifiedCode by remember { mutableIntStateOf(UpdateNotification.lastNotifiedVersionCode(context)) }
     var notifiedName by remember { mutableStateOf(UpdateNotification.lastNotifiedVersionName(context)) }
+    // v2.5.14: 最後に更新通知を実際に発行できた時刻（診断用）。
+    var notifiedAtMs by remember { mutableLongStateOf(UpdateNotification.lastNotifiedAtMs(context)) }
+    // v2.5.14: 端末側の制限（バックグラウンド制限・電池の最適化）も予約失敗の切り分けに出す。
+    var backgroundRestricted by remember { mutableStateOf<Boolean?>(null) }
+    var batteryOptimizationExempt by remember { mutableStateOf<Boolean?>(null) }
     var channelImportance by remember { mutableStateOf(UpdateNotification.channelImportance(context)) }
     var testMessage by remember { mutableStateOf<String?>(null) }
 
@@ -899,7 +905,20 @@ private fun UpdateCheckDiagnosticsCard() {
             diag = UpdateDiagnostics.snapshot(context)
             notifiedCode = UpdateNotification.lastNotifiedVersionCode(context)
             notifiedName = UpdateNotification.lastNotifiedVersionName(context)
+            notifiedAtMs = UpdateNotification.lastNotifiedAtMs(context)
             channelImportance = UpdateNotification.channelImportance(context)
+            backgroundRestricted = runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                    am.isBackgroundRestricted
+                } else {
+                    null
+                }
+            }.getOrNull()
+            batteryOptimizationExempt = runCatching {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                pm.isIgnoringBatteryOptimizations(context.packageName)
+            }.getOrNull()
         }
     }
 
@@ -977,23 +996,61 @@ private fun UpdateCheckDiagnosticsCard() {
         UpdateCheckResult.FAILED -> "確認できませんでした（通信・解析エラー）"
         null -> "まだ確認していません"
     }
+    // ---- v2.5.14: 予約失敗の詳細と、アプリ内／バックグラウンドそれぞれの通知結果 ----
+    val scheduleTimeText = if (diag.lastScheduleAtMs > 0L) {
+        formatUpdateDiagTime(diag.lastScheduleAtMs) +
+            (diag.lastScheduleTrigger?.let { "・$it" } ?: "")
+    } else {
+        ""
+    }
+    val persistedDetailText = diag.lastSchedulePersistedDetail ?: "未記録（試行なし）"
+    val fallbackDetailText = diag.lastScheduleFallbackDetail ?: "未記録（試行なし）"
+    val alreadyScheduled =
+        diag.lastScheduleResult == UpdateCheckScheduler.ScheduleResult.ALREADY_SCHEDULED.name
+    val inAppFoundVersion = diag.lastInAppVersionName?.let { name ->
+        val code = diag.lastInAppVersionCode
+        if (code != null) "v$name ($code)" else "v$name"
+    }
+    val inAppAtText = if (diag.lastInAppAtMs > 0L) formatUpdateDiagTime(diag.lastInAppAtMs) else "まだありません"
+    val notifiedAtText = if (notifiedAtMs > 0L) formatUpdateDiagTime(notifiedAtMs) else "まだありません"
+    val backgroundRestrictionText = when (backgroundRestricted) {
+        true -> "あり（端末でバックグラウンド制限）"
+        false -> "なし"
+        null -> "不明"
+    }
+    val batteryOptimizationText = when (batteryOptimizationExempt) {
+        true -> "対象外（制限なし）"
+        false -> "最適化の対象（既定）"
+        null -> "不明"
+    }
 
     SettingsGroupCard(title = "更新チェック・通知診断") {
         SettingInfoRow(
             title = "ジョブ予約: ${UpdateCheckScheduler.describeStatus(jobStatus)}",
             subtitle = "直近の予約結果: ${UpdateDiagnostics.scheduleResultLabel(diag.lastScheduleResult)}" +
-                if (diag.lastScheduleAtMs > 0L) "（${formatUpdateDiagTime(diag.lastScheduleAtMs)}）" else ""
+                (if (scheduleTimeText.isNotEmpty()) "（$scheduleTimeText）" else "") +
+                "\n・persisted=true: $persistedDetailText" +
+                "\n・persisted=false: $fallbackDetailText" +
+                (if (alreadyScheduled) "\n（予約済みのため今回は登録を試みていません）" else "") +
+                "\n端末の制限: バックグラウンド制限 ${backgroundRestrictionText}・電池の最適化 ${batteryOptimizationText}"
         )
         DiagnosticsDivider()
         SettingInfoRow(
-            title = "最終バックグラウンド実行: $lastRunText",
-            subtitle = "結果: ${UpdateDiagnostics.outcomeLabel(diag.lastOutcome)}" +
-                (foundVersion?.let { "（$it）" } ?: "")
+            title = "バックグラウンドチェックの通知: ${UpdateDiagnostics.outcomeLabel(diag.lastOutcome)}" +
+                (foundVersion?.let { "（$it）" } ?: ""),
+            subtitle = "最終実行: $lastRunText"
+        )
+        DiagnosticsDivider()
+        SettingInfoRow(
+            title = "アプリ内チェックの通知: ${UpdateDiagnostics.outcomeLabel(diag.lastInAppOutcome)}" +
+                (inAppFoundVersion?.let { "（$it）" } ?: ""),
+            subtitle = "最終確認: $inAppAtText（自動確認・「更新を確認」の両方を含む）"
         )
         DiagnosticsDivider()
         SettingInfoRow(
             title = "通知済みの版: $notifiedText",
-            subtitle = "同じ版（または古い版）は二度通知しません。"
+            subtitle = "最後に通知を発行した時刻: $notifiedAtText" +
+                "\n同じ版（または古い版）は二度通知しません。"
         )
         DiagnosticsDivider()
         SettingInfoRow(
@@ -1072,7 +1129,8 @@ private fun UpdateCheckDiagnosticsCard() {
             }
         }
         Text(
-            text = "通知が来ないとき: ①ジョブ予約が「未予約」ならジョブが消えています（アプリを開き直すと再登録）。" +
+            text = "通知が来ないとき: ①ジョブ予約が「未予約」なら、persisted=true / persisted=false の行に" +
+                "失敗の戻り値か例外（クラス名・メッセージ）が出ます。アプリを開き直すと再登録し、復帰のたびにも再試行します。" +
                 "②最終実行が古いままなら端末の省電力で止まっています（端末設定 → アプリ → ChargeClock Dev → 電池 → 制限なし）。" +
                 "③「通知の許可なし」「端末で通知OFF」なら通知テストで OS 側かどうかを確認できます。",
             color = colorScheme.onSurfaceVariant,

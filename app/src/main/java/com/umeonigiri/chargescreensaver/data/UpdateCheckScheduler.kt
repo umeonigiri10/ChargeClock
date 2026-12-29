@@ -30,12 +30,53 @@ import java.util.concurrent.TimeUnit
  *  - ③ `jobScheduler.schedule()` の戻り値（RESULT_SUCCESS / RESULT_FAILURE）を必ず確認し、
  *    成功・フォールバック成功・失敗を [ScheduleResult] とログで確かめられるようにする。
  *
+ * v2.5.14: 実機（Android 17・v2.5.12）で「ジョブ予約: 未予約・直近の予約結果: 失敗」となり、
+ *   persisted=true も persisted=false も登録できなかった。原因を切り分けられるよう、
+ *   ① 各試行の戻り値・例外クラス名・メッセージを [ScheduleAttemptDetail] に残して診断へ記録し、
+ *   ② アプリ起動時（onCreate）に加えて復帰時（onResume）にも未予約なら再登録を試みる。
+ *
  * ここでの失敗はすべて握りつぶし、アプリ本体の起動を絶対に止めない。
  */
 object UpdateCheckScheduler {
 
     /** JobScheduler に登録するジョブの ID（値を変えない）。 */
     const val JOB_ID = 5502
+
+    /** v2.5.14: 診断画面に出す、予約を試みたきっかけ。 */
+    const val TRIGGER_APP_START = "アプリ起動時"
+    const val TRIGGER_RESUME = "復帰時"
+
+    /** v2.5.14: 1回の登録試行（persisted=true / persisted=false それぞれ）の生の結果。 */
+    data class ScheduleAttemptDetail(
+        val persisted: Boolean,
+        val resultCode: Int? = null,
+        val errorClassName: String? = null,
+        val errorMessage: String? = null
+    ) {
+        /** 戻り値が RESULT_SUCCESS だった。 */
+        val succeeded: Boolean get() = resultCode == JobScheduler.RESULT_SUCCESS
+
+        /** 診断画面・記録用の日本語表現（戻り値の名前と数値、または例外クラス名とメッセージ）。 */
+        fun describe(): String = when {
+            succeeded -> "成功（RESULT_SUCCESS=1）"
+            resultCode != null -> "失敗（戻り値 ${resultCodeName(resultCode)}=$resultCode）"
+            else -> "失敗（例外 ${errorClassName ?: "不明"}: ${errorMessage ?: "メッセージなし"}）"
+        }
+
+        companion object {
+            fun resultCodeName(code: Int): String = when (code) {
+                JobScheduler.RESULT_SUCCESS -> "RESULT_SUCCESS"
+                JobScheduler.RESULT_FAILURE -> "RESULT_FAILURE"
+                else -> "不明な戻り値"
+            }
+        }
+    }
+
+    /** v2.5.14: [schedule] / [scheduleWith] が試した2回分（persisted=true とフォールバック）の詳細を受け渡す箱。 */
+    class ScheduleAttempt {
+        var persistedDetail: ScheduleAttemptDetail? = null
+        var fallbackDetail: ScheduleAttemptDetail? = null
+    }
 
     /**
      * 定期チェックの間隔（分）。
@@ -77,21 +118,44 @@ object UpdateCheckScheduler {
     }
 
     /** 同じ内容の定期ジョブを登録する（すでに persisted で登録済みなら触らない）。 */
-    fun schedule(context: Context): ScheduleResult {
+    fun schedule(context: Context, trigger: String = TRIGGER_APP_START): ScheduleResult {
         val appContext = context.applicationContext ?: context
+        val attempt = ScheduleAttempt()
         val result = runCatching {
             val scheduler =
                 appContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
                     ?: return@runCatching fail("JobScheduler を取得できない（jobId=$JOB_ID）")
-            scheduleWith(appContext, AndroidJobHandle(scheduler))
+            scheduleWith(appContext, AndroidJobHandle(scheduler), attempt)
         }.getOrElse { error ->
             // 予約まわりの失敗でアプリの起動を止めない。
             Log.w(TAG, "更新確認ジョブの予約中に例外（無視して続行。jobId=$JOB_ID）", error)
             ScheduleResult.FAILED
         }
         // v2.5.11: 診断画面で「予約が成功したか」を確かめられるよう、直近の予約結果を残す。
-        runCatching { UpdateDiagnostics.recordScheduleResult(appContext, result) }
+        // v2.5.14: 失敗の原因を切り分けられるよう、persisted=true / persisted=false それぞれの
+        //   戻り値・例外クラス名・メッセージと、予約を試みたきっかけ（起動時／復帰時）も残す。
+        runCatching {
+            UpdateDiagnostics.recordScheduleResult(
+                appContext,
+                result,
+                persistedDetail = attempt.persistedDetail?.describe(),
+                fallbackDetail = attempt.fallbackDetail?.describe(),
+                trigger = trigger
+            )
+        }
         return result
+    }
+
+    /**
+     * v2.5.14: 復帰時（MainActivity.onResume）に呼ぶ。すでに予約済みなら何もせず（ログ・診断も変えない）、
+     * 未予約のときだけ再登録を試みる。予約に成功するまで、アプリを開き直さなくても復帰のたびに再試行する。
+     *
+     * @return 再登録を試みたときの結果。すでに予約済みなら null。
+     */
+    fun ensureScheduledOnResume(context: Context): ScheduleResult? {
+        val appContext = context.applicationContext ?: context
+        if (pendingStatus(appContext).scheduled) return null
+        return schedule(appContext, TRIGGER_RESUME)
     }
 
     /** v2.5.11: 診断画面に出す、いま JobScheduler に予約されているジョブの状態。 */
@@ -138,8 +202,14 @@ object UpdateCheckScheduler {
      * 1. すでに persisted=true のジョブがあれば何もしない（毎回の起動で周期をリセットしない）。
      * 2. persisted=true で登録を試み、RESULT_SUCCESS なら成功。
      * 3. 失敗（RESULT_FAILURE・例外）なら理由をログに出し、persisted=false で再登録する。
+     *
+     * v2.5.14: 2回の試行の戻り値・例外クラス名・メッセージを [attempt] に詰めて返す（診断用）。
      */
-    internal fun scheduleWith(context: Context, scheduler: JobHandle): ScheduleResult {
+    internal fun scheduleWith(
+        context: Context,
+        scheduler: JobHandle,
+        attempt: ScheduleAttempt = ScheduleAttempt()
+    ): ScheduleResult {
         val wantedIntervalMs = INTERVAL_MS
         val existing = runCatching { scheduler.getPendingJob(JOB_ID) }.getOrNull()
         if (existing != null && existing.isPersisted && existing.intervalMillis == wantedIntervalMs) {
@@ -147,7 +217,7 @@ object UpdateCheckScheduler {
         }
         if (existing != null && existing.isPersisted) {
             // v2.5.9: 旧版（v2.5.7/v2.5.8 の 12時間おき）で登録済みのジョブは、同じ ID で
-            //   1時間おきへ差し替える（JobScheduler.schedule は同じ ID の既存ジョブを置き換える）。
+            //   15分おきへ差し替える（JobScheduler.schedule は同じ ID の既存ジョブを置き換える）。
             Log.i(
                 TAG,
                 "登録済みの更新確認ジョブは間隔が違う（${existing.intervalMillis / 60_000L}分おき）ので " +
@@ -164,49 +234,53 @@ object UpdateCheckScheduler {
         }
 
         // ① 再起動後も続く persisted=true を優先する。
-        val persisted = runCatching { scheduler.schedule(buildJobInfo(context, persisted = true)) }
-        val persistedResult = persisted.getOrNull()
-        if (persistedResult == JobScheduler.RESULT_SUCCESS) {
+        val persistedDetail = attemptOnce(context, scheduler, persisted = true)
+        attempt.persistedDetail = persistedDetail
+        if (persistedDetail.succeeded) {
             Log.i(TAG, "更新確認ジョブを登録した（jobId=$JOB_ID, persisted=true, ${INTERVAL_MINUTES}分おき）")
             return ScheduleResult.SUCCESS
         }
-        persisted.exceptionOrNull()?.let { error ->
-            Log.w(
-                TAG,
-                "persisted=true の更新確認ジョブを作成・登録できなかった" +
-                    "（RECEIVE_BOOT_COMPLETED 未許可など。jobId=$JOB_ID）→ persisted=false で再登録する",
-                error
-            )
-        }
-        if (persistedResult != null) {
-            Log.w(
-                TAG,
-                "persisted=true の更新確認ジョブ登録に失敗した" +
-                    "（jobId=$JOB_ID, result=$persistedResult, persisted=true, " +
-                    "networkType=${JobInfo.NETWORK_TYPE_ANY}, intervalMinutes=$INTERVAL_MINUTES）" +
-                    "→ persisted=false で再登録する"
-            )
-        }
+        Log.w(
+            TAG,
+            "persisted=true の更新確認ジョブ登録に失敗した" +
+                "（jobId=$JOB_ID, ${persistedDetail.describe()}, " +
+                "networkType=${JobInfo.NETWORK_TYPE_ANY}, intervalMinutes=$INTERVAL_MINUTES）" +
+                "→ persisted=false で再登録する"
+        )
 
         // ② persisted=true が使えない端末では persisted=false で再登録する。
-        val fallback = runCatching { scheduler.schedule(buildJobInfo(context, persisted = false)) }
-        val fallbackResult = fallback.getOrNull()
-        if (fallbackResult == JobScheduler.RESULT_SUCCESS) {
+        val fallbackDetail = attemptOnce(context, scheduler, persisted = false)
+        attempt.fallbackDetail = fallbackDetail
+        if (fallbackDetail.succeeded) {
             Log.i(TAG, "更新確認ジョブを persisted=false で登録した（フォールバック成功。jobId=$JOB_ID）")
             return ScheduleResult.SUCCESS_FALLBACK
         }
-        if (fallbackResult != null) {
-            Log.w(
-                TAG,
-                "persisted=false のフォールバック登録にも失敗した" +
-                    "（jobId=$JOB_ID, result=$fallbackResult, persisted=false）"
-            )
-            return ScheduleResult.FAILED
-        }
-        fallback.exceptionOrNull()?.let { error ->
-            Log.w(TAG, "persisted=false のフォールバック登録で例外（jobId=$JOB_ID）", error)
-        }
+        Log.w(
+            TAG,
+            "persisted=false のフォールバック登録にも失敗した" +
+                "（jobId=$JOB_ID, ${fallbackDetail.describe()}）"
+        )
         return ScheduleResult.FAILED
+    }
+
+    /**
+     * v2.5.14: JobInfo の作成から schedule() までを1回分まとめて実行し、
+     * 戻り値（RESULT_SUCCESS / RESULT_FAILURE）または例外クラス名・メッセージを [ScheduleAttemptDetail] に残す。
+     */
+    private fun attemptOnce(
+        context: Context,
+        scheduler: JobHandle,
+        persisted: Boolean
+    ): ScheduleAttemptDetail = try {
+        val code = scheduler.schedule(buildJobInfo(context, persisted = persisted))
+        ScheduleAttemptDetail(persisted = persisted, resultCode = code)
+    } catch (error: Throwable) {
+        // runCatching と同じく Throwable を捕まえ、アプリの起動を止めない。
+        ScheduleAttemptDetail(
+            persisted = persisted,
+            errorClassName = error.javaClass.simpleName.ifBlank { error.javaClass.name },
+            errorMessage = error.message
+        )
     }
 
     /** v2.5.7: persisted の有無を付けた JobInfo を作る（テストから isPersisted を確認できる）。 */

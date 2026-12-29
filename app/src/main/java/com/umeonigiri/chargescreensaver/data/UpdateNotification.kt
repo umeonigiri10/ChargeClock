@@ -45,6 +45,8 @@ object UpdateNotification {
     private const val PREFS_NAME = "chargeclock_update_notify"
     private const val KEY_NOTIFIED_CODE = "notified_version_code"
     private const val KEY_NOTIFIED_NAME = "notified_version_name"
+    // v2.5.14: 最後に更新通知を実際に発行できた時刻（診断画面に出す）。
+    private const val KEY_NOTIFIED_AT = "notified_at_ms"
     private const val KEY_ENABLED = "notify_enabled"
     private const val REQUEST_CODE = 5501
 
@@ -84,6 +86,10 @@ object UpdateNotification {
     /** v2.5.11: 最後に通知した版の versionCode（まだ無ければ 0）。 */
     fun lastNotifiedVersionCode(context: Context): Int =
         prefs(context).getInt(KEY_NOTIFIED_CODE, 0)
+
+    /** v2.5.14: 最後に更新通知を発行した時刻（まだ無ければ 0）。通知テストでは更新しない。 */
+    fun lastNotifiedAtMs(context: Context): Long =
+        prefs(context).getLong(KEY_NOTIFIED_AT, 0L)
 
     /** v2.5.11: 通知チャンネル `updates` の重要度（未作成なら null）。 */
     fun channelImportance(context: Context): Int? = runCatching {
@@ -145,6 +151,7 @@ object UpdateNotification {
             p.edit()
                 .putInt(KEY_NOTIFIED_CODE, info.versionCode ?: 0)
                 .putString(KEY_NOTIFIED_NAME, info.versionName)
+                .putLong(KEY_NOTIFIED_AT, System.currentTimeMillis())
                 .apply()
             true
         }.getOrDefault(false)

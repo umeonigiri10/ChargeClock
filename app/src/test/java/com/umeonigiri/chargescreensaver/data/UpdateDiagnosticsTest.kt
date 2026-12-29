@@ -168,6 +168,69 @@ class UpdateDiagnosticsTest {
     }
 
     @Test
+    fun `v2_5_14 予約の詳細ときっかけとアプリ内チェックの通知結果を保存して読み戻せる`() {
+        val context = app()
+
+        UpdateDiagnostics.recordScheduleResult(
+            context,
+            UpdateCheckScheduler.ScheduleResult.FAILED,
+            persistedDetail = "失敗（例外 IllegalArgumentException: persisted 未許可）",
+            fallbackDetail = "失敗（戻り値 RESULT_FAILURE=0）",
+            trigger = UpdateCheckScheduler.TRIGGER_APP_START,
+            atMs = 1_700_000_200_000L
+        )
+        UpdateDiagnostics.recordInAppRun(
+            context,
+            UpdateBackgroundOutcome.NOTIFY_ALREADY,
+            versionName = "2.5.15",
+            versionCode = 206,
+            atMs = 1_700_000_300_000L
+        )
+
+        val snap = UpdateDiagnostics.snapshot(context)
+        assertEquals("失敗（例外 IllegalArgumentException: persisted 未許可）", snap.lastSchedulePersistedDetail)
+        assertEquals("失敗（戻り値 RESULT_FAILURE=0）", snap.lastScheduleFallbackDetail)
+        assertEquals(UpdateCheckScheduler.TRIGGER_APP_START, snap.lastScheduleTrigger)
+        assertEquals(1_700_000_300_000L, snap.lastInAppAtMs)
+        assertEquals(UpdateBackgroundOutcome.NOTIFY_ALREADY, snap.lastInAppOutcome)
+        assertEquals("2.5.15", snap.lastInAppVersionName)
+        assertEquals(206, snap.lastInAppVersionCode)
+        // バックグラウンド側の記録とは別枠で、互いに混ざらない。
+        assertEquals(0L, snap.lastRunAtMs)
+        assertNull(snap.lastOutcome)
+    }
+
+    @Test
+    fun `v2_5_14 通知を発行した時刻を記録し通知テストでは更新しない`() {
+        val context = app()
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        assertEquals(0L, UpdateNotification.lastNotifiedAtMs(context))
+
+        val outcome = UpdateNotification.notifyIfNewDetailed(context, info("2.5.14", 205))
+        assertEquals(UpdateNotifyOutcome.NOTIFIED, outcome)
+        val postedAt = UpdateNotification.lastNotifiedAtMs(context)
+        assertTrue(postedAt > 0L)
+
+        // テスト通知では「最後に通知を発行した時刻」を変えない。
+        assertTrue(UpdateNotification.notifyTest(context))
+        assertEquals(postedAt, UpdateNotification.lastNotifiedAtMs(context))
+    }
+
+    @Test
+    fun `v2_5_14 通知OFFや権限なしでは通知発行時刻を記録しない`() {
+        val context = app()
+        // 通知OFF
+        UpdateNotification.setEnabled(context, false)
+        assertEquals(UpdateNotifyOutcome.DISABLED, UpdateNotification.notifyIfNewDetailed(context, info("2.5.14", 205)))
+        assertEquals(0L, UpdateNotification.lastNotifiedAtMs(context))
+
+        // 権限なし
+        UpdateNotification.setEnabled(context, true)
+        assertEquals(UpdateNotifyOutcome.NO_PERMISSION, UpdateNotification.notifyIfNewDetailed(context, info("2.5.14", 205)))
+        assertEquals(0L, UpdateNotification.lastNotifiedAtMs(context))
+    }
+
+    @Test
     fun `診断の結果ラベルはどの結果も空でなく互いに区別できる`() {
         val labels = UpdateBackgroundOutcome.entries.map { UpdateDiagnostics.outcomeLabel(it) }
         assertTrue(labels.all { it.isNotBlank() })

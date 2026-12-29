@@ -76,6 +76,11 @@ object UpdateFetcher {
  *  - 手動「更新を確認」（[checkNow]）: スロットルを無視して必ず通信する。
  *  - 通信・解析の失敗は静かに [UpdateCheckResult.FAILED]（クラッシュさせない）。失敗時は前回の
  *    チェック時刻を進めず、スロットル経過後にまた試みる。
+ *  - v2.5.14: アプリ内チェック（自動・手動の両方、[startCheck]）でも、新しい版が見つかったら
+ *    [UpdateNotification.notifyIfNewDetailed] で通知する（従来はバックグラウンドの定期チェックだけが
+ *    通知を出しており、アプリ内で「アップデートあり」を検出しても通知が出なかった）。
+ *    通知OFF・権限なし・同じ版は通知済み・発行失敗のどの結果も [UpdateDiagnostics.recordInAppRun] に残し、
+ *    同じ versionCode の重複通知は [UpdateNotification] 側の記録で抑える。
  *  - v2.5.5: 保存した「更新あり」のキャッシュを、いま動いているアプリの版（[BuildConfig.VERSION_CODE] /
  *    [BuildConfig.VERSION_NAME]）と突き合わせる（[UpdateCacheReconciler]）。アプリを更新して現在版が
  *    更新先と同じか新しくなっていたら、通信を待たずに即座に「最新」として扱い、キャッシュも破棄する。
@@ -211,6 +216,10 @@ object UpdateRepository {
                 if (info == null) {
                     // 通信・解析の失敗。前回の結果とチェック時刻はそのまま残す。
                     _state.value = current.copy(checking = false, lastResult = UpdateCheckResult.FAILED)
+                    // v2.5.14: アプリ内チェックの失敗も診断に残す。
+                    runCatching {
+                        UpdateDiagnostics.recordInAppRun(context, UpdateBackgroundOutcome.FETCH_FAILED)
+                    }
                     return@launch
                 }
                 val now = System.currentTimeMillis()
@@ -227,6 +236,29 @@ object UpdateRepository {
                     lastCheckedAtMs = now,
                     lastResult = result
                 )
+                // v2.5.14: アプリ内チェック（自動・手動）でも新着を見つけたら通知する。
+                //   通知OFF・権限なし・同じ版は通知済み・発行失敗はここで結果として記録する。
+                //   例外が出てもチェック結果の表示（上の _state）は壊さない。
+                runCatching {
+                    if (available != null) {
+                        val outcome = UpdateNotification.notifyIfNewDetailed(context, available)
+                        UpdateDiagnostics.recordInAppRun(
+                            context,
+                            UpdateDiagnostics.fromNotifyOutcome(outcome),
+                            available.versionName,
+                            available.versionCode,
+                            atMs = now
+                        )
+                    } else {
+                        UpdateDiagnostics.recordInAppRun(
+                            context,
+                            UpdateBackgroundOutcome.UP_TO_DATE,
+                            info.versionName,
+                            info.versionCode,
+                            atMs = now
+                        )
+                    }
+                }
             } finally {
                 inFlight.set(false)
             }

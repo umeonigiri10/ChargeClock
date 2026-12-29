@@ -392,4 +392,102 @@ class UpdateCheckSchedulerTest {
         assertEquals(1, fake.scheduled.size)
         assertEquals(TimeUnit.MINUTES.toMillis(15L), fake.scheduled[0].intervalMillis)
     }
+
+    // ---- v2.5.14: 予約失敗の詳細（戻り値・例外クラス名・メッセージ）と復帰時の再試行 ----
+
+    @Test
+    fun `両方 RESULT_FAILURE のとき persisted=true と false の戻り値を詳細に記録する`() {
+        val context = app()
+        context.getSharedPreferences("chargeclock_update_diag", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val fake = FakeJobHandle(
+            results = listOf(JobScheduler.RESULT_FAILURE, JobScheduler.RESULT_FAILURE)
+        )
+        val attempt = UpdateCheckScheduler.ScheduleAttempt()
+
+        val result = UpdateCheckScheduler.scheduleWith(context, fake, attempt)
+
+        assertEquals(UpdateCheckScheduler.ScheduleResult.FAILED, result)
+        assertEquals("失敗（戻り値 RESULT_FAILURE=0）", attempt.persistedDetail?.describe())
+        assertEquals("失敗（戻り値 RESULT_FAILURE=0）", attempt.fallbackDetail?.describe())
+        assertFalse(attempt.persistedDetail!!.succeeded)
+        assertFalse(attempt.fallbackDetail!!.succeeded)
+    }
+
+    @Test
+    fun `例外を投げたときは例外クラス名とメッセージを記録する` () {
+        val context = app()
+        val throwing = object : UpdateCheckScheduler.JobHandle {
+            override fun getPendingJob(jobId: Int): JobInfo? = null
+            override fun schedule(jobInfo: JobInfo): Int =
+                throw IllegalArgumentException("Requested job cannot be persisted")
+        }
+
+        val attempt = UpdateCheckScheduler.ScheduleAttempt()
+        val result = UpdateCheckScheduler.scheduleWith(context, throwing, attempt)
+
+        assertEquals(UpdateCheckScheduler.ScheduleResult.FAILED, result)
+        val detail = attempt.persistedDetail!!
+        assertEquals(1, fakeNullCount(detail.resultCode))
+        assertEquals("IllegalArgumentException", detail.errorClassName)
+        assertEquals("Requested job cannot be persisted", detail.errorMessage)
+        assertTrue(detail.describe().contains("例外 IllegalArgumentException"))
+        assertTrue(detail.describe().contains("Requested job cannot be persisted"))
+        assertEquals("IllegalArgumentException", attempt.fallbackDetail?.errorClassName)
+    }
+
+    private fun fakeNullCount(code: Int?): Int = if (code == null) 1 else 0
+
+    @Test
+    fun `persisted=true が成功したら成功の詳細だけが入る`() {
+        val context = app()
+        val fake = FakeJobHandle(results = listOf(JobScheduler.RESULT_SUCCESS))
+        val attempt = UpdateCheckScheduler.ScheduleAttempt()
+
+        val result = UpdateCheckScheduler.scheduleWith(context, fake, attempt)
+
+        assertEquals(UpdateCheckScheduler.ScheduleResult.SUCCESS, result)
+        assertEquals("成功（RESULT_SUCCESS=1）", attempt.persistedDetail?.describe())
+        assertNull(attempt.fallbackDetail)
+    }
+
+    @Test
+    fun `schedule は失敗の詳細ときっかけを診断へ記録する`() {
+        val context = app()
+        val scheduler = jobScheduler(context)
+        UpdateCheckScheduler.cancel(context)
+        context.getSharedPreferences("chargeclock_update_diag", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        shadowOf(scheduler).failOnJob(UpdateCheckScheduler.JOB_ID)
+
+        val result = UpdateCheckScheduler.schedule(context, UpdateCheckScheduler.TRIGGER_RESUME)
+
+        assertEquals(UpdateCheckScheduler.ScheduleResult.FAILED, result)
+        val snap = UpdateDiagnostics.snapshot(context)
+        assertEquals(UpdateCheckScheduler.ScheduleResult.FAILED.name, snap.lastScheduleResult)
+        assertTrue(snap.lastSchedulePersistedDetail.orEmpty().contains("RESULT_FAILURE"))
+        assertTrue(snap.lastScheduleFallbackDetail.orEmpty().contains("RESULT_FAILURE"))
+        assertEquals(UpdateCheckScheduler.TRIGGER_RESUME, snap.lastScheduleTrigger)
+    }
+
+    @Test
+    fun `ensureScheduledOnResume は予約済みなら何もせず未予約なら復帰時として再登録する`() {
+        val context = app()
+        val scheduler = jobScheduler(context)
+        UpdateCheckScheduler.cancel(context)
+        context.getSharedPreferences("chargeclock_update_diag", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        // 未予約 → 復帰時に再登録する。
+        val first = UpdateCheckScheduler.ensureScheduledOnResume(context)
+        assertEquals(UpdateCheckScheduler.ScheduleResult.SUCCESS, first)
+        assertEquals(UpdateCheckScheduler.TRIGGER_RESUME, UpdateDiagnostics.snapshot(context).lastScheduleTrigger)
+        val scheduledAt = UpdateDiagnostics.snapshot(context).lastScheduleAtMs
+        assertTrue(scheduledAt > 0L)
+
+        // 予約済み → 何もしない（診断の時刻も変わらない）。
+        val second = UpdateCheckScheduler.ensureScheduledOnResume(context)
+        assertNull(second)
+        assertEquals(scheduledAt, UpdateDiagnostics.snapshot(context).lastScheduleAtMs)
+    }
 }

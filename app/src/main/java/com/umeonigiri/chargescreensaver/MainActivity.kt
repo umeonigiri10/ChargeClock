@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity() {
         //   更新通知のタップで起動されたときはダイアログ要求を積む。
         //   （v2.5.5 の WorkManager は R8 で Room 生成クラスのコンストラクタが消えて起動クラッシュしたため JobScheduler に置換。
         //   UpdateCheckScheduler.schedule は内部で runCatching し、失敗しても起動を止めない。）
-        UpdateCheckScheduler.schedule(this)
+        UpdateCheckScheduler.schedule(this, UpdateCheckScheduler.TRIGGER_APP_START)
         handleUpdateNotificationIntent(intent)
 
         setContent {
@@ -806,6 +806,9 @@ class MainActivity : ComponentActivity() {
         // v2.5.5: アプリを更新して戻ってきたとき、古い「更新あり」のキャッシュを即座に引っ込める。
         // v2.5.6: キャッシュの読み込み・突き合わせで万一例外が出ても onResume で起動を落とさないようガードする。
         runCatching { UpdateRepository.onResume(this) }
+        // v2.5.14: 更新確認ジョブが未予約（予約に失敗したまま）なら、復帰のたびに再登録を試みる。
+        //   すでに予約済みのときは何もしない（起動時に登録できている通常の端末では負荷なし）。
+        runCatching { UpdateCheckScheduler.ensureScheduledOnResume(this) }
     }
 
     override fun onPause() {
