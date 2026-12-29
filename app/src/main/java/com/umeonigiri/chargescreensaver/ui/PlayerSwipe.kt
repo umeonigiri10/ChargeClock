@@ -48,8 +48,20 @@ internal sealed interface SwipeRelease {
  */
 internal object PlayerSwipe {
 
-    /** 指の横移動に対するジャケットの横移動の倍率（1 = 指にそのまま付いてくる）。 */
-    const val FOLLOW = 1f
+    /**
+     * 指の横移動に対するジャケットの表示上の横移動の倍率。
+     * v2.5.17: 1.0（指にそのまま付いてくる）→ 0.72 へ控えめにした（依頼「ジャケットの移動範囲は
+     * もう少し狭くしてもいいかも」）。曲送りのしきい値（[PlayerModeStyle.ART_SWIPE_THRESHOLD_DP]）は
+     * 指の移動量（px）で判定するので、スワイプの反応のしやすさは変わらない。
+     */
+    const val FOLLOW = 0.72f
+
+    /**
+     * v2.5.17: ドラッグ中に指が動かせる上限（ジャケットの一辺に対する割合）。
+     * 表示上の移動はこれに [FOLLOW] を掛けた幅（0.8 × 0.72 = 0.576 辺）まで。
+     * 以前は指の移動量 1 辺ぶんまで（表示も 1 辺ぶん）動かせていた。
+     */
+    const val MAX_DRAG_FRACTION = 0.8f
 
     /** ドラッグ中に縮む量（しきい値ぶん動かしたときの倍率の減り）。 */
     const val DRAG_SCALE_DIP = 0.045f
@@ -82,6 +94,26 @@ internal object PlayerSwipe {
     /** 曲情報（曲名・歌手名）の横の動き（幅に対する割合）。ジャケットより控えめ。 */
     const val INFO_ENTER_FRACTION = 0.22f
     const val INFO_EXIT_FRACTION = 0.16f
+
+    /**
+     * v2.5.17: ドラッグ中の指の移動量（px）を、ジャケットの表示上の横移動（px）へ。
+     * 指に完全追従せず [FOLLOW] 倍だけ控えめに動く。
+     */
+    fun dragTranslationPx(fingerPx: Float): Float {
+        if (!fingerPx.isFinite()) return 0f
+        return fingerPx * FOLLOW
+    }
+
+    /**
+     * v2.5.17: ドラッグ中の指の移動量（px）を、ジャケットの一辺 [sizePx] に対する
+     * [MAX_DRAG_FRACTION] の範囲へ収める。
+     */
+    fun clampDragPx(fingerPx: Float, sizePx: Float): Float {
+        if (!fingerPx.isFinite()) return 0f
+        val size = if (sizePx.isFinite() && sizePx > 0f) sizePx else 0f
+        val limit = size * MAX_DRAG_FRACTION
+        return fingerPx.coerceIn(-limit, limit)
+    }
 
     /** ドラッグ中のジャケットの倍率（しきい値に近づくほど少し縮む）。 */
     fun dragScale(dragPx: Float, thresholdPx: Float): Float {

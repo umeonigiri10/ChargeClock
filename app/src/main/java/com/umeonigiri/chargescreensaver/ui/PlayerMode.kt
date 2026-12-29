@@ -16,6 +16,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -77,6 +78,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -86,6 +88,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -146,7 +149,9 @@ import com.umeonigiri.chargescreensaver.service.PlaybackSeek
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 曲が変わるときのジャケット／曲情報の入れ替えにかける時間（ms・0.75倍速にする前の値）。v1.8.4
@@ -516,7 +521,53 @@ internal fun PlayerMode(
     //   ドラッグ中も画面全体の組み直しは起きない。
     // v2.5.9: 曲送りのスワイプ中に新旧2枚のジャケットが同居するあいだ、抜けていく側の
     //   遅れた書き込みでアンビエントが再び暗くならないよう、持ち主つきの [AmbientDragFade] にした。
+    // v2.5.17: さらに、スワイプで送り出したあとは暗転を保持し（holding）、新曲のアンビエント色が
+    //   揃ってから、前の曲の色から補間させずに新曲の色で立ち上げる。
     val artDrag = remember { AmbientDragFade() }
+    // v2.5.17: アンビエントを新しい色で作り直すための世代。増やすと AlbumAmbientBackground が
+    //   作り直され、色のアニメーションが今の対象（新曲の色）から始まる＝前の曲の色を補間しない。
+    var ambientColorSnap by remember { mutableIntStateOf(0) }
+    val ambientScope = rememberCoroutineScope()
+    val latestColorSource = rememberUpdatedState(colorSourceAlbumArt)
+    val latestTrackKey = rememberUpdatedState(
+        media.title + "\u0000" + media.artist + "\u0000" + media.durationMs
+    )
+    // v2.5.17: スワイプ曲送り後の暗転解除。
+    //   1) 曲が変わるまで暗転を保つ（変わらなければ送り出し不成立なので暗転だけ解く）
+    //   2) 新曲のアンビエント色（ジャケット）が揃うまで暗転を保つ
+    //   3) 揃ったら前の曲の色から補間させずに新曲の色へスナップし、その色のまま明るさを戻す
+    //   ── これで「暗転 → 前の曲の色が復活 → 新曲の色」を断ち、暗転から直接新曲の色へ立ち上げる。
+    LaunchedEffect(artDrag.holding) {
+        if (!artDrag.holding) return@LaunchedEffect
+        val heldTrack = latestTrackKey.value
+        val heldArt = latestColorSource.value
+        val trackChanged = withTimeoutOrNull(PlayerAmbient.HOLD_NO_CHANGE_TIMEOUT_MS) {
+            snapshotFlow { latestTrackKey.value }.first { it != heldTrack }
+        } != null
+        if (trackChanged) {
+            withTimeoutOrNull(PlayerAmbient.HOLD_TIMEOUT_MS) {
+                snapshotFlow { latestColorSource.value }.first {
+                    PlayerAmbient.colorSourceSwitched(heldArt, it)
+                }
+            }
+            ambientColorSnap += 1
+        }
+        val epochAtStart = artDrag.reportEpoch
+        artDrag.endHolding()
+        val startRatio = artDrag.ratio.floatValue
+        ambientScope.launch {
+            animate(
+                initialValue = startRatio,
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = PlayerAmbient.RELEASE_FADE_MS.motionMillis(),
+                    easing = FastOutSlowInEasing
+                )
+            ) { value, _ ->
+                artDrag.writeRelease(epochAtStart, value)
+            }
+        }
+    }
 
     // v1.7.2: M3E の色。テーマの colorScheme にジャケットの2色を混ぜて、設定画面と揃える。
     val colorScheme = MaterialTheme.colorScheme
@@ -620,14 +671,18 @@ internal fun PlayerMode(
     ) {
         // ① アンビエントグラデーション（ジャケットの主色＋アクセント色を黒に溶かす）
         //   v1.8.0: 通常画面と共通の [AlbumAmbientBackground] に切り出した。
-        AlbumAmbientBackground(
-            tint = rawPalette,
-            baseAlpha = dim,
-            modifier = Modifier.fillMaxSize(),
-            strength = settings.ambientStrength,
-            pulse = { ambientPulse.value },
-            fade = { PlayerAmbient.dragFade(artDrag.ratio.floatValue) }
-        )
+        //   v2.5.17: スワイプ曲送り後、新曲の色が揃ったタイミングで key を変えて作り直し、
+        //   前の曲の色を補間せずに新曲の色から立ち上げる。
+        key(ambientColorSnap) {
+            AlbumAmbientBackground(
+                tint = rawPalette,
+                baseAlpha = dim,
+                modifier = Modifier.fillMaxSize(),
+                strength = settings.ambientStrength,
+                pulse = { ambientPulse.value },
+                fade = { PlayerAmbient.dragFade(artDrag.ratio.floatValue) }
+            )
+        }
 
         // 背景のタップ（本番ならロック画面へ／プレビューなら操作ボタン）をここで受ける。
         //   中身より後ろの層に置き、ボタンやシークバーの操作はそのまま届くようにする。

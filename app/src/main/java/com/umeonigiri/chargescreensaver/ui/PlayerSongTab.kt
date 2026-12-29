@@ -771,7 +771,8 @@ internal fun PlayerArtCard(
                 val dragScale = PlayerSwipe.dragScale(dragX, thresholdPx)
                 scaleX = scale * dragScale
                 scaleY = scale * dragScale
-                translationX = dragX * PlayerSwipe.FOLLOW
+                // v2.5.17: 指の移動量に [PlayerSwipe.FOLLOW] を掛けた控えめな移動（移動範囲を少し狭く）。
+                translationX = PlayerSwipe.dragTranslationPx(dragX)
                 rotationZ = PlayerSwipe.dragRotationDeg(dragX, sizePx)
             }
             .shadow(
@@ -821,28 +822,22 @@ internal fun PlayerArtCard(
                                     dragX = value
                                     reportDrag()
                                 }
-                                // v2.5.9: ここから先、このカードはアンビエントの薄さを書かない。
-                                //   新曲のジャケットが入る（takeOver）までの間にアンビエントが
-                                //   薄いまま／再び暗くなるのを防ぐ。
+                                // v2.5.17: 送り出しが終わったら、暗転（薄さ）を保持したまま曲送りを送る。
+                                //   以前はここで薄さを 0 へ戻すアニメを流していたが、その時点の色ソースは
+                                //   まだ前の曲のジャケット（取得待ちで保持中）なので、暗転が解けた瞬間に
+                                //   前の曲のアンビエントが復活して見えていた。暗転を解くのは、新曲の
+                                //   アンビエント色が揃ってから（PlayerMode 側で行う）。
                                 dragCommitted.value = true
+                                val fade = dragFade
+                                if (fade != null && fade.isOwner(fadeOwner)) {
+                                    fade.holdAfterCommit(
+                                        fadeOwner,
+                                        PlayerAmbient.dragRatio(dragX, thresholdPx)
+                                    )
+                                }
                                 when (decision.direction) {
                                     TrackDirection.NEXT -> onNextTrack()
                                     TrackDirection.PREVIOUS -> onPreviousTrack()
-                                }
-                                // v2.5.9: 薄くしていたアンビエントを、新曲の色へ向けて滑らかに戻す。
-                                //   （新曲のジャケットが先に持ち主になったら report 側で無視される）
-                                val fade = dragFade
-                                if (fade != null && fade.isOwner(fadeOwner)) {
-                                    animate(
-                                        initialValue = fade.ratio.floatValue,
-                                        targetValue = 0f,
-                                        animationSpec = tween(
-                                            durationMillis = PlayerAmbient.RELEASE_FADE_MS.motionMillis(),
-                                            easing = FastOutSlowInEasing
-                                        )
-                                    ) { value, _ ->
-                                        fade.report(fadeOwner, value)
-                                    }
                                 }
                                 // 曲が変わらなかったとき（キューが終わりなど）は中央へ戻す。
                                 //   曲が変わったときは、この画面自体が入れ替わってこのコルーチンも消えるので、
@@ -856,9 +851,11 @@ internal fun PlayerArtCard(
                     onDragCancel = { scope.launch { returnToCenter() } },
                     onHorizontalDrag = { change, amount ->
                         change.consume()
-                        // 指にぴったり付いてくる（画面の外までは行きすぎない）。
+                        // 指に追従して動かす（画面の外までは行きすぎない）。
+                        // v2.5.17: 移動できる範囲をジャケットの一辺の [PlayerSwipe.MAX_DRAG_FRACTION] までに
+                        //   抑え、表示上の移動も [PlayerSwipe.FOLLOW] 倍だけ控えめにした。
                         val sizeNow = latestSizePx.value
-                        dragX = (dragX + amount * PlayerSwipe.FOLLOW).coerceIn(-sizeNow, sizeNow)
+                        dragX = PlayerSwipe.clampDragPx(dragX + amount, sizeNow)
                         reportDrag()
                     }
                 )
@@ -905,8 +902,8 @@ internal fun PlayerArtCard(
         }
 
         // ほんのり霞む層。v1.9.7 で白から **黒** へ（依頼：「黒色に」）。
-        //   ジャケットの周りのアンビエントも黒にきらめきいくので、霞みも黒のほうが
-        //   ジャケットが暗がりに光のしずく見えて、到着側（プレーヤーの黒地）となじむ。
+        //   ジャケットの周りのアンビエントも黒に溶けていくので、霞みも黒のほうが
+        //   ジャケットが暗がりに沈むように見えて、到着側（プレーヤーの黒地）となじむ。
         //   ぼかしの外側に置く。
         // v2.3.8: 濃さは graphicsLayer の中で描画のたびに読む（再コンポーズしない）。
         if (showGlassVeil) {

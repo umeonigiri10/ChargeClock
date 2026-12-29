@@ -3,6 +3,12 @@
 ChargeClock の主な変更履歴です。公開準備用のドラフトであり、日付・表現は公開前に整える必要があります。
 細かな内部変更・テストのみの変更は省略しています。完全な履歴は開発本家（Private）にあります。
 
+## v2.5.17
+
+- **ジャケットの左右スワイプで曲送りしたときの「暗転 → 前の曲のアンビエント色が復活 → 新曲の色」を根本修正**：スワイプで暗転（ほぼ黒）したあと、新曲のタイトル・ジャケットが届いた瞬間に前の曲の色が一瞬フル明るさで戻り、そのあと新曲の色へ変わっていた問題を直しました。スワイプで曲送りを確定したら**新曲のアンビエント色（ジャケット）が揃うまで暗転を保持**し、揃ったら前の曲の色から補間せずに新曲の色へ切り替えてから明るさを戻します（暗転から直接新曲の色へ立ち上がり、前の曲の色は復活しません）。暗転は従来どおりスライドするほど薄くなります（送り出し中は 0.18 倍のまま保持）。曲が変わらなかったとき・新曲の色が待てないときは暗転を解いて元へ戻します。
+- **ジャケットのスワイプ移動範囲を控えめに調整**：ドラッグ中の追従を指に 1:1 から 0.72 倍へ、ドラッグ中の表示上の最大移動を 1 辺から約 0.58 辺へ、送り出しの表示距離を約 1.12 辺から約 0.81 辺へ縮小しました。曲送りのしきい値（56dp）は指の移動量で判定するため、スワイプの反応のしやすさは変えていません。
+- versionCode 208
+
 ## v2.5.16
 
 - **バックグラウンド更新通知の JobScheduler 予約失敗を修正**：実機の診断画面で `persisted=true` / `persisted=false` の両方の予約が `SecurityException: android.permission.ACCESS_NETWORK_STATE required for jobs with a connectivity constraint` で失敗していました。v2.5.6 で WorkManager から JobScheduler へ置き換えた際、`UpdateCheckScheduler` が `setRequiredNetworkType(NETWORK_TYPE_ANY)` を指定しているのに `AndroidManifest.xml` に `ACCESS_NETWORK_STATE` 権限が宣言されていませんでした。`<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />` を追加しました（他の権限・機能は変更していません）。

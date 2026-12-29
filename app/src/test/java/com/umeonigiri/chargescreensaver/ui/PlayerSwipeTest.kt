@@ -1,5 +1,6 @@
 package com.umeonigiri.chargescreensaver.ui
 
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,11 +52,36 @@ class PlayerSwipeTest {
     }
 
     @Test
-    fun `送り出す距離はジャケットの幅を超えて画面の外まで`() {
+    fun `送り出す距離はv2_5_17で控えめになった`() {
         val size = 800f
         assertEquals(-size * PlayerSwipe.FLY_OUT_FRACTION, PlayerSwipe.flyOutPx(size, TrackDirection.NEXT), 0.01f)
         assertEquals(size * PlayerSwipe.FLY_OUT_FRACTION, PlayerSwipe.flyOutPx(size, TrackDirection.PREVIOUS), 0.01f)
-        assertTrue("幅の外まで抜ける", PlayerSwipe.FLY_OUT_FRACTION > 1f)
+        // 表示上の送り出し距離 = flyOutPx × FOLLOW。以前（1.12辺）より狭く、0.5辺以上は動く。
+        val visual = abs(PlayerSwipe.flyOutPx(size, TrackDirection.NEXT)) * PlayerSwipe.FOLLOW
+        assertTrue("以前より狭い: $visual", visual < size * 1.0f)
+        assertTrue("小さすぎない: $visual", visual > size * 0.5f)
+    }
+
+    @Test
+    fun `ドラッグ中のジャケットの移動は指より控えめで上限がある`() {
+        val size = 800f
+        // 指の移動 × FOLLOW（1:1 ではない）
+        assertEquals(100f * PlayerSwipe.FOLLOW, PlayerSwipe.dragTranslationPx(100f), 0.001f)
+        assertTrue("1未満の追従: ${PlayerSwipe.FOLLOW}", PlayerSwipe.FOLLOW in 0.5f..0.9f)
+        // しきい値（56dp）を動かしたときの表示上の移動は以前（56dp）より小さい
+        assertEquals(56f * PlayerSwipe.FOLLOW, PlayerSwipe.dragTranslationPx(56f), 0.001f)
+        assertTrue(PlayerSwipe.dragTranslationPx(56f) < 56f)
+        // 指の移動量はジャケットの一辺の MAX_DRAG_FRACTION まで
+        assertEquals(size * PlayerSwipe.MAX_DRAG_FRACTION, PlayerSwipe.clampDragPx(size * 5f, size), 0.001f)
+        assertEquals(-size * PlayerSwipe.MAX_DRAG_FRACTION, PlayerSwipe.clampDragPx(-size * 5f, size), 0.001f)
+        assertEquals(10f, PlayerSwipe.clampDragPx(10f, size), 0.001f)
+        // 表示上の最大移動は以前（1辺）より狭い（0.8 × 0.72 = 0.576辺）
+        val maxVisual = PlayerSwipe.dragTranslationPx(PlayerSwipe.clampDragPx(size * 5f, size))
+        assertTrue("最大移動が1辺未満: $maxVisual", maxVisual < size * 0.6f)
+        assertTrue("最大移動が0.4辺以上: $maxVisual", maxVisual > size * 0.4f)
+        // おかしな値でも落ちない
+        assertEquals(0f, PlayerSwipe.clampDragPx(Float.NaN, size), 0.0001f)
+        assertEquals(0f, PlayerSwipe.dragTranslationPx(Float.POSITIVE_INFINITY), 0.0001f)
     }
 
     @Test
