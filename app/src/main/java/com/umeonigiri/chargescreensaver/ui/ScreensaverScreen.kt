@@ -376,6 +376,9 @@ fun ScreensaverScreen(
     var showOverlayControls by rememberSaveable { mutableStateOf(startWithOverlayControls) }
     // v2.0.1: ウィジェットのドラッグ配置を編集するモード（プレビューの Custom＋自由配置のとき有効）
     var layoutEditMode by rememberSaveable { mutableStateOf(false) }
+    // v2.5.10: プレビュー画面の鉛筆ボタン（「配置を編集」）から編集を始めたか。
+    //   開いた直後は false（閲覧のみ）で、タップしたときだけ true にしてドラッグ配置編集モードへ入る。
+    var previewPencilEditRequested by rememberSaveable { mutableStateOf(false) }
     // v2.0.5: 編集モード上部の案内カード（「レイアウト編集：タップで選択…」）を「×」で閉じたか。
     // v2.1.17: 初回のみ（または「次回から表示しない」を選ぶまで）表示する。
     //   「×」では確認ポップアップを出し、「次回から表示しない」なら prefs に保存する。
@@ -410,7 +413,8 @@ fun ScreensaverScreen(
     val layoutEditAvailable = LayoutEditEntryPolicy.allowsDragEditing(
         isPreview = isPreview,
         hasUpdateLayout = onUpdateLayout != null,
-        dragEditEntry = allowDragEditEntry
+        dragEditEntry = allowDragEditEntry,
+        previewPencilEntry = previewPencilEditRequested
     )
     val minuteCalendarNow = remember(minuteMillis) {
         Calendar.getInstance().apply { timeInMillis = minuteMillis }
@@ -451,12 +455,24 @@ fun ScreensaverScreen(
     val layout = remember(activeDefinition) { activeDefinition.standaloneConfig() }
     // 横向き2列レイアウトなど、layout を直接参照する子にも同じ設定を渡す。
     val displaySettings = settings
-    // v2.1.4: ユーザー追加プリセット（マイプリセット）は配置固定なのでドラッグ編集しない。
-    val canEditLayout = layoutEditAvailable &&
-        layout.preset == LayoutPreset.CUSTOM &&
+    // v2.5.10: プレビュー画面（一覧の「プレビュー」・編集画面の「全画面でプレビュー」）でも、
+    //   保存先が配線された保存済みレイアウトなら鉛筆ボタン（「配置を編集」）を出し、
+    //   タップでその場からドラッグ配置編集モードへ入れるようにした。
+    //   開いた直後は閲覧のみ（押すまで編集モードには入らない）。本番 Dream（isPreview=false）・
+    //   保存先なし・組み込みプリセットやマイプリセット・時間帯の自動切替表示では出ない。
+    val layoutConfigEditable = layout.preset == LayoutPreset.CUSTOM &&
         layout.freePlacement &&
         activeDefinition.kind == LayoutEntryKind.SAVED &&
         !activeDefinition.isUserPreset
+    val previewEditPencilVisible = LayoutEditEntryPolicy.showsPreviewEditPencil(
+        isPreview = isPreview,
+        hasUpdateLayout = onUpdateLayout != null,
+        editableLayout = activeDefinition.kind == LayoutEntryKind.SAVED &&
+            !activeDefinition.isUserPreset &&
+            !activeResolution.scheduled
+    )
+    // v2.1.4: ユーザー追加プリセット（マイプリセット）は配置固定なのでドラッグ編集しない。
+    val canEditLayout = layoutEditAvailable && layoutConfigEditable
     // v2.1.0: ドラッグ配置編集などの変更は、いま表示しているレイアウトの ID と一緒に保存先へ渡す。
     val updateLayout: (((LayoutConfig) -> LayoutConfig) -> Unit)? = if (onUpdateLayout != null) {
         { transform -> onUpdateLayout.invoke(activeDefinition.id, transform) }
@@ -2140,13 +2156,14 @@ fun ScreensaverScreen(
             //   （横画面など幅が足りるときは1行、縦画面では2段）。個々のボタンは縮めず、
             //   44dp のタップ領域を保証するので、どのボタンも潰れず切れず押せる。
             val barItems = buildList<@Composable () -> Unit> {
-                    if (layoutEditAvailable && activeDefinition.kind == LayoutEntryKind.SAVED &&
+                    if (previewEditPencilVisible || (layoutEditAvailable && activeDefinition.kind == LayoutEntryKind.SAVED &&
                         !activeDefinition.isUserPreset && !activeResolution.scheduled
-                    ) {
+                    )) {
                         // v2.0.1: 編集モードの切替。
                         // v2.1.4: 保存済みレイアウトならプリセットベースでも鉛筆ボタンを表示し、
                         //   押したときに自然に Custom 配置へ切り替えて編集に入れるようにした
                         //   （組み込みプリセットの閲覧プレビューは onUpdateLayout が null なので出ない）。
+                        // v2.5.10: プレビュー画面の鉛筆（「配置を編集」）からも、その場でドラッグ配置編集モードに入れる。
                         add {
                             IconButton(
                                 onClick = {
@@ -2155,31 +2172,37 @@ fun ScreensaverScreen(
                                         editingLayoutId = null
                                         layoutUndoSnapshot = null
                                         showOverlayControls = true
-                                    } else if (canEditLayout) {
-                                        layoutEditMode = true
-                                        editingLayoutId = activeDefinition.id
-                                        layoutEditGuideDismissed = false
-                                        layoutEditGuideForceShow = false
-                                        layoutEditGuideNeverShow = LayoutEditGuideStore.isNeverShow(context)
-                                        showOverlayControls = true
                                     } else {
-                                        layoutUndoSnapshot = null
-                                        pendingLayoutEdit = true
-                                        showOverlayControls = true
-                                        updateLayout?.invoke { current ->
-                                            LayoutConfig.enterCustomEditing(
-                                                current = current,
-                                                showClock = settings.showClock,
-                                                showDate = settings.showDate,
-                                                showBattery = settings.showBattery,
-                                                showChargeEstimate = settings.showChargeEstimate,
-                                                showTemperature = settings.showTemperature,
-                                                showPowerWatt = settings.showPowerWatt,
-                                                showVoltage = settings.showVoltage,
-                                                showChargeSpeed = settings.showChargeSpeed,
-                                                showMedia = settings.showMedia,
-                                                showLyrics = settings.showLyrics
-                                            )
+                                        // v2.5.10: プレビューから鉛筆で入るときは、まずこの場の編集許可を開く
+                                        //   （開いた直後は閲覧のみ＝layoutEditAvailable=false のため）。
+                                        val pencilEntry = !layoutEditAvailable && previewEditPencilVisible
+                                        if (pencilEntry) previewPencilEditRequested = true
+                                        if (canEditLayout || (pencilEntry && layoutConfigEditable)) {
+                                            layoutEditMode = true
+                                            editingLayoutId = activeDefinition.id
+                                            layoutEditGuideDismissed = false
+                                            layoutEditGuideForceShow = false
+                                            layoutEditGuideNeverShow = LayoutEditGuideStore.isNeverShow(context)
+                                            showOverlayControls = true
+                                        } else {
+                                            layoutUndoSnapshot = null
+                                            pendingLayoutEdit = true
+                                            showOverlayControls = true
+                                            updateLayout?.invoke { current ->
+                                                LayoutConfig.enterCustomEditing(
+                                                    current = current,
+                                                    showClock = settings.showClock,
+                                                    showDate = settings.showDate,
+                                                    showBattery = settings.showBattery,
+                                                    showChargeEstimate = settings.showChargeEstimate,
+                                                    showTemperature = settings.showTemperature,
+                                                    showPowerWatt = settings.showPowerWatt,
+                                                    showVoltage = settings.showVoltage,
+                                                    showChargeSpeed = settings.showChargeSpeed,
+                                                    showMedia = settings.showMedia,
+                                                    showLyrics = settings.showLyrics
+                                                )
+                                            }
                                         }
                                     }
                                 },
@@ -2191,7 +2214,7 @@ fun ScreensaverScreen(
                                     contentDescription = if (layoutEditMode) {
                                         "レイアウト編集を完了"
                                     } else {
-                                        "レイアウトを編集"
+                                        "配置を編集"
                                     },
                                     tint = if (layoutEditMode) accentColor else barContentColor
                                 )

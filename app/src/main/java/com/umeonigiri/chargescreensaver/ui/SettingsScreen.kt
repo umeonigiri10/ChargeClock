@@ -137,6 +137,7 @@ import com.umeonigiri.chargescreensaver.data.ProfileLayoutPlan
 import com.umeonigiri.chargescreensaver.news.NewsUiState
 import com.umeonigiri.chargescreensaver.data.SettingsEditing
 import com.umeonigiri.chargescreensaver.data.SettingsProfile
+import com.umeonigiri.chargescreensaver.data.SettingsSync
 import com.umeonigiri.chargescreensaver.data.SupportLinks
 import com.umeonigiri.chargescreensaver.data.TrackTiming
 import com.umeonigiri.chargescreensaver.data.TrackTimingUi
@@ -616,15 +617,59 @@ internal fun SettingsScreenContent(
             //   表示専用。onUpdateLayout / onAddLayoutWidget / startLayoutEdit を渡さないので、
             //   配置変更や編集モードへの切り替えは起きない（ScreensaverScreen 側でも
             //   allowDragEditEntry = false で編集不可にしている）。
+            // v2.5.10: ただしプレビュー画面の鉛筆ボタン（「配置を編集」）をタップしたときだけ、
+            //   その場でドラッグ配置編集モードに入れるよう保存先を配線する（開いた直後は従来どおり閲覧のみ・
+            //   自動では編集モードに入らない）。
+            //   - Saved（レイアウト一覧の「プレビュー」）: 共通レイアウトライブラリのそのレイアウトIDへ即時保存
+            //   - Draft（編集画面の「全画面でプレビュー」）: 編集画面の下書き（同じレイアウトID）へ反映
+            //   - BuiltIn（組み込みプリセット・マイプリセット = 読み取り専用）: 保存先なしなので鉛筆は出ない
+            val previewEditProfiles = (
+                if (syncBoth) SettingsSync.BOTH else listOf(profile)
+            ).plus(SettingsProfile.PSEUDO_SCREENSAVER).distinct()
             val previewConfig = when (previewTarget) {
                 is LayoutFullPreviewTarget.BuiltIn -> LayoutPreviewConfig(
                     showControlsOnStart = true
                 )
                 is LayoutFullPreviewTarget.Draft -> LayoutPreviewConfig(
-                    showControlsOnStart = true
+                    showControlsOnStart = true,
+                    onUpdateLayout = { _, transform ->
+                        applyLayoutPreviewConfigEdit(previewTarget.draftState, transform)
+                    },
+                    onAddLayoutWidget = { _, id, landscape ->
+                        applyLayoutPreviewAddWidget(previewTarget.draftState, id, landscape)
+                    }
                 )
                 is LayoutFullPreviewTarget.Saved -> LayoutPreviewConfig(
-                    showControlsOnStart = true
+                    showControlsOnStart = true,
+                    onUpdateLayout = { layoutId, transform ->
+                        val resultId = layoutRepository?.applyLayoutEdit(
+                            layoutId = layoutId,
+                            profiles = previewEditProfiles,
+                            transform = transform
+                        )
+                        if (resultId == null) {
+                            Toast.makeText(
+                                context,
+                                "レイアウトを保存できませんでした（端末の空き容量を確認してください）",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onAddLayoutWidget = { layoutId, id, landscape ->
+                        val resultId = layoutRepository?.addLayoutWidget(
+                            layoutId = layoutId,
+                            profiles = previewEditProfiles,
+                            id = id,
+                            landscape = landscape
+                        )
+                        if (resultId == null) {
+                            Toast.makeText(
+                                context,
+                                "パーツを追加できませんでした（端末の空き容量を確認してください）",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                 )
             }
             Box(

@@ -26,6 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -145,6 +147,8 @@ internal fun LayoutEditorContent(
     onWidgetSettingsFocusConsumed: () -> Unit = {},
     onOpenSaved: (String) -> Unit,
     onMessage: (String) -> Unit,
+    /** v2.5.10: このレイアウトIDを対象にドラッグ配置編集プレビューを開く。 */
+    onOpenDragEditPreview: (String) -> Unit = {},
     /** v2.1.3: レイアウト編集画面の RSS ニュース下書きをリポジトリへ反映する。 */
     onApplyNewsSettings: (NewsSettings) -> Unit = {},
     /** v2.1.3: RSS ニュースを今すぐ更新する（下書きの設定で取得）。 */
@@ -1020,6 +1024,37 @@ internal fun LayoutEditorContent(
                                     haptics.click()
                                     updateConfig { it.copyOrientationSettings(fromLandscape = true) }
                                 })
+                            }
+                            // v2.5.10: このカードからも、いま編集中のレイアウトをそのまま
+                            //   ドラッグ配置編集できる近道を追加（依頼「このレイアウト配置のところにも
+                            //   ドラッグ配置編集っていう欄を追加したらいいかも」）。
+                            //   未保存の編集があれば先に保存してから、レイアウトIDを対象に
+                            //   ドラッグ配置編集プレビューを開く（保存先はこのレイアウトID）。
+                            SettingsGroupDivider()
+                            FilledTonalButton(
+                                onClick = {
+                                    haptics.click()
+                                    if (saveDraft()) {
+                                        onOpenDragEditPreview(draft.id)
+                                    }
+                                },
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .height(CcTouch.CompactMin)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "ドラッグ配置編集",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }

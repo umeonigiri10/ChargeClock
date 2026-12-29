@@ -94,4 +94,80 @@ class PreviewEditEntryPolicyTest {
         assertNull("プレビューからはパーツを追加させない", config.onAddLayoutWidget)
         assertFalse("プレビューを開いただけで編集モードにしない", config.startLayoutEdit)
     }
+
+    // ---- v2.5.10: プレビュー画面の鉛筆ボタン（「配置を編集」）
+
+    @Test
+    fun `v2_5_10 プレビューの鉛筆ボタンは保存先付きの保存済みプレビューでだけ出す`() {
+        assertTrue(
+            LayoutEditEntryPolicy.showsPreviewEditPencil(
+                isPreview = true,
+                hasUpdateLayout = true,
+                editableLayout = true
+            )
+        )
+        // 本番 Dream（isPreview=false）には絶対に出さない。
+        assertFalse(
+            LayoutEditEntryPolicy.showsPreviewEditPencil(
+                isPreview = false,
+                hasUpdateLayout = true,
+                editableLayout = true
+            )
+        )
+        // 保存先（onUpdateLayout）がない読み取り専用プレビューには出さない。
+        assertFalse(
+            LayoutEditEntryPolicy.showsPreviewEditPencil(
+                isPreview = true,
+                hasUpdateLayout = false,
+                editableLayout = true
+            )
+        )
+        // 組み込みプリセット・マイプリセットなど編集不可レイアウトには出さない。
+        assertFalse(
+            LayoutEditEntryPolicy.showsPreviewEditPencil(
+                isPreview = true,
+                hasUpdateLayout = true,
+                editableLayout = false
+            )
+        )
+    }
+
+    @Test
+    fun `v2_5_10 プレビューの鉛筆をタップしたときだけドラッグ配置編集を許可する`() {
+        // 鉛筆を押した後（previewPencilEntry=true）: 保存先付きのプレビューなら編集可。
+        assertTrue(
+            LayoutEditEntryPolicy.allowsDragEditing(
+                isPreview = true,
+                hasUpdateLayout = true,
+                dragEditEntry = false,
+                previewPencilEntry = true
+            )
+        )
+        // 開いた直後（鉛筆を押す前）は編集不可＝閲覧のみのまま。
+        assertFalse(
+            LayoutEditEntryPolicy.allowsDragEditing(
+                isPreview = true,
+                hasUpdateLayout = true,
+                dragEditEntry = false,
+                previewPencilEntry = false
+            )
+        )
+        // 本番 Dream・保存先なしでは鉛筆からでも編集不可。
+        assertFalse(
+            LayoutEditEntryPolicy.allowsDragEditing(
+                isPreview = false,
+                hasUpdateLayout = true,
+                dragEditEntry = false,
+                previewPencilEntry = true
+            )
+        )
+        assertFalse(
+            LayoutEditEntryPolicy.allowsDragEditing(
+                isPreview = true,
+                hasUpdateLayout = false,
+                dragEditEntry = false,
+                previewPencilEntry = true
+            )
+        )
+    }
 }

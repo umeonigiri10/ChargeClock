@@ -202,6 +202,7 @@ internal fun LayoutLibraryCategory(
             onWidgetSettingsFocusConsumed = onWidgetSettingsFocusConsumed,
             onOpenSaved = { id -> onEditingIdChange(id) },
             onMessage = { actionMessage = it },
+            onOpenDragEditPreview = onOpenDragEditPreview,
             onApplyNewsSettings = onApplyNewsSettings,
             onRefreshNews = onRefreshNews,
             newsState = newsState
