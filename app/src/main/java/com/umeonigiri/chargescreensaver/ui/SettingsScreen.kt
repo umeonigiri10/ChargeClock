@@ -865,7 +865,7 @@ internal fun SettingsHomeScreen(
 
         Spacer(modifier = Modifier.height(CcSpace.S))
         Text(
-            text = "使うには：セーバー設定で ChargeClock を選び、起動タイミングを「充電中」に",
+            text = "使うには：セーバー設定で ChargeClock Dev を選び、起動タイミングを「充電中」に",
             color = colorScheme.onSurfaceVariant,
             fontSize = CcType.Caption.sp,
             lineHeight = 15.sp,
@@ -908,7 +908,7 @@ internal fun SettingsHeader() {
         Spacer(modifier = Modifier.width(CcSpace.M))
         Column {
             Text(
-                text = "ChargeClock",
+                text = "ChargeClock Dev",
                 color = colorScheme.onBackground,
                 fontSize = CcType.PageTitle.sp,
                 fontWeight = FontWeight.Bold
@@ -1061,7 +1061,7 @@ internal fun openSupportContactForm(context: Context): Boolean {
 private fun copySupportUrlToClipboard(context: Context, url: String) {
     runCatching {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("ChargeClock お問い合わせURL", url))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("ChargeClock Dev お問い合わせURL", url))
         Toast.makeText(
             context.applicationContext ?: context,
             "ブラウザを開けませんでした。URLをコピーしました",

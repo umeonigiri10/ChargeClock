@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ChargeClock</string>
-    <string name="dream_name">ChargeClock スクリーンセーバー</string>
-    <string name="notification_listener_name">ChargeClock メディア連携</string>
+    <string name="app_name">ChargeClock Dev</string>
+    <string name="dream_name">ChargeClock Dev スクリーンセーバー</string>
+    <string name="notification_listener_name">ChargeClock Dev メディア連携</string>
 </resources>

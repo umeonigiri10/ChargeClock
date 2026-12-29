@@ -75,7 +75,7 @@ internal object AtMusicShareCard {
         plays = "${AtMusicText.playsText(snapshot.totalPlays)} 再生",
         songsTitle = "よく聴いた曲",
         artistsTitle = "よく聴いたアーティスト",
-        footer = "ChargeClock · 再生統計",
+        footer = "ChargeClock Dev · 再生統計",
         songLines = snapshot.songs.take(5).map { song ->
             "${song.title} · ${AtMusicText.playsText(song.plays)}"
         },

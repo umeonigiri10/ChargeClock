@@ -182,9 +182,9 @@ private fun DreamServiceDiagnosticsCard(onOpenDreamSettings: () -> Unit) {
         )
         Text(
             text = if (selected) {
-                "ChargeClock スクリーンセーバー: 選択されています"
+                "ChargeClock Dev スクリーンセーバー: 選択されています"
             } else {
-                "ChargeClock スクリーンセーバー: 選択されていません"
+                "ChargeClock Dev スクリーンセーバー: 選択されていません"
             },
             color = if (selected) colorScheme.primary else colorScheme.onSurface,
             fontSize = 13.sp,

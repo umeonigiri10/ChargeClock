@@ -432,7 +432,7 @@ class MainActivity : ComponentActivity() {
                                 ?: "com.umeonigiri.chargescreensaver"
                             val appName = selected?.let {
                                 InstalledAppsLoader.applicationLabel(packageManager, it)
-                            } ?: "ChargeClock"
+                            } ?: "ChargeClock Dev"
                             val sample = IncomingNotification(
                                 packageName = samplePackage,
                                 title = "テスト送信者",
