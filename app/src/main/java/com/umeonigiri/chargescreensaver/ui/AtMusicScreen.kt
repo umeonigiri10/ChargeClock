@@ -105,7 +105,9 @@ internal fun AtMusicCategory(
     val snapshot = remember(version, period) { AtMusicRepository.snapshot(context, period) }
     val periods = remember(version) { AtMusicRepository.periods(context) }
     val days = remember(version) { AtMusicRepository.recentDays(context) }
-    val artCount = remember(version, showArt) { AtMusicArtCache.count(context) }
+    // v2.5.12: サムネイルの保存・削除でも数と表示を更新する。
+    val artVersion by AtMusicArtCache.version.collectAsState()
+    val artCount = remember(artVersion, showArt) { AtMusicArtCache.count(context) }
     var periodMenuOpen by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var shareNote by remember { mutableStateOf<String?>(null) }
@@ -559,16 +561,24 @@ private fun TopSongsCard(songs: List<AtMusicSong>, showArt: Boolean = false) {
  *
  * 再生中に保存しておいたサムネイル（[AtMusicArtCache]）があればそれを、無ければ音符の
  * アイコンを出す（行の高さが変わらないように、どちらも同じ箱に入れる）。
- * 読み込みは IO スレッドで行い、曲が変わったときだけ読み直す。
+ * 読み込みは IO スレッドで行う。
+ *
+ * v2.5.12: ジャケットの保存は裏スレッドで後から終わることがある（曲が始まった直後、
+ * 画面を開いた時点ではまだファイルが無い）。従来は曲が変わったときしか読み直さず、
+ * 後から保存されても音符アイコンのままだった。保存・削除で増える
+ * [AtMusicArtCache.version] を見て、まだ画像が無い行は届いた時点で読み直す。
  */
 @Composable
 private fun SongArtThumbnail(title: String, artist: String) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val artVersion by AtMusicArtCache.version.collectAsState()
     var image by remember(title, artist) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    LaunchedEffect(title, artist) {
-        image = withContext(Dispatchers.IO) {
-            AtMusicArtCache.load(context, title, artist)?.asImageBitmap()
+    LaunchedEffect(title, artist, artVersion) {
+        if (image == null) {
+            image = withContext(Dispatchers.IO) {
+                AtMusicArtCache.load(context, title, artist)?.asImageBitmap()
+            }
         }
     }
     Box(

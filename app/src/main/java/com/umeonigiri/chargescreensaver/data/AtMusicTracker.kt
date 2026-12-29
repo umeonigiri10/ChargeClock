@@ -13,8 +13,13 @@ import java.util.Locale
  *    再生速度から今の位置へ進めてから比べる。Doze でティックが数十秒遅れても、
  *    その間に実際に進んだ分を数えられる（水増ししない）。
  *  - 巻き戻し（後ろへ戻した）・観測間隔から説明できない前進（シーク）は加算しない。
- *  - 同じ曲を続けて聴いている間は1回だけ数える。一時停止→再開・シーク・連打で
- *    二重に数えない。1回のしきい値は 15 秒（短い曲は曲の長さの 40%）。
+ *  - v2.5.12: **1再生の記録条件は「曲全体の 50% 以上を実際に聴いたら」**。
+ *    シークで飛ばした分は加算しないので、実際に再生で進んだ秒数の累計
+ *    （そのセッション＋持ち越し）が `duration × 50%`（秒へ切り上げ）に達した時点で1回数える。
+ *  - 同じ曲を続けて聴いている間は1回だけ数える。一時停止→再開・シーク・連打・
+ *    50% を超えて聴き続けても二重に数えない。
+ *  - 曲の長さ（duration）が取得できない（0 以下）ときは、誤って数えないよう回数は増やさない
+ *    （再生時間の集計だけは続ける）。
  *  - 1秒未満の端数は持ち越す（250ms 間隔で観測しても、たまった 1 秒を落とさない）。
  */
 internal class AtMusicTracker {
@@ -74,7 +79,9 @@ internal class AtMusicTracker {
         }
         sessionTitle = title
         sessionArtist = artist
-        sessionDurationMs = observation.durationMs
+        // v2.5.12: 曲の長さは、取得できた正の値を覚えておく（0 の瞬間があっても
+        //   最後に分かった長さで 50% を判定し続ける）。
+        if (observation.durationMs > 0L) sessionDurationMs = observation.durationMs
 
         // 再生位置が取れないときは、時計の差で水増ししない。
         if (observation.positionMs < 0L) {
@@ -92,7 +99,7 @@ internal class AtMusicTracker {
             playbackSpeed = observation.playbackSpeed,
             playing = observation.playing,
             atElapsedMs = observation.elapsedMs,
-            durationMs = observation.durationMs
+            durationMs = sessionDurationMs
         )
         val deltaMs = progressDeltaMs(positionNow, observation.elapsedMs, observation.playbackSpeed)
         if (deltaMs > 0L) {
@@ -104,7 +111,7 @@ internal class AtMusicTracker {
                     stats = stats,
                     title = title,
                     artist = artist,
-                    durationMs = observation.durationMs,
+                    durationMs = sessionDurationMs,
                     deltaSeconds = deltaSeconds,
                     nowMs = observation.nowMs
                 )
@@ -251,16 +258,24 @@ internal class AtMusicTracker {
         month.seconds += deltaSeconds
         sessionSeconds += deltaSeconds
 
+        // v2.5.12: 1再生は「曲全体の 50% 以上を実際に聴いたら」。曲の長さが不明な
+        //   ときは threshold が null になり、回数は増やさない（誤カウント防止）。
         val threshold = playThresholdSeconds(durationMs)
-        // 曲の途中でアプリが落ちたり、別の曲をはさんで戻ってきたりしても、
-        // 聴いた秒数を消さないよう「あと何秒で1回か」を曲ごとに持ち越す。
-        song.pending += deltaSeconds
-        if (!sessionCounted && (sessionSeconds >= threshold || song.pending >= threshold)) {
-            sessionCounted = true
+        if (!sessionCounted) {
+            // 曲の途中でアプリが落ちたり、別の曲をはさんで戻ってきたりしても、
+            // 聴いた秒数を消さないよう「あと何秒で1回か」を曲ごとに持ち越す。
+            song.pending += deltaSeconds
+            if (threshold != null && (sessionSeconds >= threshold || song.pending >= threshold)) {
+                sessionCounted = true
+                song.pending = 0L
+                song.plays += 1
+                artistData.plays += 1
+                month.plays += 1
+            }
+        } else {
+            // すでにこのセッションで1回数えた。50% を超えて聴き続けても二重に数えず、
+            // その分を次の再生の進捗（持ち越し）にも積まない。
             song.pending = 0L
-            song.plays += 1
-            artistData.plays += 1
-            month.plays += 1
         }
         month.lastActiveAt = nowMs
         song.carryMs = pendingMs % 1000L
@@ -332,11 +347,8 @@ internal class AtMusicTracker {
 
     companion object {
 
-        /** 1再生として数えるまでの再生時間（秒）。 */
-        const val PLAY_THRESHOLD_SECONDS = 15L
-
-        /** 短い曲で使う「曲の長さの何%」か。 */
-        const val SHORT_TRACK_PERCENT = 40L
+        /** 1再生として数える、曲全体に対する再生時間の割合（%）。v2.5.12: 50%。 */
+        const val PLAY_THRESHOLD_PERCENT = 50L
 
         /** 日ごとの秒数をどれだけ残すか（直近7日を見るので余裕を持たせる）。 */
         const val DAY_HISTORY_LIMIT = 40
@@ -355,13 +367,16 @@ internal class AtMusicTracker {
             title.trim().lowercase(Locale.ROOT) + "\u0001" + artist.trim().lowercase(Locale.ROOT)
 
         /**
-         * 1再生と数えるまでの秒数。5分の曲なら15秒、30秒の短い曲なら12秒
-         * （15秒と「曲の長さの40%」の小さいほう・最低1秒）。
+         * 1再生と数えるまでの再生秒数（v2.5.12）。曲の長さの 50% を秒へ切り上げた値
+         * （最低1秒）。4分の曲なら120秒、30秒の曲なら15秒。
+         *
+         * 曲の長さが取得できない（0 以下）ときは null を返す。その場合は回数を数えない
+         * （全体の 50% が分からないので、誤って「1再生」にしない）。
          */
-        fun playThresholdSeconds(durationMs: Long): Long {
-            if (durationMs <= 0L) return PLAY_THRESHOLD_SECONDS
-            val part = durationMs * SHORT_TRACK_PERCENT / 100L / 1000L
-            return minOf(PLAY_THRESHOLD_SECONDS, maxOf(1L, part))
+        fun playThresholdSeconds(durationMs: Long): Long? {
+            if (durationMs <= 0L) return null
+            val halfMs = durationMs * PLAY_THRESHOLD_PERCENT / 100L
+            return maxOf(1L, (halfMs + 999L) / 1000L)
         }
     }
 }

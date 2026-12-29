@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -151,5 +153,75 @@ class AtMusicArtCacheTest {
         assertEquals(0, AtMusicArtCache.count(context))
         assertNull(AtMusicArtCache.fileFor(context, "曲", "歌手"))
         assertTrue("削除で世代が進む（飛んでいる保存を無効にする）", AtMusicArtCache.generationForTest() > before)
+    }
+
+    // ------------------------------------------------- v2.5.12: 表示漏れの修正 --
+
+    @Test
+    fun `保存が終わると版が上がり画面が読み直せる`() {
+        val before = AtMusicArtCache.version.value
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        assertTrue("保存後に版が上がる", AtMusicArtCache.version.value > before)
+
+        val beforeClear = AtMusicArtCache.version.value
+        AtMusicArtCache.clear(context)
+        assertTrue("削除でも版が上がる", AtMusicArtCache.version.value > beforeClear)
+    }
+
+    @Test
+    fun `ジャケットがまだ届いていない時は何もせず後から届いたぶんを保存する`() {
+        // 曲が変わった直後はアルバムアートが null のことがある（albumArtPending）。
+        AtMusicArtCache.capture(context, "曲", "歌手", null)
+        AtMusicArtCache.awaitForTest()
+        assertNull("null のときは作らない", AtMusicArtCache.fileFor(context, "曲", "歌手"))
+
+        // 後から届いたジャケットを観測（毎秒ティック／状態更新）すると保存される。
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        assertNotNull("後から届いたジャケットが保存される", AtMusicArtCache.fileFor(context, "曲", "歌手"))
+    }
+
+    @Test
+    fun `保存済みのファイルが消えたら同じ起動中でももう一度保存する`() {
+        // 上限（200枚）で古いものから追い出された場合など。
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        val file = AtMusicArtCache.fileFor(context, "曲", "歌手")
+        assertNotNull(file)
+        assertTrue("ファイルを消す（追い出しを再現）", file!!.delete())
+
+        val before = AtMusicArtCache.version.value
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        assertNotNull("消えたファイルは再保存される", AtMusicArtCache.fileFor(context, "曲", "歌手"))
+        assertTrue("画面が読み直せるよう版が上がる", AtMusicArtCache.version.value > before)
+    }
+
+    @Test
+    fun `書きかけの一時ファイルは枚数に数えず完成品だけ残す`() {
+        val dir = AtMusicArtCache.dir(context).apply { mkdirs() }
+        val key = AtMusicArtCache.keyFor("曲", "歌手")
+        val temp = File(dir, AtMusicArtCache.fileName(key) + AtMusicArtCache.TEMP_SUFFIX)
+        temp.writeBytes(byteArrayOf(1, 2, 3))
+        assertEquals("一時ファイルは数えない", 0, AtMusicArtCache.count(context))
+        assertNull("一時ファイルはサムネイルとして見せない", AtMusicArtCache.fileFor(context, "曲", "歌手"))
+
+        AtMusicArtCache.capture(context, "曲", "歌手", art())
+        AtMusicArtCache.awaitForTest()
+        assertEquals(1, AtMusicArtCache.count(context))
+        val leftovers = dir.listFiles()?.filter { it.name.endsWith(AtMusicArtCache.TEMP_SUFFIX) } ?: emptyList()
+        assertTrue("完成したら一時ファイルは残さない: ${leftovers.map { it.name }}", leftovers.isEmpty())
+        assertNotNull(AtMusicArtCache.load(context, "曲", "歌手"))
+    }
+
+    @Test
+    fun `一時ファイルはサムネイルのファイルとして扱わない`() {
+        val dir = AtMusicArtCache.dir(context).apply { mkdirs() }
+        val key = AtMusicArtCache.keyFor("別の曲", "歌手")
+        val temp = File(dir, AtMusicArtCache.fileName(key) + AtMusicArtCache.TEMP_SUFFIX)
+        temp.writeBytes(byteArrayOf(9, 9, 9))
+        assertNull(AtMusicArtCache.fileFor(context, "別の曲", "歌手"))
+        assertFalse(AtMusicArtCache.fileName(key).endsWith(AtMusicArtCache.TEMP_SUFFIX))
     }
 }

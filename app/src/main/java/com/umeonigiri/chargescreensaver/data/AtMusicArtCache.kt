@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -48,9 +51,27 @@ object AtMusicArtCache {
      */
     private var generation = 0
 
-    /** この起動で「もう保存した／試した」曲キー（毎秒のティックでディスクを見に行かない）。 */
+    /** この起動で「もう保存した／試した」曲キー（毎秒のティックで何度も保存を積まない）。 */
     private val saved = HashSet<String>()
     private val lastAttemptAt = HashMap<String, Long>()
+
+    /** いま裏スレッドで保存中の曲キー（二重に積まない／ファイル未完成を消えたと誤認しない）。 */
+    private val pending = HashSet<String>()
+
+    private val _version = MutableStateFlow(0)
+
+    /**
+     * v2.5.12: サムネイルの保存・削除のたびに増える。
+     *
+     * 再生統計の画面は、曲が始まった直後（ジャケットの保存がまだ終わっていない）に
+     * 一覧を描くことがある。従来は行を最初に描いたときの1回しか読み込まなかったため、
+     * 後から保存されても音符アイコンのまま更新されなかった。画面はこれを見て読み直す。
+     */
+    val version: StateFlow<Int> = _version.asStateFlow()
+
+    private fun bump() {
+        _version.value = _version.value + 1
+    }
 
     /** 曲（曲名＋アーティスト名）のキー。集計と同じものを使う。 */
     fun keyFor(title: String, artist: String): String = AtMusicTracker.songKey(title, artist)
@@ -92,15 +113,27 @@ object AtMusicArtCache {
     ) {
         if (title.isBlank() || artist.isBlank() || art == null) return
         val key = keyFor(title, artist)
+        val appContext = context.applicationContext
         val source: Bitmap
         val startedGeneration: Int
         synchronized(lock) {
-            if (key in saved) return
+            if (key in saved) {
+                // v2.5.12: 保存済みでも、ファイルが消えていれば（上限で古い順に消された等）
+                //   もう一度保存し直す。保存中のあいだは二重に積まない。
+                if (key in pending) return
+                val existing = File(dir(appContext), fileName(key))
+                if (existing.isFile && existing.length() > 0L) return
+                saved -= key
+                // 上限で追い出されて消えた場合は、失敗の連発を抑える間隔を待たずに
+                // その場で保存し直せるようにする。
+                lastAttemptAt.remove(key)
+            }
             if (!AtMusicArtRules.shouldAttempt(nowElapsedMs, lastAttemptAt[key])) return
             if (!AtMusicRepository.isShowArt(context)) return
             // 記録してから投げる（同じ曲を何度も積まない）。
             lastAttemptAt[key] = nowElapsedMs
             saved += key
+            pending += key
             // v1.9.15: 保存の予約と世代番号の取得を同じロックの中で行う。
             //   v1.9.12 はロックを離れてから世代を読んでいたため、その直前に
             //   clear() が走ると「削除後の世代」を拾ってしまい、保存し終わった
@@ -108,9 +141,12 @@ object AtMusicArtCache {
             startedGeneration = generation
             source = art
         }
-        val appContext = context.applicationContext
         executor.execute {
             val ok = save(appContext, key, source)
+            synchronized(lock) {
+                pending -= key
+                if (!ok && generation == startedGeneration) saved -= key
+            }
             if (ok && !isCurrentGeneration(startedGeneration)) {
                 // 保存している間に削除された（統計のリセット）。書いたものをすぐ消す。
                 runCatching { File(dir(appContext), fileName(key)).delete() }
@@ -118,21 +154,16 @@ object AtMusicArtCache {
                 // 登録を消さないよう、ここでは saved に触らない。
                 return@execute
             }
-            if (!ok) {
-                synchronized(lock) {
-                    // 世代が進んだ後（＝削除後に再予約された後）の登録は消さない。
-                    if (generation == startedGeneration) saved -= key
-                }
-            }
+            if (ok) bump()
         }
     }
 
     /** その世代がまだ最新か（[clear] されていないか）。 */
     private fun isCurrentGeneration(value: Int): Boolean = synchronized(lock) { generation == value }
 
-    /** 保存したサムネイルの枚数（設定の説明に出す）。 */
+    /** 保存したサムネイルの枚数（設定の説明に出す）。書きかけの一時ファイルは数えない。 */
     fun count(context: Context): Int = try {
-        dir(context).listFiles()?.count { it.isFile } ?: 0
+        dir(context).listFiles()?.count { it.isFile && it.name.endsWith(FINAL_SUFFIX) } ?: 0
     } catch (_: Throwable) {
         0
     }
@@ -144,39 +175,55 @@ object AtMusicArtCache {
             generation += 1
             saved.clear()
             lastAttemptAt.clear()
+            pending.clear()
         }
         try {
             dir(context).listFiles()?.forEach { it.delete() }
         } catch (_: Throwable) {
             // 消せなくても表示には影響しない。
         }
+        bump()
     }
 
     // ------------------------------------------------------------------ 保存 --
 
     private fun save(context: Context, key: String, source: Bitmap): Boolean {
-        if (!source.isRecycled) {
-            try {
-                val dir = dir(context).apply { if (!isDirectory) mkdirs() }
-                val file = File(dir, fileName(key))
-                // すでに同じファイルがあれば書き直さない（無駄な I/O をしない）。
-                if (!(file.isFile && file.length() > 0L)) {
-                    val thumb = AtMusicArtRules.thumbnail(source)
-                    if (thumb == null) return false
-                    val out = java.io.FileOutputStream(file)
-                    try {
+        if (source.isRecycled) return false
+        try {
+            val dir = dir(context).apply { if (!isDirectory) mkdirs() }
+            val file = File(dir, fileName(key))
+            // すでに同じファイルがあれば書き直さない（無駄な I/O をしない）。
+            if (!(file.isFile && file.length() > 0L)) {
+                val thumb = AtMusicArtRules.thumbnail(source) ?: return false
+                val temp = File(dir, file.name + TEMP_SUFFIX)
+                // v2.5.12: 書きかけのファイルを画面が読むと、途中で切れた JPEG を
+                //   復号できず「ジャケット無し」のまま固定される。いったん .tmp に
+                //   書き終えてから一気に .jpg へ置き換え、完成したものだけを見せる。
+                val written = try {
+                    java.io.FileOutputStream(temp).use { out ->
                         thumb.compress(Bitmap.CompressFormat.JPEG, AtMusicArtRules.JPEG_QUALITY, out)
-                    } finally {
-                        runCatching { out.close() }
-                        if (thumb !== source) thumb.recycle()
+                    }
+                } finally {
+                    if (thumb !== source) thumb.recycle()
+                }
+                if (!written) {
+                    runCatching { temp.delete() }
+                    enforceLimit(context)
+                    return false
+                }
+                if (!temp.renameTo(file)) {
+                    // 置き換え先が残っていて rename できない環境（古いファイルがある）は消して再試行。
+                    runCatching { file.delete() }
+                    if (!temp.renameTo(file)) {
+                        runCatching { temp.delete() }
+                        enforceLimit(context)
+                        return false
                     }
                 }
-            } catch (_: Throwable) {
-                // 書き込めない（容量不足など）ときは、次にまた試す。
-                enforceLimit(context)
-                return false
             }
-        } else {
+        } catch (_: Throwable) {
+            // 書き込めない（容量不足など）ときは、次にまた試す。
+            enforceLimit(context)
             return false
         }
         // 保存できたときも、増えすぎた分は古いものから消す。
@@ -187,7 +234,8 @@ object AtMusicArtCache {
     /** 上限を超えたぶんを、古いものから消す。 */
     private fun enforceLimit(context: Context) {
         try {
-            val files = dir(context).listFiles()?.filter { it.isFile } ?: return
+            val files = dir(context).listFiles()
+                ?.filter { it.isFile && it.name.endsWith(FINAL_SUFFIX) } ?: return
             if (files.size <= AtMusicArtRules.MAX_FILES) return
             val entries = files.map { AtMusicArtRules.ArtEntry(it.name, it.lastModified()) }
             val plan = AtMusicArtRules.evictionPlan(entries)
@@ -203,6 +251,7 @@ object AtMusicArtCache {
             generation += 1
             saved.clear()
             lastAttemptAt.clear()
+            pending.clear()
         }
     }
 
@@ -218,6 +267,12 @@ object AtMusicArtCache {
             Thread.sleep(5L)
         }
     }
+
+    /** 完成したサムネイルの拡張子。 */
+    private const val FINAL_SUFFIX = ".jpg"
+
+    /** 書きかけの一時ファイルの拡張子。 */
+    internal const val TEMP_SUFFIX = ".tmp"
 }
 
 /**
