@@ -83,8 +83,8 @@ android {
         applicationId = "com.umeonigiri.chargescreensaver"
         minSdk = 26
         targetSdk = 37
-        versionCode = 205
-        versionName = "2.5.14"
+        versionCode = 206
+        versionName = "2.5.15"
 
         val escapedContact = lyricsContactEmail
             .replace("\\", "\\\\")

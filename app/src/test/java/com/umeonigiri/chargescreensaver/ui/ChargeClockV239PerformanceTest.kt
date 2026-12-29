@@ -324,8 +324,11 @@ class ChargeClockV239PerformanceTest {
         //   カード幅ちょうどで囲まれているため、影が角丸の切り欠きの中だけで切られて
         //   黒い四角に見えていた。プレーヤーのカードだけ影を 0dp にする。
         assertEquals(0f, playerCardMetrics().elevation.value, 0.001f)
-        // 通常画面の1件カードの見た目（影 8dp）は変えていない
-        assertEquals(8f, cardMetrics(1).elevation.value, 0.001f)
+        // v2.5.15: 通常の通知カードも縦スクロール・スタック枠の矩形クリップで同じ現象が出るため、
+        //   枚数によらず影を 0dp にした（1件カードは以前 8dp だった）。
+        assertEquals(0f, cardMetrics(1).elevation.value, 0.001f)
+        assertEquals(0f, cardMetrics(2).elevation.value, 0.001f)
+        assertEquals(0f, cardMetrics(3).elevation.value, 0.001f)
         // 色・文字・形の寸法はプレーヤー用の詰めた値のまま
         assertEquals(10f, playerCardMetrics().paddingVertical.value, 0.001f)
         assertEquals(22f, playerCardMetrics().cornerRadius.value, 0.001f)

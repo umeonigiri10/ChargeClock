@@ -35,7 +35,22 @@ internal data class CardMetrics(
     val timerFontSize: Float
 )
 
-/** 画面下部に並ぶ枚数 [count] に応じた寸法。 */
+/**
+ * 画面下部に並ぶ枚数 [count] に応じた寸法。
+ *
+ * v2.5.15（依頼「通知カードの背景に不自然な四角形の境界が出る」）: 影の高さ（[CardMetrics.elevation]）を
+ * 枚数によらず **0dp** にした（以前は 1件 8dp・2件 3dp・3件以上 2dp）。
+ * `Surface` の `shadowElevation` は角丸の外へ影を描くが、通知カードはどの表示経路でも
+ * 親の矩形クリップにカードの幅・高さちょうどで囲まれている：
+ *  - 通常表示: [NotificationCardSlot] の縦スクロール `verticalScroll` のビューポート（1件では
+ *    高さがカードちょうど）と、`ScreensaverNotificationCard` の `Box.clipToBounds()`
+ *  - スタック／枠いっぱい表示: `StackPagesHost` の `clipToBounds()` と、カード＝固定枠ちょうどの
+ *    `NotificationFillFit` / `WidgetHeightScale(fillFrame)`
+ * そのため角丸の外へ出るはずの影がカードの矩形の内側（角丸の切り欠き）だけで切られ、
+ * 「角丸とは別の四角い境界（パッチ）」として見えていた。v2.3.9 でプレーヤー用カード
+ * （[playerCardMetrics]）を 0dp にして黒い四角を解消したのと同じ原因なので、通常の通知カードも
+ * 影を消す。角丸・背景色・透明度・カード寸法は従来どおり維持する。
+ */
 // v2.3.16: 余白・角丸・文字サイズを 4dp グリッド / Typography Scale（CcSpace / CcRadius / CcType）へ寄せた。
 //   13/7/9/3 などの端数を 12/8/8/4 へ揃え、3枚以上はさらに一段詰める（垂直余白 6）ことで
 //   枚数が増えるほど小さくなる階層は保っている。
@@ -53,7 +68,7 @@ internal fun cardMetrics(count: Int): CardMetrics = when {
         bodyFontSize = 14f,
         bodyLineHeight = 19f,
         bodyMaxLines = 2,
-        elevation = 8.dp,
+        elevation = 0.dp,
         showDismissHint = true,
         timerFontSize = 20f
     )
@@ -70,7 +85,7 @@ internal fun cardMetrics(count: Int): CardMetrics = when {
         bodyFontSize = 12f,
         bodyLineHeight = 16f,
         bodyMaxLines = 1,
-        elevation = 3.dp,
+        elevation = 0.dp,
         showDismissHint = false,
         timerFontSize = 16f
     )
@@ -87,7 +102,7 @@ internal fun cardMetrics(count: Int): CardMetrics = when {
         bodyFontSize = 11.5f,
         bodyLineHeight = 14.5f,
         bodyMaxLines = 1,
-        elevation = 2.dp,
+        elevation = 0.dp,
         showDismissHint = false,
         timerFontSize = 15f
     )
@@ -108,6 +123,9 @@ internal fun cardMetrics(count: Int): CardMetrics = when {
  * うっすら出るが、左下がいちばん目立つ）。カードの色・文字・形はそのままで、影だけを
  * 消してアンビエントが角丸どおりに透き通るようにする（M3E は影よりトーナルな面で
  * 区切りをつけるので、プレーヤーでは影がないほうが自然）。
+ *
+ * v2.5.15: 通常の通知カード（[cardMetrics]）も同じ矩形クリップで影が切られることが
+ * 分かったため 0dp にした。プレーヤー用は引き続き上下余白・行間を詰めた専用寸法を使う。
  */
 internal fun playerCardMetrics(): CardMetrics = cardMetrics(1).copy(
     paddingVertical = 10.dp,
