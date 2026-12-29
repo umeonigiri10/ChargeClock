@@ -335,11 +335,7 @@ internal fun LayoutEditorContent(
         Spacer(modifier = Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = when {
-                    isBuiltInPreset -> "レイアウトを編集（組み込みプリセット）"
-                    original.isUserPreset -> "レイアウトを編集（マイプリセット）"
-                    else -> "レイアウトを編集"
-                },
+                text = "レイアウトを編集",
                 color = colorScheme.onBackground,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
@@ -358,17 +354,6 @@ internal fun LayoutEditorContent(
             }
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = if (isFixedPlacementPreset) {
-                "プリセットのうち、カードの位置・サイズ以外の設定（表示・画面/デザイン/自動化・詳細設定）を編集できます。変更はすぐに下のプレビューへ反映され、「保存」を押すまで確定しません。"
-            } else {
-                "変更はすぐに下のプレビューへ反映されます。「保存」を押すまで保存済みレイアウトには反映されません。"
-            },
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
         val feedbackMessage = feedback
         if (!feedbackMessage.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(6.dp))
@@ -414,33 +399,18 @@ internal fun LayoutEditorContent(
             )
             if (isBuiltInPreset) {
                 Text(
-                    text = "組み込みプリセットの名前は変更できません（「カスタムとしてコピー」で名前を付けて複製できます）。",
+                    text = "組み込みプリセットの名前は変更できません",
                     color = colorScheme.onSurfaceVariant,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 11.sp,
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
             }
-            Text(
-                text = "${layoutConfigSummary(draft.config)} · ${layoutVisibilitySummary(draft.visibility)}",
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(bottom = 2.dp)
-            )
-            Text(
-                text = layoutAppearanceSummary(draft.appearance),
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(bottom = 4.dp)
-            )
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
         // リアルタイムプレビュー
-        SettingsGroupCard(title = "プレビュー（リアルタイム）") {
+        SettingsGroupCard(title = "プレビュー") {
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
                 if (previewContent != null) {
                     Box(
@@ -496,15 +466,6 @@ internal fun LayoutEditorContent(
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "プレビューは本番と同じ描画です。カードをタップするとそのカードの設定へ直接移動します。全画面で確認するには右上の「全画面」または下のボタンを押してください。",
-                        color = colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
                 } else {
                     Text(
                         text = "プレビューはこの環境では利用できません。",
@@ -523,7 +484,7 @@ internal fun LayoutEditorContent(
                         .fillMaxWidth()
                         .height(CcTouch.CompactMin)
                 ) {
-                    Text("全画面でプレビュー（保存前の内容で確認）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("全画面でプレビュー", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -572,17 +533,6 @@ internal fun LayoutEditorContent(
                         confirmReset = true
                     }
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (isFixedPlacementPreset) {
-                        "初期状態に戻すと、表示内容・画面設定・詳細設定が既定値に戻ります（配置は固定のまま。「保存」を押すと確定）。"
-                    } else {
-                        "初期状態に戻すと、配置・表示内容・画面設定が元のプリセットの既定値に戻ります（「保存」を押すと確定）。"
-                    },
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
                 if (!isBuiltInPreset && !original.isUserPreset) {
                     Spacer(modifier = Modifier.height(8.dp))
                     SettingsGroupDivider()
@@ -611,20 +561,12 @@ internal fun LayoutEditorContent(
                     ) {
                         Text("プリセットに追加（マイプリセット）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "いまの内容をプリセット一覧の「マイプリセット」へ追加します。追加後も、カードの配置以外の設定は編集できます（配置は追加した時点の内容で固定されます）。",
-                        color = colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
-                    )
                 } else if (original.isUserPreset) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "このレイアウトは「マイプリセット」に追加されています。不要になったら、レイアウト一覧のマイプリセットにある「プリセットから削除」で保存済みレイアウトへ戻せます。",
+                        text = "マイプリセットに追加済み",
                         color = colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        fontSize = 11.sp
                     )
                 }
             }
@@ -633,24 +575,8 @@ internal fun LayoutEditorContent(
         Spacer(modifier = Modifier.height(12.dp))
 
         // v2.1.2: 他のレイアウトとのコピー／ペースト（要望4・5）
-        SettingsGroupCard(title = "他のレイアウトと設定を共有（コピー／ペースト）") {
+        SettingsGroupCard(title = "コピー／ペースト") {
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                Text(
-                    text = if (isFixedPlacementPreset) {
-                        "「他のレイアウトから設定をコピー」で、プリセットや他の保存済みレイアウトの設定を取り込めます。" +
-                            "「他のレイアウトへペースト」で、このレイアウトの設定を他のレイアウト（複数選択可）へまとめて反映できます。" +
-                            "コピー／ペーストする内容は「時計・充電」「音楽・歌詞」「ニュース・通知」「画面・デザイン・自動化」のカテゴリーごとに折りたたんで開き、項目単位で細かく選べます。" +
-                            "プリセットの配置は固定のため、配置はコピー／ペーストの対象外です。"
-                    } else {
-                        "「他のレイアウトから設定をコピー」で、プリセットや他の保存済みレイアウトの設定を取り込めます。" +
-                            "「他のレイアウトへペースト」で、このレイアウトの設定を他のレイアウト（複数選択可）へまとめて反映できます。" +
-                            "コピー／ペーストする内容は「時計・充電」「音楽・歌詞」「ニュース・通知」「画面・デザイン・自動化」「配置・サイズ」のカテゴリーごとに折りたたんで開き、項目単位で細かく選べます。"
-                    },
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
                 FilledTonalButton(
                     onClick = {
                         haptics.click()
@@ -661,7 +587,7 @@ internal fun LayoutEditorContent(
                         .fillMaxWidth()
                         .height(CcTouch.CompactMin)
                 ) {
-                    Text("他のレイアウトから設定をコピー（取り込み）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("設定をコピー", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 FilledTonalButton(
@@ -675,25 +601,7 @@ internal fun LayoutEditorContent(
                         .fillMaxWidth()
                         .height(CcTouch.CompactMin)
                 ) {
-                    Text("このレイアウトの設定を他のレイアウトへペースト", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-                if (dirty) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "ペーストには編集中の内容（未保存の変更を含む）が使われます。ペースト先にはすぐ保存されます。",
-                        color = colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
-                    )
-                }
-                if ((library.builtIns() + library.savedLayouts).none { it.id != draft.id }) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "ペースト先になる他のレイアウトがまだありません。「一から新規作成」や「カスタムとしてコピー」で作成できます。",
-                        color = colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
-                    )
+                    Text("設定をペースト", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -702,13 +610,6 @@ internal fun LayoutEditorContent(
 
         // ---------------------------------------------------- カテゴリー切替（v2.1.2）
 
-        Text(
-            text = "編集するカテゴリー",
-            color = colorScheme.primary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 8.dp, bottom = 6.dp)
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -727,14 +628,6 @@ internal fun LayoutEditorContent(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "「${selectedSection.label}」の設定だけを表示しています。上のボタンでカテゴリーを切り替えられます。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(horizontal = 6.dp)
-        )
         Spacer(modifier = Modifier.height(12.dp))
 
         // v2.1.13: カードをタップして開いたとき、どのカードの設定を表示中かを示す。
@@ -752,7 +645,7 @@ internal fun LayoutEditorContent(
                     modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
                 ) {
                     Text(
-                        text = "「${focusedWidget.title}」の設定を表示中（${editorSectionForWidget(focusedWidget).label}）",
+                        text = "「${focusedWidget.title}」の設定",
                         color = colorScheme.onSecondaryContainer,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -773,19 +666,16 @@ internal fun LayoutEditorContent(
                 SettingsGroupCard(title = "時計・日付") {
                     SettingToggle(
                         label = "時計を表示",
-                        subtitle = "レイアウトごとに表示を切り替えられます",
                         checked = draft.visibility.showClock
                     ) { v -> updateVisibility { it.copy(showClock = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "日付・曜日を表示",
-                        subtitle = null,
                         checked = draft.visibility.showDate
                     ) { v -> updateVisibility { it.copy(showDate = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
-                        label = "24時間表記（OFFで12時間）",
-                        subtitle = "このレイアウトの時計にだけ適用されます",
+                        label = "24時間表記",
                         checked = draft.detail.use24HourFormat
                     ) { v -> updateDetail { it.copy(use24HourFormat = v) } }
                 }
@@ -801,48 +691,37 @@ internal fun LayoutEditorContent(
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "残り時間の予測を表示",
-                        subtitle = "充電中は 80% / 100%、未充電時は 20% / 0% までの目安",
                         checked = draft.visibility.showChargeEstimate
                     ) { v -> updateVisibility { it.copy(showChargeEstimate = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "バッテリー温度（°C）",
-                        subtitle = "取得できない端末では表示されません",
                         checked = draft.visibility.showTemperature
                     ) { v -> updateVisibility { it.copy(showTemperature = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "充電電力（W）",
-                        subtitle = "電流と電圧が取得でき、充電中と分かったときだけ表示します",
                         checked = draft.visibility.showPowerWatt
                     ) { v -> updateVisibility { it.copy(showPowerWatt = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "バッテリー電圧（V）",
-                        subtitle = "取得できない端末では表示されません",
                         checked = draft.visibility.showVoltage
                     ) { v -> updateVisibility { it.copy(showVoltage = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "充電速度（%/h・mA）",
-                        subtitle = "未充電時は放電ペース（-%/h）を表示します",
                         checked = draft.visibility.showChargeSpeed
                     ) { v -> updateVisibility { it.copy(showChargeSpeed = v) } }
                     SettingsGroupDivider()
                     SettingSegmentRow(
                         title = "充電関連の配置",
-                        subtitle = draft.visibility.chargingLayoutMode.description,
                         options = listOf(
                             ChargingLayoutMode.COMBINED to "統合（1枠）",
                             ChargingLayoutMode.LEGACY_SPLIT to "v1.xの配置"
                         ),
                         selected = draft.visibility.chargingLayoutMode
                     ) { mode -> updateVisibility { it.copy(chargingLayoutMode = mode) } }
-                    SettingsGroupDivider()
-                    SettingInfoRow(
-                        title = "充電情報はこのレイアウト専用の設定です",
-                        subtitle = "バッテリー残量・残り時間の予測・温度・電力・電圧・充電速度・充電関連の配置は、このレイアウトにだけ反映されます。"
-                    )
                 }
             }
 
@@ -850,19 +729,16 @@ internal fun LayoutEditorContent(
                 SettingsGroupCard(title = "音楽プレーヤー") {
                     SettingToggle(
                         label = "再生中の音楽情報を表示",
-                        subtitle = "このレイアウトで音楽カードを表示します",
                         checked = draft.visibility.showMedia
                     ) { v -> updateVisibility { it.copy(showMedia = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "アルバムアートを表示",
-                        subtitle = "音楽カード内にジャケットを表示します",
                         checked = draft.visibility.showAlbumArt
                     ) { v -> updateVisibility { it.copy(showAlbumArt = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "オーディオビジュアライザーを表示",
-                        subtitle = "音楽カード内の再生バー右に、曲に合わせて動くバーを表示します（音声解析の権限は端末共通）",
                         checked = draft.visibility.showAudioVisualizer
                     ) { v -> updateVisibility { it.copy(showAudioVisualizer = v) } }
                     SettingsGroupDivider()
@@ -888,13 +764,11 @@ internal fun LayoutEditorContent(
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "メイン画面のジャケット色アンビエント",
-                        subtitle = "再生中のアルバムジャケットから抽出したグラデーションを背景に表示します",
                         checked = draft.appearance.showMainAmbient
                     ) { v -> draft = draft.copy(appearance = draft.appearance.copy(showMainAmbient = v)) }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "音に合わせて動かす（オーディオ連動）",
-                        subtitle = "再生中の低音でアンビエントが脈打ちます（音声解析の権限は端末共通）",
                         checked = draft.appearance.ambientAudioReactive
                     ) { v -> draft = draft.copy(appearance = draft.appearance.copy(ambientAudioReactive = v)) }
                     SettingsGroupDivider()
@@ -913,12 +787,6 @@ internal fun LayoutEditorContent(
                             }
                         )
                     }
-                    SettingsGroupDivider()
-                    SettingInfoRow(
-                        title = "再生操作・メディア連携・音声解析の権限は端末共通",
-                        subtitle = "再生／一時停止・曲送り・シーク・再生中の曲の取得・オーディオビジュアライザーのマイク権限はアプリ共通です。" +
-                            "Material You のベースカラーや画面の向きは「画面・デザイン・自動化」でも変更できます。"
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -926,7 +794,6 @@ internal fun LayoutEditorContent(
                 SettingsGroupCard(title = "歌詞") {
                     SettingToggle(
                         label = "歌詞を表示",
-                        subtitle = "このレイアウトで歌詞を表示します",
                         checked = draft.visibility.showLyrics
                     ) { v -> updateVisibility { it.copy(showLyrics = v) } }
                     SettingsGroupDivider()
@@ -935,11 +802,6 @@ internal fun LayoutEditorContent(
                         enabled = draft.visibility.showLyrics,
                         onChange = { transform -> updateDetail(transform) }
                     )
-                    SettingsGroupDivider()
-                    SettingInfoRow(
-                        title = "曲ごとのタイミング調整と取り込み歌詞は端末共通",
-                        subtitle = "再生中の曲だけのタイミング調整（曲別オフセット）と、取り込んだ .lrc / .ttml ファイルは端末共通で保持されます。"
-                    )
                 }
             }
 
@@ -947,13 +809,11 @@ internal fun LayoutEditorContent(
                 SettingsGroupCard(title = "ニュース") {
                     SettingToggle(
                         label = "ニュースカードを表示",
-                        subtitle = "このレイアウトで RSS ニュースのカードを表示します",
                         checked = draft.visibility.showNewsCards
                     ) { v -> updateVisibility { it.copy(showNewsCards = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "ニューステロップを表示",
-                        subtitle = "このレイアウトで画面下部の見出しテロップを表示します",
                         checked = draft.visibility.showNewsTicker
                     ) { v -> updateVisibility { it.copy(showNewsTicker = v) } }
                 }
@@ -974,19 +834,12 @@ internal fun LayoutEditorContent(
                 SettingsGroupCard(title = "メッセージ通知") {
                     SettingToggle(
                         label = "通知カードを表示",
-                        subtitle = "このレイアウトで通知カードを表示します",
                         checked = draft.visibility.showNotification
                     ) { v -> updateVisibility { it.copy(showNotification = v) } }
                     SettingsGroupDivider()
                     LayoutNotificationEditor(
                         detail = draft.detail,
                         onChange = { transform -> updateDetail(transform) }
-                    )
-                    SettingsGroupDivider()
-                    SettingInfoRow(
-                        title = "「通知へのアクセス」権限は端末共通",
-                        subtitle = "OS の通知へのアクセス許可は端末共通です（「基本設定」→「診断」から確認・許可できます）。" +
-                            "時間帯でこのレイアウトに切り替わっても通知の受信は止まりません。"
                     )
                 }
             }
@@ -1004,9 +857,7 @@ internal fun LayoutEditorContent(
                     //   Custom レイアウトとしてコピーして編集する導線を出す。
                     SettingsGroupCard(title = "配置・リサイズ（プリセット固定）") {
                         Text(
-                            text = "プリセットはカードの位置・サイズ・並びは固定のため、このカテゴリーは編集できません。" +
-                                "カードを自由に動かしたいときは、自由配置（Custom）としてコピーしてから編集してください。" +
-                                "このコピーには、いま編集している表示内容・画面設定・詳細設定も引き継がれます。",
+                            text = "プリセットの配置は固定です。",
                             color = colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                             lineHeight = 17.sp
@@ -1059,7 +910,7 @@ internal fun LayoutEditorContent(
                                     )
                                 )
                                 if (created == null) {
-                                    onMessage("コピーできませんでした（保存上限 ${LayoutLibrary.MAX_SAVED_LAYOUTS}件の可能性があります）")
+                                    onMessage("コピーできませんでした")
                                 } else {
                                     onOpenSaved(created.id)
                                 }
@@ -1069,15 +920,13 @@ internal fun LayoutEditorContent(
                                 .fillMaxWidth()
                                 .height(44.dp)
                         ) {
-                            Text("自由配置（Custom）としてコピーして編集", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Custom としてコピー", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 } else if (draft.config.preset != LayoutPreset.CUSTOM) {
                     SettingsGroupCard(title = "レイアウト配置") {
                         SettingInfoRow(
-                            title = "${draft.config.preset.label} の配置をベースにしています",
-                            subtitle = "このレイアウトはプリセットと同じ並び（${draft.config.preset.label}）のまま、表示内容だけをレイアウト別に切り替えられます。" +
-                                "ウィジェットの位置・幅・サイズ・自由配置まで編集したい場合は、Custom 配置に変換します（表示内容はそのまま引き継ぎます）。"
+                            title = "${draft.config.preset.label} の配置をベースにしています"
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         FilledTonalButton(
@@ -1095,7 +944,7 @@ internal fun LayoutEditorContent(
                                 .fillMaxWidth()
                                 .height(CcTouch.CompactMin)
                         ) {
-                            Text("配置を自由編集（Custom）に変換", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Custom に変換", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 } else {
@@ -1122,23 +971,10 @@ internal fun LayoutEditorContent(
                                     editLandscape = true
                                 }
                             )
-                            Text(
-                                text = "編集中: $orientationLabel",
-                                color = colorScheme.primary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
                         }
-                        Text(
-                            text = "配置・表示 ON/OFF・位置・幅・高さ・カードサイズ・文字サイズ・透明度・並び順は、縦画面と横画面で別々に保存されます。",
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
-                        )
                         SettingsGroupDivider()
                         SettingToggle(
-                            label = "自由配置を使う（画面に対する割合 % で配置）",
-                            subtitle = "ONにすると各ウィジェットを画面の幅・高さに対する割合（%）の位置に置けます。OFFは上から縦に並べます。",
+                            label = "自由配置を使う",
                             checked = draft.config.freePlacement
                         ) { v ->
                             updateConfig { current ->
@@ -1166,7 +1002,6 @@ internal fun LayoutEditorContent(
                             // v2.1.17: カードを重ねて合体（ウィジェットスタック）の ON/OFF
                             SettingToggle(
                                 label = "カードを重ねて合体（スタック）",
-                                subtitle = "ONのとき、レイアウト編集画面でカードを別のカードの上へドラッグして離すと1つのスタックに合体し、本番・疑似では上下スワイプで中のカードを交代表示できます。OFFでは従来どおり重ねて配置するだけになります（編集中は上部の「合体 ON/OFF」でも切り替えられます）。",
                                 checked = draft.config.stackEnabled
                             ) { v ->
                                 updateConfig { it.copy(stackEnabled = v) }
@@ -1186,19 +1021,6 @@ internal fun LayoutEditorContent(
                                     updateConfig { it.copyOrientationSettings(fromLandscape = true) }
                                 })
                             }
-                            Text(
-                                text = "いまの向きの設定（表示・位置・幅・高さ・カードサイズ・文字サイズ・透明度・並び順・スタック）をもう一方の向きへコピーします。",
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "保存後に一覧の「ドラッグ配置編集」から、プレビュー上で長押し／ドラッグして直接配置を動かせます。",
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp
-                            )
                         }
                     }
 
@@ -1213,7 +1035,6 @@ internal fun LayoutEditorContent(
                             if (caps.canToggleVisibility) {
                                 SettingToggle(
                                     label = "このウィジェットを表示",
-                                    subtitle = id.description,
                                     checked = cfg.visible
                                 ) { v ->
                                     updateConfig { current ->
@@ -1222,7 +1043,7 @@ internal fun LayoutEditorContent(
                                     }
                                 }
                             } else {
-                                SettingInfoRow(id.title, id.description)
+                                SettingInfoRow(id.title)
                             }
                             FilledTonalButton(
                                 onClick = {
@@ -1268,7 +1089,7 @@ internal fun LayoutEditorContent(
                                     if (caps.canAdjustFontScale) {
                                         val fontValue = WidgetConfig.snapFontScaleInt(cfg.fontScalePercent)
                                         PercentSliderRow(
-                                            label = "文字サイズ（カードの枠は変えず中の文字だけ）",
+                                            label = "文字サイズ",
                                             value = fontValue,
                                             range = WidgetConfig.MIN_FONT_SCALE..WidgetConfig.MAX_FONT_SCALE,
                                             step = WidgetConfig.FONT_SCALE_STEP,
@@ -1287,7 +1108,7 @@ internal fun LayoutEditorContent(
                                     if (caps.canAdjustWidth) {
                                         val widthValue = WidgetConfig.snapWidthInt(cfg.widthPercent)
                                         PercentSliderRow(
-                                            label = "幅（カード枠の幅 15〜100%）",
+                                            label = "幅",
                                             value = widthValue,
                                             range = WidgetConfig.MIN_WIDTH..WidgetConfig.MAX_WIDTH,
                                             step = WidgetConfig.WIDTH_STEP,
@@ -1307,7 +1128,7 @@ internal fun LayoutEditorContent(
                                     if (caps.canAdjustHeight) {
                                         val heightValue = WidgetConfig.snapHeightInt(cfg.heightPercent)
                                         PercentSliderRow(
-                                            label = "高さ（中の高さに対する割合 25〜400%）",
+                                            label = "高さ",
                                             value = heightValue,
                                             range = WidgetConfig.MIN_HEIGHT..WidgetConfig.MAX_HEIGHT,
                                             step = WidgetConfig.HEIGHT_STEP,
@@ -1326,7 +1147,7 @@ internal fun LayoutEditorContent(
                                     if (caps.canAdjustCardScale) {
                                         val cardScaleValue = WidgetConfig.snapCardScaleInt(cfg.cardScalePercent)
                                         PercentSliderRow(
-                                            label = "カードサイズ（全体スケール・文字も連動）",
+                                            label = "カードサイズ",
                                             value = cardScaleValue,
                                             range = WidgetConfig.MIN_CARD_SCALE..WidgetConfig.MAX_CARD_SCALE,
                                             step = WidgetConfig.CARD_SCALE_STEP,
@@ -1350,7 +1171,7 @@ internal fun LayoutEditorContent(
                                         val posX = (cfg.positionXPercent ?: defaultPos?.first ?: 50).coerceIn(0, 100)
                                         val posY = (cfg.positionYPercent ?: defaultPos?.second ?: 50).coerceIn(0, 100)
                                         PercentSliderRow(
-                                            label = "$orientationLabel 横位置（画面幅に対する中心 %）",
+                                            label = "横位置",
                                             value = posX,
                                             range = 0..100,
                                             step = 1,
@@ -1366,7 +1187,7 @@ internal fun LayoutEditorContent(
                                             }
                                         }
                                         PercentSliderRow(
-                                            label = "$orientationLabel 縦位置（画面上端から %）",
+                                            label = "縦位置",
                                             value = posY,
                                             range = 0..100,
                                             step = 1,
@@ -1384,7 +1205,7 @@ internal fun LayoutEditorContent(
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     SlotPillButton(
-                                        text = "このウィジェットの$orientationLabel 設定を初期値に戻す",
+                                        text = "初期値に戻す",
                                         onClick = {
                                             haptics.click()
                                             updateConfig { current ->
@@ -1395,13 +1216,6 @@ internal fun LayoutEditorContent(
                                                 )
                                             }
                                         }
-                                    )
-                                } else {
-                                    Text(
-                                        text = "このウィジェットに固有の調整はありません",
-                                        color = colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(vertical = 6.dp)
                                     )
                                 }
                             }
@@ -1424,9 +1238,9 @@ internal fun LayoutEditorContent(
             text = {
                 Text(
                     if (isFixedPlacementPreset) {
-                        "「${draft.name}」の表示内容・画面設定・詳細設定を既定値に戻します（配置は固定のまま）。「保存」を押すまで確定しません。"
+                        "「${draft.name}」を初期状態に戻します（保存で確定）。"
                     } else {
-                        "「${draft.name}」の配置・表示内容・画面設定を、元のプリセットの既定値に戻します（名前はそのまま）。「保存」を押すまで確定しません。"
+                        "「${draft.name}」を元のプリセットの既定値に戻します（保存で確定）。"
                     },
                     fontSize = 13.sp,
                     lineHeight = 18.sp
@@ -1476,7 +1290,7 @@ internal fun LayoutEditorContent(
                     allowConfig = allowConfig
                 )
                 val parts = LayoutCopyItems.summaryText(items, allowConfig)
-                feedback = "「${source.name}」から $parts をコピーしました（保存を押すまで確定しません）"
+                feedback = "「${source.name}」から $parts をコピーしました"
             }
         )
     }
@@ -1497,7 +1311,7 @@ internal fun LayoutEditorContent(
                 ) ?: 0
                 feedback = when {
                     count < 0 -> "ペーストを保存できませんでした"
-                    count == 0 -> "変更はありませんでした（内容が同じか、対象が見つかりませんでした）"
+                    count == 0 -> "変更はありませんでした"
                     else -> "${count}件のレイアウトへペーストしました"
                 }
             }
@@ -1595,7 +1409,6 @@ internal fun LayoutLyricsEditor(
 
     SettingSegmentRow(
         title = "表示モード",
-        subtitle = detail.lyricsDisplayMode.description,
         options = LyricsDisplayMode.entries.map { it to it.label },
         selected = detail.lyricsDisplayMode,
         enabled = enabled
@@ -1604,7 +1417,6 @@ internal fun LayoutLyricsEditor(
     // v2.3.15: ジャケット拡大中（曲タブ）の歌詞表示スタイル。縦画面と横画面で別々に選べる。
     SettingSegmentRow(
         title = "ジャケット拡大中の歌詞（縦画面）",
-        subtitle = detail.portraitJacketLyricsDisplay.description,
         options = JacketLyricsDisplay.entries.map { it to it.label },
         selected = detail.portraitJacketLyricsDisplay,
         enabled = enabled
@@ -1612,7 +1424,6 @@ internal fun LayoutLyricsEditor(
     SettingsGroupDivider()
     SettingSegmentRow(
         title = "ジャケット拡大中の歌詞（横画面）",
-        subtitle = detail.landscapeJacketLyricsDisplay.description,
         options = JacketLyricsDisplay.entries.map { it to it.label },
         selected = detail.landscapeJacketLyricsDisplay,
         enabled = enabled
@@ -1645,7 +1456,6 @@ internal fun LayoutLyricsEditor(
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         SettingSegmentRow(
             title = "歌詞の大きさを変える範囲",
-            subtitle = target.description,
             options = LyricsSizeTarget.entries.map { it to it.label },
             selected = target,
             enabled = enabled
@@ -1716,13 +1526,6 @@ internal fun LayoutLyricsEditor(
             Text("${LyricsSizeScale.DEFAULT_PERCENT}%（標準）", color = colorScheme.onSurfaceVariant, fontSize = 10.sp)
             Text("${LyricsSizeScale.MAX_PERCENT}%", color = colorScheme.onSurfaceVariant, fontSize = 10.sp)
         }
-        Text(
-            text = "100%がこれまでの大きさです。プレーヤーは「文字サイズ」に関係なく、ここで決めた倍率で表示します。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(top = 8.dp)
-        )
     }
     SettingsGroupDivider()
     SettingSegmentRow(
@@ -1734,7 +1537,6 @@ internal fun LayoutLyricsEditor(
     SettingsGroupDivider()
     SettingToggle(
         label = "現在行を太字にする",
-        subtitle = "OFFにすると現在行も前後行と同じ太さになります",
         checked = detail.lyricsBoldCurrent,
         enabled = enabled
     ) { v -> onChange { it.copy(lyricsBoldCurrent = v) } }
@@ -1748,18 +1550,12 @@ internal fun LayoutLyricsEditor(
     SettingsGroupDivider()
     SettingToggle(
         label = "間奏・イントロの「・・・」を表示",
-        subtitle = "歌詞のない間奏で、再生位置に合わせてドットが濃くなります",
         checked = detail.showInterludeDots,
         enabled = enabled
     ) { v -> onChange { it.copy(showInterludeDots = v) } }
     SettingsGroupDivider()
     SettingSegmentRow(
         title = "提供元の表示位置",
-        // v2.3.17: 提供元表記は必須表示になったため、表示するかどうかのトグルは外した。
-        subtitle = LyricsAttributionPosition.entries
-            .firstOrNull { it == detail.lyricsAttributionPosition }
-            ?.description
-            ?.let { "$it（提供元のクレジットは常に表示・OFF不可）" },
         options = LyricsAttributionPosition.entries.map { it to it.label },
         selected = detail.lyricsAttributionPosition,
         enabled = enabled
@@ -1772,9 +1568,7 @@ internal fun LayoutLyricsEditor(
             fontSize = 15.sp
         )
         Text(
-            text = "上から順に検索し、最初に同期歌詞が見つかった提供元を使います。" +
-                "左端の≡を長押しして上下に動かすと、順番を入れ替えられます。" +
-                "歌詞の提供元のクレジットは、どの提供元でも常に表示されます。",
+            text = "≡ を長押しして並び替え",
             color = colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             lineHeight = 16.sp
@@ -1845,13 +1639,11 @@ internal fun LayoutNotificationEditor(
 
     SettingToggle(
         label = "通知を受け取って表示する",
-        subtitle = "選んだアプリの通知をカードで表示します",
         checked = detail.notificationEnabled
     ) { v -> onChange { it.copy(notificationEnabled = v) } }
     SettingsGroupDivider()
     SettingToggle(
         label = "すべてのアプリから通知を受け取る",
-        subtitle = "ONにすると、アプリを選ばなくてもインストール済みの全アプリの通知を表示します（選んだアプリの設定は残ります）",
         checked = detail.notificationAllowAllApps,
         enabled = detail.notificationEnabled
     ) { v -> onChange { it.copy(notificationAllowAllApps = v) } }
@@ -1866,9 +1658,9 @@ internal fun LayoutNotificationEditor(
                 Text("通知を表示するアプリ", color = colorScheme.onSurface, fontSize = 15.sp)
                 Text(
                     text = when {
-                        detail.notificationAllowAllApps -> "すべて許可中（全アプリ対象）"
-                        detail.notificationSelectedPackages.isEmpty() -> "0件選択中・まだ何も表示されません"
-                        else -> "${detail.notificationSelectedPackages.size}件選択中"
+                        detail.notificationAllowAllApps -> "すべてのアプリ"
+                        detail.notificationSelectedPackages.isEmpty() -> "0件"
+                        else -> "${detail.notificationSelectedPackages.size}件"
                     },
                     color = colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
@@ -1886,35 +1678,16 @@ internal fun LayoutNotificationEditor(
                 Text("選ぶ", fontSize = 13.sp)
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "インストール済みのアプリから複数選べます（LINE・Instagram・メールなど）。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            lineHeight = 17.sp
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "勉強タイマーや配達の進捗など、計測中・進行中の通知（ライブ通知）もカードで表示します。" +
-                "Studyplus の勉強記録は選ばなくても表示されます。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            lineHeight = 17.sp
-        )
     }
     SettingsGroupDivider()
     SettingToggle(
         label = "通知の本文を表示",
-        subtitle = "OFFにすると送信者名とアプリ名だけになります",
         checked = detail.notificationShowBody,
         enabled = detail.notificationEnabled
     ) { v -> onChange { it.copy(notificationShowBody = v) } }
     SettingsGroupDivider()
     SettingSegmentRow(
         title = "通知アイコンの色",
-        subtitle = NotificationIconColorMode.entries
-            .firstOrNull { it == detail.notificationIconColorMode }
-            ?.description,
         options = NotificationIconColorMode.entries.map { it to it.label },
         selected = detail.notificationIconColorMode,
         enabled = detail.notificationEnabled

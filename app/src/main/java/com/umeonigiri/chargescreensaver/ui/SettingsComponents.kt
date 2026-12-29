@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -102,6 +103,8 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import com.umeonigiri.chargescreensaver.audio.AudioVisualizerPermission
 import com.umeonigiri.chargescreensaver.audio.VisualizerDiagnostics
 import com.umeonigiri.chargescreensaver.data.AlbumArtColorMode
@@ -263,24 +266,11 @@ internal fun LyricsTimingSlider(
                 fontSize = CcType.Micro.sp
             )
             Text(
-                text = "0.00秒",
-                color = colorScheme.onSurfaceVariant,
-                fontSize = CcType.Micro.sp
-            )
-            Text(
                 text = "+1.00秒（早く）",
                 color = colorScheme.onSurfaceVariant,
                 fontSize = CcType.Micro.sp
             )
         }
-        Text(
-            text = LyricsTiming.description(snapped) +
-                "（カラオケ表示が歌より遅い／早いと感じたときに、0.05秒ずつ動かしてください。" +
-                "シークバーや残り時間は変わりません）",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = CcType.Caption.sp,
-            lineHeight = 16.sp
-        )
     }
 }
 
@@ -305,7 +295,10 @@ internal fun SettingsGroupCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = CcSpace.CardHorizontal, vertical = CcSpace.CardVertical),
+                // v2.5.1: 条件付きの行やスライダーが出ても下の行がガクッと動かないよう、高さの変化をなめらかに。
+                modifier = Modifier
+                    .animateContentSize()
+                    .padding(horizontal = CcSpace.CardHorizontal, vertical = CcSpace.CardVertical),
                 content = content
             )
         }
@@ -407,16 +400,26 @@ internal fun <T> SettingSegmentRow(
 @Composable
 internal fun SettingToggle(
     label: String,
-    subtitle: String?,
+    subtitle: String? = null,
     checked: Boolean,
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val haptics = currentSettingHaptics()
+    // v2.5.1: スイッチだけでなく行全体をタップで切り替えられるようにする（Unslop 原則8）。
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = { v ->
+                    haptics.click()
+                    onCheckedChange(v)
+                }
+            )
             .padding(vertical = CcSpace.RowVertical),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -438,10 +441,7 @@ internal fun SettingToggle(
         Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = { v ->
-                haptics.click()
-                onCheckedChange(v)
-            }
+            onCheckedChange = null
         )
     }
 }
@@ -669,12 +669,15 @@ internal fun LyricsProviderRow(
                 fontSize = CcType.SectionTitle.sp,
                 fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
             )
-            Text(
-                text = LyricsAttribution.settingsSummary(provider),
-                color = colorScheme.onSurfaceVariant,
-                fontSize = CcType.Caption.sp,
-                lineHeight = 15.sp
-            )
+            // v2.5.1: 長い説明は削り、クレジット必須の提供元だけ短く示す。
+            if (provider.attributionRequired) {
+                Text(
+                    text = "クレジット表示必須",
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = CcType.Caption.sp,
+                    lineHeight = 15.sp
+                )
+            }
         }
         Switch(
             checked = checked,

@@ -1,8 +1,12 @@
 package com.umeonigiri.chargescreensaver.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -10,6 +14,7 @@ import com.umeonigiri.chargescreensaver.lyrics.LyricProviderAvailability
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
 import com.umeonigiri.chargescreensaver.lyrics.LyricsUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,5 +99,42 @@ class LyricProviderSheetSwipeDismissTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
         assertEquals(0, dismissed)
+    }
+
+    // ---- v2.5.1: 本番の DreamService で閉じられなくなる問題への対策 ----
+
+    @Test
+    fun `the close button dismisses the sheet`() {
+        var dismissed = 0
+        showSheet { dismissed++ }
+        rule.onNodeWithTag("lyricProviderClose").performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun `tapping the scrim dismisses the sheet`() {
+        var dismissed = 0
+        showSheet { dismissed++ }
+        // シートに覆われていない上端寄りの幕をタップする。
+        rule.onNodeWithTag("lyricProviderScrim").performTouchInput {
+            click(Offset(centerX, 16f))
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun `the sheet keeps a safe top gap so the handle stays out of the system gesture area`() {
+        showSheet {}
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val sheet = rule.onNodeWithTag("lyricProviderSheet").fetchSemanticsNode().boundsInRoot
+        val topGap = sheet.top - root.top
+        assertTrue("topGap=$topGap rootHeight=${root.height}", topGap >= root.height * 0.12f)
+        assertTrue("sheetHeight=${sheet.height}", sheet.height <= root.height * 0.87f)
     }
 }

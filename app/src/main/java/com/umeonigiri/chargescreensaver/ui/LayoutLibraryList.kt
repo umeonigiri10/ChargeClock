@@ -207,14 +207,6 @@ internal fun LayoutLibraryCategory(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "レイアウトは本番・疑似で共有するライブラリです。レイアウトごとに配置・表示内容（ニュース・音楽・歌詞・通知・充電情報など）・詳細設定（時計・歌詞・ニュース・通知）・画面設定（画面の向き・デザイン・明るさ・自動化）を独立して持ち、時間帯切り替え画面で各時間帯に割り当てられます。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp)
-        )
-
         if (notices.isNotEmpty()) {
             SettingsGroupCard(title = "移行のお知らせ") {
                 notices.forEach { notice ->
@@ -270,12 +262,12 @@ internal fun LayoutLibraryCategory(
         }
 
         // ------------------------------------------------ プリセット
-        SettingsGroupCard(title = "プリセットレイアウト（組み込み・マイプリセット）") {
+        SettingsGroupCard(title = "プリセット") {
             LayoutPreset.entries.filter { it != LayoutPreset.CUSTOM }.forEachIndexed { index, preset ->
                 if (index > 0) SettingsGroupDivider()
                 val def = library.find(LayoutLibrary.builtInId(preset))
                 if (def == null) {
-                    SettingInfoRow(title = preset.label, subtitle = preset.description)
+                    SettingInfoRow(title = preset.label)
                 } else {
                     val usages = buildList {
                         if (realPlan.defaultLayoutId == def.id) add("本番: デフォルト")
@@ -286,31 +278,13 @@ internal fun LayoutLibraryCategory(
                         if (pseudoBands > 0) add("疑似: 時間帯 ${pseudoBands}件")
                     }
                     Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = preset.label,
-                                color = colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Surface(color = colorScheme.secondaryContainer, shape = CircleShape) {
-                                Text(
-                                    text = "プリセット",
-                                    color = colorScheme.onSecondaryContainer,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = preset.description,
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
+                            text = preset.label,
+                            color = colorScheme.onSurface,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         // v2.1.4: プリセットに保存された表示・画面・詳細設定のサマリー
                         Text(
                             text = "${layoutVisibilitySummary(def.visibility)} · ${layoutAppearanceSummary(def.appearance)}",
@@ -348,13 +322,6 @@ internal fun LayoutLibraryCategory(
                                 copyingPreset = preset
                             })
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "組み込みプリセットは、カードの位置・サイズ以外の設定（表示・画面/デザイン/自動化・詳細設定）をそのまま編集できます。カードの自由配置まで編集したいときは「カスタムとしてコピー」で保存済みレイアウトを作ってください。",
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp
-                        )
                     }
                 }
             }
@@ -363,7 +330,7 @@ internal fun LayoutLibraryCategory(
             SettingsGroupDivider()
             Column(modifier = Modifier.padding(vertical = 8.dp)) {
                 Text(
-                    text = "マイプリセット（追加したプリセット）",
+                    text = "マイプリセット",
                     color = colorScheme.primary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -372,7 +339,7 @@ internal fun LayoutLibraryCategory(
                 val userPresets = library.userPresets()
                 if (userPresets.isEmpty()) {
                     Text(
-                        text = "まだマイプリセットはありません。下の保存済みレイアウトにある「プリセットに追加」を押すと、ここに追加されます。",
+                        text = "まだありません",
                         color = colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         lineHeight = 16.sp
@@ -383,36 +350,18 @@ internal fun LayoutLibraryCategory(
                         val realUsage = layoutUsageOf(realPlan, def.id)
                         val pseudoUsage = layoutUsageOf(pseudoPlan, def.id)
                         Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = def.name,
-                                    color = colorScheme.onSurface,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Surface(color = colorScheme.secondaryContainer, shape = CircleShape) {
-                                    Text(
-                                        text = if (realUsage.used || pseudoUsage.used) "使用中 · マイプリセット" else "マイプリセット",
-                                        color = colorScheme.onSecondaryContainer,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
+                            Text(
+                                text = def.name,
+                                color = colorScheme.onSurface,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "${layoutConfigSummary(def.config)} · ${layoutVisibilitySummary(def.visibility)}",
                                 color = colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp,
                                 lineHeight = 16.sp
-                            )
-                            Text(
-                                text = layoutAppearanceSummary(def.appearance),
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 10.sp,
-                                lineHeight = 15.sp
                             )
                             val usageText = buildList {
                                 if (realUsage.used) add(layoutUsageText(SettingsProfile.REAL_SCREENSAVER, realUsage))
@@ -457,13 +406,6 @@ internal fun LayoutLibraryCategory(
                                     demotingPresetId = def.id
                                 })
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "カードの配置は固定で、それ以外の設定は「編集」から変更できます。",
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 10.sp,
-                                lineHeight = 14.sp
-                            )
                         }
                     }
                 }
@@ -474,7 +416,7 @@ internal fun LayoutLibraryCategory(
 
         // ------------------------------------------------ 保存済みレイアウト
         val regularSavedLayouts = library.regularSavedLayouts()
-        SettingsGroupCard(title = "保存済みレイアウト（${regularSavedLayouts.size}件 · マイプリセット ${library.userPresets().size}件 / 上限 ${LayoutLibrary.MAX_SAVED_LAYOUTS}）") {
+        SettingsGroupCard(title = "保存済みレイアウト（${regularSavedLayouts.size}件）") {
             // v2.1.2: 一から新規作成（Custom）— 真っさらな Custom レイアウトを作ってそのまま編集画面へ。
             Column(modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)) {
                 FilledTonalButton(
@@ -490,26 +432,19 @@ internal fun LayoutLibraryCategory(
                 ) {
                     Text(
                         text = if (library.savedLayouts.size >= LayoutLibrary.MAX_SAVED_LAYOUTS) {
-                            "保存できる上限（${LayoutLibrary.MAX_SAVED_LAYOUTS}件）に達しています"
+                            "上限（${LayoutLibrary.MAX_SAVED_LAYOUTS}件）に達しています"
                         } else {
-                            "＋ 一から新規作成（Custom）"
+                            "＋ 新規作成"
                         },
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "真っさらな Custom レイアウトを名前を付けて作成し、そのまま編集画面へ進みます。時計だけを表示した状態から、ウィジェットの表示や配置を自由に組み立てられます。",
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
             }
             SettingsGroupDivider()
             if (regularSavedLayouts.isEmpty()) {
                 Text(
-                    text = "まだ保存済みレイアウトはありません。上の「一から新規作成（Custom）」、またはプリセットの「カスタムとしてコピー」で名前を付けて保存・編集できます。マイプリセットに追加したレイアウトは上のプリセット欄に表示されます。",
+                    text = "まだ保存済みレイアウトはありません",
                     color = colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -521,38 +456,18 @@ internal fun LayoutLibraryCategory(
                     val realUsage = layoutUsageOf(realPlan, def.id)
                     val pseudoUsage = layoutUsageOf(pseudoPlan, def.id)
                     Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = def.name,
-                                color = colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (realUsage.used || pseudoUsage.used) {
-                                Surface(color = colorScheme.primaryContainer, shape = CircleShape) {
-                                    Text(
-                                        text = "使用中",
-                                        color = colorScheme.onPrimaryContainer,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                        }
+                        Text(
+                            text = def.name,
+                            color = colorScheme.onSurface,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "${layoutConfigSummary(def.config)} · ${layoutVisibilitySummary(def.visibility)}",
                             color = colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
-                        )
-                        Text(
-                            text = layoutAppearanceSummary(def.appearance),
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp
                         )
                         val usageText = buildList {
                             if (realUsage.used) add(layoutUsageText(SettingsProfile.REAL_SCREENSAVER, realUsage))
@@ -620,28 +535,12 @@ internal fun LayoutLibraryCategory(
                     }
                 }
             }
-            SettingsGroupDivider()
-            Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                Text(
-                    text = "レイアウトの削除は、本番・疑似のデフォルトや時間帯に使われている場合はできません。先に時間帯切り替え画面で別のレイアウトへ変更してください。",
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         SettingsGroupCard(title = "初期状態へのリセット") {
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                Text(
-                    text = "保存済みレイアウト・マイプリセット・組み込みプリセットの編集内容をすべて消して、本番・疑似の時間帯プランも初期状態（デフォルト = Dashboard、時間帯なし）に戻します。音楽プレーヤー・歌詞・RSS フィード・通知の設定には影響しません。",
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
                 FilledTonalButton(
                     onClick = {
                         haptics.click()
@@ -685,7 +584,7 @@ internal fun LayoutLibraryCategory(
                 duplicatingId = null
                 val created = repository?.duplicateLayout(duplicateTarget.id, name)
                 if (created == null) {
-                    actionMessage = "複製できませんでした（保存上限 ${LayoutLibrary.MAX_SAVED_LAYOUTS}件の可能性があります）"
+                    actionMessage = "複製できませんでした"
                 }
             }
         )
@@ -702,7 +601,7 @@ internal fun LayoutLibraryCategory(
                 copyingPreset = null
                 val created = repository?.copyPresetToSaved(presetCopy, name)
                 if (created == null) {
-                    actionMessage = "コピーできませんでした（保存上限 ${LayoutLibrary.MAX_SAVED_LAYOUTS}件の可能性があります）"
+                    actionMessage = "コピーできませんでした"
                 } else {
                     onEditingIdChange(created.id)
                 }
@@ -722,7 +621,7 @@ internal fun LayoutLibraryCategory(
                 copyingUserPresetId = null
                 val created = repository?.duplicateLayout(userPresetCopy.id, name)
                 if (created == null) {
-                    actionMessage = "コピーできませんでした（保存上限 ${LayoutLibrary.MAX_SAVED_LAYOUTS}件の可能性があります）"
+                    actionMessage = "コピーできませんでした"
                 } else {
                     onEditingIdChange(created.id)
                 }
@@ -738,7 +637,7 @@ internal fun LayoutLibraryCategory(
             title = { Text("プリセットから削除") },
             text = {
                 Text(
-                    text = "「${demoteTarget.name}」をプリセットから削除して、保存済みレイアウトに戻しますか？\nレイアウト自体は保存済みとして残ります。",
+                    text = "「${demoteTarget.name}」を保存済みレイアウトに戻しますか？",
                     fontSize = 13.sp,
                     lineHeight = 18.sp
                 )
@@ -786,7 +685,7 @@ internal fun LayoutLibraryCategory(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "先に時間帯切り替え画面またはデフォルト設定で別のレイアウトに変更してから、プリセットから削除してください。",
+                        text = "「${def.name}」は次の設定で使われています。別のレイアウトに変更してからプリセットから削除してください。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 17.sp
@@ -821,7 +720,7 @@ internal fun LayoutLibraryCategory(
                 creatingBlank = false
                 val created = repository?.createBlankCustomLayout(name)
                 if (created == null) {
-                    actionMessage = "作成できませんでした（保存上限 ${LayoutLibrary.MAX_SAVED_LAYOUTS}件の可能性があります）"
+                    actionMessage = "作成できませんでした"
                 } else {
                     onEditingIdChange(created.id)
                 }
@@ -887,7 +786,7 @@ internal fun LayoutLibraryCategory(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "時間帯切り替え画面で別のレイアウトに割り当て・変更してから削除してください。",
+                        text = "「${def.name}」は次の設定で使われています。別のレイアウトに変更してから削除してください。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 17.sp
@@ -915,8 +814,8 @@ internal fun LayoutLibraryCategory(
             title = { Text("すべて初期状態にリセット") },
             text = {
                 Text(
-                    "保存済みレイアウト（${library.savedLayouts.size}件）と、本番・疑似の時間帯設定をすべて初期状態に戻します。" +
-                        "音楽プレーヤー・歌詞・RSS フィード・通知の設定はそのまま残ります。よろしいですか？",
+                    "保存済みレイアウトと時間帯設定をすべて初期状態に戻します。" +
+                        "音楽・歌詞・ニュース・通知の設定は残ります。",
                     fontSize = 13.sp,
                     lineHeight = 18.sp
                 )

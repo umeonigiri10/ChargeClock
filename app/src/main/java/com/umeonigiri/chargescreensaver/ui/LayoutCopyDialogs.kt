@@ -265,27 +265,12 @@ internal fun LayoutCopyItemAccordion(
                                         .padding(start = 2.dp)
                                 ) {
                                     Text(item.label, color = colorScheme.onSurface, fontSize = 12.sp)
-                                    Text(
-                                        item.description,
-                                        color = colorScheme.onSurfaceVariant,
-                                        fontSize = 10.sp,
-                                        lineHeight = 14.sp
-                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-        if (!allowConfig) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "配置が固定のプリセットが対象のため、「配置・サイズ」は対象外です（表示・画面/デザイン/自動化・詳細設定のみ選べます）。",
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 10.sp,
-                lineHeight = 14.sp
-            )
         }
     }
 }
@@ -320,13 +305,6 @@ internal fun CopySettingsFromDialog(
                     .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                Text(
-                    text = "コピー元を選んでください（組み込み・マイプリセットからも取り込めます）。",
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Spacer(modifier = Modifier.height(4.dp))
                 candidates.forEach { def ->
                     val selected = def.id == sourceId
                     Surface(
@@ -368,7 +346,7 @@ internal fun CopySettingsFromDialog(
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsGroupDivider()
                 Text(
-                    text = "コピーする内容（カテゴリーをタップで開いて項目ごとに選べます）",
+                    text = "コピーする内容",
                     color = colorScheme.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -378,17 +356,6 @@ internal fun CopySettingsFromDialog(
                     selected = selectedItems,
                     onSelectedChange = { selectedItems = it },
                     allowConfig = allowConfigCopy
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (allowConfigCopy) {
-                        "取り込むとこの編集画面の下書きに反映されます。「保存」を押すまで確定しません。"
-                    } else {
-                        "組み込みプリセットの配置は固定のため、配置はコピーされません。取り込むとこの編集画面の下書きに反映されます。「保存」を押すまで確定しません。"
-                    },
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
                 )
             }
         },
@@ -437,17 +404,9 @@ internal fun PasteSettingsToDialog(
                     .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                Text(
-                    text = "「$sourceName」の設定をペーストするレイアウトを選んでください（複数選択できます）。" +
-                        "プリセット（組み込み・マイプリセット）にもペーストできます（配置は固定のため、配置はペーストされません）。",
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Spacer(modifier = Modifier.height(4.dp))
                 if (targets.isEmpty()) {
                     Text(
-                        text = "ペースト先になる他のレイアウトがありません。先に「一から新規作成（Custom）」や「カスタムとしてコピー」でレイアウトを作ってください。",
+                        text = "他のレイアウトがありません",
                         color = colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
@@ -522,7 +481,7 @@ internal fun PasteSettingsToDialog(
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsGroupDivider()
                 Text(
-                    text = "ペーストする内容（カテゴリーをタップで開いて項目ごとに選べます）",
+                    text = "ペーストする内容",
                     color = colorScheme.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -535,8 +494,7 @@ internal fun PasteSettingsToDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = (if (isDirty) "編集中の内容（未保存の変更を含む）をペーストします。" else "このレイアウトの設定をペーストします。") +
-                        "ペースト先にはすぐ保存されます（この編集画面の下書きは変わりません）。",
+                    text = if (isDirty) "編集中の内容をペーストします（すぐ保存）。" else "設定をペーストします（すぐ保存）。",
                     color = colorScheme.onSurfaceVariant,
                     fontSize = 10.sp,
                     lineHeight = 14.sp

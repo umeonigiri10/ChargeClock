@@ -270,14 +270,6 @@ internal fun WidgetQuickPanel(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Text(
-                            text = "折りたたみ中",
-                            color = Color.White.copy(alpha = 0.6f),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 84.dp)
-                        )
                     }
                     QuickTextChip(
                         text = "展開 ▲",
@@ -493,14 +485,6 @@ internal fun WidgetQuickPanel(
                             )
                         }
                     }
-
-                    if (enabled && onResizeWidget != null && (caps.canAdjustCardScale || caps.canAdjustWidth || caps.canAdjustHeight)) {
-                        Text(
-                            text = "右辺=幅・下辺=高さ・右下=両方でサイズ変更",
-                            color = Color.White.copy(alpha = 0.55f),
-                            fontSize = 10.sp
-                        )
-                    }
                   }
                 }
             }
@@ -563,20 +547,13 @@ internal fun WidgetSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${id.title}の設定",
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = id.description,
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
-                    )
-                }
+                Text(
+                    text = "${id.title}の設定",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
                 QuickTextChip(text = "閉じる", onClick = onClose)
             }
             if (caps.canAdjustFontScale || caps.canAdjustWidth || caps.canAdjustHeight ||
@@ -633,7 +610,7 @@ internal fun WidgetSettingsSheet(
             ) {
                 if (caps.canToggleVisibility) {
                     QuickTextChip(
-                        text = if (cfg.visible) "このウィジェットを隠す" else "表示する",
+                        text = if (cfg.visible) "隠す" else "表示する",
                         enabled = canChangeConfig,
                         active = !cfg.visible,
                         onClick = {
@@ -658,7 +635,7 @@ internal fun WidgetSettingsSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     QuickTextChip(
-                        text = "スタックから外す（分離）",
+                        text = "スタックから外す",
                         onClick = {
                             onBeginEdit?.invoke()
                             onDetachFromStack()
@@ -676,7 +653,7 @@ internal fun WidgetSettingsSheet(
             // v2.1.17: 「カードを重ねて合体（スタック）」の ON/OFF をここからも切り替えられる。
             if (onToggleStackEnabled != null) {
                 QuickTextChip(
-                    text = if (stackEnabled) "重ねて合体 ON" else "重ねて合体 OFF",
+                    text = "重ねて合体",
                     active = stackEnabled,
                     onClick = onToggleStackEnabled
                 )

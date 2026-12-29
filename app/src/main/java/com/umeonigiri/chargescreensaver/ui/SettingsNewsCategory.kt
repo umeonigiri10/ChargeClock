@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
@@ -31,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -91,7 +93,6 @@ internal fun NewsSettingsEditor(
     SettingsGroupCard(title = "ニュース表示") {
         SettingToggle(
             label = "RSS ニュースを使う",
-            subtitle = "登録した RSS フィードからニュースを取得して表示します（汎用 RSS ビューア）。OFFにすると取得も表示もしません",
             checked = news.enabled
         ) { v ->
             onNewsChange(news.copy(enabled = v))
@@ -99,9 +100,7 @@ internal fun NewsSettingsEditor(
         if (showLayoutVisibilityInfo) {
             SettingsGroupDivider()
             SettingInfoRow(
-                title = "ニュースカード／テロップを表示するかはレイアウトごと",
-                subtitle = "「画面設定」→「レイアウト」で各レイアウトを開き、「ニュース」の項目からカード・テロップの表示 ON/OFF を切り替えられます。" +
-                    "時間帯で表示しないレイアウトに切り替わっても、別の時間帯で必要な RSS の取得は止めません。"
+                title = "表示はレイアウトごとに設定します"
             )
         }
     }
@@ -123,14 +122,7 @@ internal fun NewsSettingsEditor(
             val clamped = v.coerceIn(NewsSettings.MIN_TICKER_SPEED, NewsSettings.MAX_TICKER_SPEED)
             onNewsChange(news.copy(tickerSpeedDpPerSec = clamped))
         }
-        Text(
-            text = "目安: ${tickerSpeedGuide(tickerSpeed)}（1秒間に約 ${tickerSpeed}dp 進みます）。" +
-                "記事の件数や文字数が変わっても同じ速度で流れます。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
-        )
+        // v2.5.1: 余計な説明文を削除（数値とプレビューだけ）。
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "プレビュー",
@@ -148,15 +140,6 @@ internal fun NewsSettingsEditor(
                 .height(32.dp),
             speedDpPerSec = tickerSpeed.toFloat()
         )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "本番と同じスクロール処理・速度計算です。スライダーを動かすとすぐに反映されます。" +
-                "届いた見出しがまだ無いときはサンプルを流します。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
         SettingsGroupDivider()
         // テロップに流す記事の件数（カードの件数とは独立）
         PercentSliderRow(
@@ -171,14 +154,6 @@ internal fun NewsSettingsEditor(
             val clamped = v.coerceIn(NewsSettings.MIN_TICKER, NewsSettings.MAX_TICKER)
             onNewsChange(news.copy(maxTickerItems = clamped))
         }
-        Text(
-            text = "1〜20件の範囲で設定できます。取得できた記事が設定件数に満たないときは、" +
-                "取得できた分だけ表示します。ニュースカードの件数とは別に設定できます。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
-        )
     }
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -187,7 +162,6 @@ internal fun NewsSettingsEditor(
     SettingsGroupCard(title = "取得と表示件数") {
         SettingSegmentRow(
             title = "更新間隔",
-            subtitle = "表示中・プレビュー中に、この間隔で自動更新します",
             options = NewsRefreshInterval.entries.map { it to it.label },
             selected = news.refreshInterval
         ) { interval ->
@@ -207,7 +181,6 @@ internal fun NewsSettingsEditor(
         SettingsGroupDivider()
         SettingToggle(
             label = "カードに記事画像を表示",
-            subtitle = "画像がない記事・読み込めないときは代わりにアイコンを表示します",
             checked = news.showCardImages
         ) { v ->
             onNewsChange(news.copy(showCardImages = v))
@@ -223,7 +196,6 @@ internal fun NewsSettingsEditor(
         SettingsGroupDivider()
         SettingToggle(
             label = "カードとテロップで同じ記事を重複させない",
-            subtitle = "テロップはカードに出ていない記事から流します（記事が少ないときは同じ記事も流れます）",
             checked = news.avoidCardsTickerDuplicates
         ) { v ->
             onNewsChange(news.copy(avoidCardsTickerDuplicates = v))
@@ -261,7 +233,7 @@ internal fun NewsSettingsEditor(
             if (!newsState.lastError.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "最後のエラー: ${newsState.lastError}（前回の記事はそのまま表示します）",
+                    text = "エラー: ${newsState.lastError}",
                     color = colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
@@ -289,14 +261,6 @@ internal fun NewsSettingsEditor(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("今すぐ更新", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "通信できないときは、前回取得した記事を端末内のキャッシュから表示します。" +
-                    "フィードは端末から直接読み込み、通信中・失敗中でも画面は止まりません。",
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
-            )
         }
         val visibleStatuses = newsState.statuses.filter { status ->
             news.feeds.any { it.id == status.feedId }
@@ -340,7 +304,7 @@ internal fun NewsSettingsEditor(
         if (news.feeds.isEmpty()) {
             SettingInfoRow(
                 title = "フィードがありません",
-                subtitle = "下の「フィードを追加」、またはサンプルから追加してください。"
+                subtitle = "「フィードを追加」またはサンプルから追加"
             )
         } else {
             news.feeds.forEachIndexed { index, feed ->
@@ -385,7 +349,7 @@ internal fun NewsSettingsEditor(
             if (news.feeds.size >= NewsSettings.MAX_FEEDS) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "登録できるフィードは最大 ${NewsSettings.MAX_FEEDS} 件です",
+                    text = "上限 ${NewsSettings.MAX_FEEDS} 件",
                     color = colorScheme.onSurfaceVariant,
                     fontSize = 11.sp
                 )
@@ -451,9 +415,7 @@ internal fun NewsSettingsEditor(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "サンプルは 2026-12-17 時点で取得を確認したフィードです。" +
-                    "NHK・Yahoo! などは利用規約上「個人利用のみ」の表記があるため、" +
-                    "汎用ビューアとして利用者自身の端末から読み込む形にしています。",
+                text = "NHK・Yahoo! などは規約上「個人利用のみ」のため、端末から読み込む方式です。",
                 color = colorScheme.onSurfaceVariant,
                 fontSize = 10.sp,
                 lineHeight = 14.sp
@@ -510,8 +472,7 @@ internal fun NewsSettingsEditor(
             title = { Text("フィードを削除") },
             text = {
                 Text(
-                    "「${deleteTarget.displayTitle}」を登録フィードから削除しますか？\n" +
-                        "（このフィードの記事は表示されなくなります）"
+                    "「${deleteTarget.displayTitle}」を削除しますか？"
                 )
             },
             confirmButton = {
@@ -547,18 +508,25 @@ private fun FeedRow(
     onDelete: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val haptics = currentSettingHaptics()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
     ) {
+        // v2.5.1: 行全体をタップで ON/OFF できるようにする。
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(value = feed.enabled, role = Role.Switch) { checked ->
+                    haptics.click()
+                    onToggle(checked)
+                },
             verticalAlignment = Alignment.CenterVertically
         ) {
             androidx.compose.material3.Switch(
                 checked = feed.enabled,
-                onCheckedChange = onToggle
+                onCheckedChange = null
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -634,11 +602,6 @@ private fun NewsFeedDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "RSS 2.0 / RSS 1.0（RDF）/ Atom に対応しています。",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp
-                )
                 val message = error
                 if (message != null) {
                     Spacer(modifier = Modifier.height(6.dp))

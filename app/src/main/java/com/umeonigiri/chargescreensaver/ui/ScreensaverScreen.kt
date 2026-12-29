@@ -2219,7 +2219,7 @@ fun ScreensaverScreen(
                     if (layoutEditMode && canEditLayout) {
                         add {
                             EditTopPill(
-                                text = "？使い方",
+                                text = "使い方",
                                 onClick = {
                                     layoutEditGuideDismissed = false
                                     layoutEditGuideForceShow = true
@@ -2258,7 +2258,7 @@ fun ScreensaverScreen(
                     } else if (layoutEditMode &&
                         layoutPlan.scheduleEnabled && layoutPlan.bands.isNotEmpty()
                     ) {
-                        add { EditTopPill(text = "編集中: 自動切替を一時停止", active = false, compact = true) }
+                        add { EditTopPill(text = "自動切替を一時停止", active = false, compact = true) }
                     }
                     add {
                         IconButton(
@@ -2414,7 +2414,7 @@ fun ScreensaverScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "レイアウト編集：タップで選択（選択中のカードをもう一度タップでカード設定、またはクイックパネルの「カード設定」）→ そのままドラッグで移動（未選択は長押し）、別のカードに重ねて離すとスタックに合体（上部の合体 ON/OFF で切替・本番は上下スワイプで交代）、右辺=幅・下辺=高さ・右下=両方のハンドルで自由リサイズ、クイックパネルは左のグリップで移動、上部の＋でパーツ追加",
+                            text = "タップで選択・ドラッグで移動・重ねて合体・端のハンドルでサイズ変更",
                             color = Color.White,
                             fontSize = CcType.Caption.sp,
                             fontWeight = FontWeight.Medium,
@@ -2454,7 +2454,7 @@ fun ScreensaverScreen(
                     },
                     text = {
                         Text(
-                            text = "次回からこの説明を表示しないようにしますか？\n「今回だけ閉じる」を選ぶと、次にレイアウト編集を開いたときにまた表示されます。",
+                            text = "次回から表示しないようにしますか？",
                             fontSize = 13.sp,
                             lineHeight = 18.sp
                         )
@@ -2511,7 +2511,7 @@ fun ScreensaverScreen(
                         ) {
                             if (hiddenWidgets.isEmpty()) {
                                 Text(
-                                    text = "追加できるパーツはありません（すべて表示中です）",
+                                    text = "追加できるパーツはありません",
                                     fontSize = 13.sp
                                 )
                             } else {
@@ -2534,12 +2534,6 @@ fun ScreensaverScreen(
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                text = id.description,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 11.sp,
-                                                lineHeight = 15.sp
                                             )
                                         }
                                     }

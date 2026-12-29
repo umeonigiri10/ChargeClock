@@ -226,6 +226,7 @@ import com.umeonigiri.chargescreensaver.notifications.NotificationSwipeGesture
 import com.umeonigiri.chargescreensaver.service.MediaInfoState
 import com.umeonigiri.chargescreensaver.service.MediaSessionHolder
 import com.umeonigiri.chargescreensaver.service.PlaybackSeek
+import com.umeonigiri.chargescreensaver.ui.widgets.BatteryPercentText
 import com.umeonigiri.chargescreensaver.ui.widgets.ChargingInfoBox
 import com.umeonigiri.chargescreensaver.ui.widgets.CombinedChargingBox
 import com.umeonigiri.chargescreensaver.ui.widgets.FreeCanvasOrientation
@@ -741,25 +742,16 @@ internal fun ScreensaverLandscape(
                         ) {
                             val batteryBarHeight = if (legacyTight) 11.dp else 14.dp
                             val batteryBarCorner = if (legacyTight) 5.5.dp else 7.dp
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text(
-                                    text = "${battery.levelPercent}",
-                                    color = primaryColor,
-                                    style = TextStyle(
-                                        fontSize = batteryFontForLayout.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum",
-                                        letterSpacing = (-2).sp
-                                    )
-                                )
-                                Text(
-                                    text = "%",
-                                    color = primaryColor,
-                                    fontSize = (batteryFontForLayout * 0.46f).sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(start = 2.dp, bottom = if (legacyTight) 5.dp else 8.dp)
-                                )
-                            }
+                            // v2.5.1: 3桁（100%）でもカード幅で見切れないよう実測して自動縮小する。
+                            BatteryPercentText(
+                                levelPercent = battery.levelPercent,
+                                numberSp = batteryFontForLayout,
+                                color = primaryColor,
+                                percentScale = 0.46f,
+                                percentStartPaddingDp = 2f,
+                                percentBottomPaddingDp = if (legacyTight) 5f else 8f,
+                                modifier = Modifier.fillMaxWidth()
+                            )
 
                             Spacer(modifier = Modifier.height(if (legacyTight) 2.dp else 4.dp))
 

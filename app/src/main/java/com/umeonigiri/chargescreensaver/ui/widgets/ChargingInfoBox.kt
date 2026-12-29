@@ -333,29 +333,16 @@ private fun BatteryLevelBlock(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = "$levelPercent",
-                color = titleColor,
-                style = TextStyle(
-                    fontSize = effectiveNumberSp.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                    letterSpacing = (-2).sp
-                ),
-                maxLines = 1
-            )
-            Text(
-                text = "%",
-                color = titleColor,
-                fontSize = (effectiveNumberSp * 0.46f).sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(
-                    start = 2.dp,
-                    bottom = (effectiveNumberSp * 0.12f).dp
-                )
-            )
-        }
+        // v2.5.1: 3桁（100%）でも左側の重み付け幅に収まるよう、実測して自動縮小する。
+        BatteryPercentText(
+            levelPercent = levelPercent,
+            numberSp = effectiveNumberSp,
+            color = titleColor,
+            percentScale = 0.46f,
+            percentStartPaddingDp = 2f,
+            percentBottomPaddingDp = effectiveNumberSp * 0.12f,
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(modifier = Modifier.height(if (compact) { if (spacious) 4.dp else 2.dp } else { if (spacious) 8.dp else 5.dp }))
         val barHeight = when {
             compact -> if (spacious) 12.dp else 10.dp

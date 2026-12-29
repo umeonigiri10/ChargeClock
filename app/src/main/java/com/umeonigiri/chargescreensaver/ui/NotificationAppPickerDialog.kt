@@ -90,7 +90,7 @@ fun NotificationAppPickerDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${selectedPackages.size}件選択中・未選択なら何も表示しません",
+                    text = "${selectedPackages.size}件選択中",
                     fontSize = 12.sp,
                     color = colorScheme.onSurfaceVariant
                 )
@@ -176,13 +176,6 @@ fun NotificationAppPickerDialog(
                                             text = app.label,
                                             fontSize = 14.sp,
                                             color = colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = app.packageName,
-                                            fontSize = 10.sp,
-                                            color = colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )

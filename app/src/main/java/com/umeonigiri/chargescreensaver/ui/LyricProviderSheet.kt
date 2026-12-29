@@ -35,6 +35,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import com.umeonigiri.chargescreensaver.lyrics.LyricProviderAvailability
 import com.umeonigiri.chargescreensaver.lyrics.LyricsProvider
 import com.umeonigiri.chargescreensaver.lyrics.LyricsUiState
@@ -90,6 +95,19 @@ internal object LyricProviderSheetStyle {
 
     /** しきい値未満で指を離したとき元の位置へ戻るスプリングの硬さ（M3 標準）。 */
     const val RETURN_STIFFNESS = Spring.StiffnessMediumLow
+
+    /**
+     * v2.5.1: シートの最大高さ（画面の高さに対する割合）。
+     *
+     * 本番のスクリーンセーバー（DreamService）では、シートが上端いっぱいまで伸びると
+     * ドラッグハンドルがシステムの上端スワイプ領域（通知シェード／コントロールセンター）に
+     * 重なり、下スワイプで閉じようとしてもコントロールセンターが開いて詰んでいた。
+     * 画面の 86% までに抑えて、上端に必ず安全な余白を残す。
+     */
+    const val MAX_HEIGHT_RATIO = 0.86f
+
+    /** 上端に確保する最低限の余白（dp）。ステータスバーが 0 の DreamService でも確保する。 */
+    const val MIN_TOP_GAP_DP = 24f
 
     fun dismissMillis(): Int = DISMISS_BASE_MS.motionMillis()
 }
@@ -166,6 +184,7 @@ internal fun LyricProviderSheet(
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .testTag("lyricProviderScrim")
                     .background(Color.Black.copy(alpha = 0.52f * (1f - dragProgress)))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -179,9 +198,18 @@ internal fun LyricProviderSheet(
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
             ) {
-                val listMaxHeight = (maxHeight * 0.56f).coerceAtLeast(180.dp)
                 val colors = MaterialTheme.colorScheme
                 val density = LocalDensity.current
+                // v2.5.1: 画面の上端に必ず安全な余白を残し、シートの最大高さを 86% に抑える。
+                //   本番の DreamService では上端のドラッグハンドルがシステムのスワイプ領域に
+                //   重なると、下スワイプでコントロールセンターが開いて閉じられなくなるため。
+                val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                val minTopGap = LyricProviderSheetStyle.MIN_TOP_GAP_DP.dp
+                val topSafeGap = maxOf(
+                    maxHeight * (1f - LyricProviderSheetStyle.MAX_HEIGHT_RATIO),
+                    statusTop + minTopGap
+                )
+                val sheetMaxHeight = (maxHeight - topSafeGap).coerceAtLeast(180.dp)
                 val dismissDistancePx = with(density) {
                     LyricProviderSheetStyle.DISMISS_DISTANCE_DP.dp.toPx()
                 }
@@ -235,6 +263,7 @@ internal fun LyricProviderSheet(
                     shadowElevation = 12.dp,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = sheetMaxHeight)
                         .testTag("lyricProviderSheet")
                         .onSizeChanged { sheetHeightPx = it.height }
                         .graphicsLayer { translationY = dragOffsetPx }
@@ -245,9 +274,8 @@ internal fun LyricProviderSheet(
                             .padding(horizontal = CcSpace.L)
                             .padding(top = 0.dp, bottom = CcSpace.L)
                     ) {
-                        // 上部（つまみ・タイトル・曲名・状態・出典リンク）は下スワイプで閉じる領域。
-                        //   一覧（スクロール）より上の独立した領域に draggable を付けているので、
-                        //   一覧のスクロールとは競合せず、つまみ部分ではいつでもドラッグできる。
+                        // つまみとタイトル行（× 含む）だけをドラッグ領域にする。
+                        //   一覧のスクロールや出典リンクのタップとは別の領域なので競合しない。
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -258,38 +286,58 @@ internal fun LyricProviderSheet(
                                 )
                                 .testTag("lyricProviderDragArea")
                         ) {
-                        // つまみ（見た目は細いバー。触りやすいよう、上下に余白を取った 24dp の領域）
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(24.dp)
-                                .testTag("lyricProviderHandle"),
-                            contentAlignment = Alignment.Center
-                        ) {
+                            // つまみ（見た目は細いバー。触りやすいよう、上下に余白を取った 24dp の領域）
                             Box(
                                 modifier = Modifier
-                                    .width(36.dp)
-                                    .height(4.dp)
-                                    .background(
-                                        colors.onSurfaceVariant.copy(alpha = 0.45f),
-                                        RoundedCornerShape(50)
+                                    .fillMaxWidth()
+                                    .height(24.dp)
+                                    .testTag("lyricProviderHandle"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(36.dp)
+                                        .height(4.dp)
+                                        .background(
+                                            colors.onSurfaceVariant.copy(alpha = 0.45f),
+                                            RoundedCornerShape(50)
+                                        )
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(CcSpace.Hair))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "歌詞の提供元",
+                                    color = colors.onSurface,
+                                    fontSize = CcType.SheetTitle.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                // v2.5.1: つまみが効かない環境でも確実に閉じられる × ボタン。
+                                IconButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier
+                                        .size(CcTouch.CompactMin)
+                                        .testTag("lyricProviderClose")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "閉じる",
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(CcSpace.XL)
                                     )
-                            )
+                                }
+                            }
                         }
-                        Spacer(modifier = Modifier.height(CcSpace.Hair))
-                        Text(
-                            text = "歌詞の提供元",
-                            color = colors.onSurface,
-                            fontSize = CcType.SheetTitle.sp,
-                            fontWeight = FontWeight.Bold
-                        )
                         if (songTitle.isNotBlank()) {
                             val songLine = if (songArtist.isNotBlank()) {
                                 "$songTitle — $songArtist"
                             } else {
                                 songTitle
                             }
-                            Spacer(modifier = Modifier.height(CcSpace.Hair))
                             Text(
                                 text = songLine,
                                 color = colors.onSurfaceVariant,
@@ -314,20 +362,21 @@ internal fun LyricProviderSheet(
                                 links = LyricsAttribution.sheetLinksFor(readySong)
                             )
                         }
-                        }
                         Spacer(modifier = Modifier.height(CcSpace.S))
+                        // 一覧は残りの高さに収め、足りない分だけスクロールする。
+                        //   weight(1f, fill = false) で中身が短いときはシートを余計に伸ばさない。
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = listMaxHeight)
+                                .weight(1f, fill = false)
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             // 自動（既定の優先順位）
                             ProviderOptionRow(
-                                title = "自動（既定の優先順位）",
+                                title = "自動",
                                 subtitle = if (autoProviders.isEmpty()) {
-                                    "設定で有効な提供元がありません"
+                                    "有効な提供元がありません"
                                 } else {
                                     autoProviders.joinToString(" → ") { it.displayName }
                                 },
@@ -343,7 +392,6 @@ internal fun LyricProviderSheet(
                                 val state = availability[provider] ?: LyricProviderAvailability.CHECKING
                                 ProviderOptionRow(
                                     title = provider.displayName,
-                                    subtitle = provider.description,
                                     selected = selectedProvider == provider,
                                     showing = activeNow == provider,
                                     badgeText = availabilityBadge(state, if (isActive) null else "設定OFF"),
@@ -356,7 +404,6 @@ internal fun LyricProviderSheet(
                                 ?: LyricProviderAvailability.CHECKING
                             ProviderOptionRow(
                                 title = LyricsProvider.LOCAL.displayName,
-                                subtitle = LyricsProvider.LOCAL.description,
                                 selected = selectedProvider == LyricsProvider.LOCAL,
                                 showing = activeNow == LyricsProvider.LOCAL,
                                 badgeText = availabilityBadge(localState, null),
@@ -364,13 +411,6 @@ internal fun LyricProviderSheet(
                                 onClick = { onSelect(LyricsProvider.LOCAL) }
                             )
                         }
-                        Spacer(modifier = Modifier.height(CcSpace.S))
-                        Text(
-                            text = "選んだ提供元で、この曲の歌詞をすぐ取り直します。別の曲に替わると自動に戻ります。",
-                            color = colors.onSurfaceVariant.copy(alpha = CcAlpha.Caption),
-                            fontSize = CcType.Caption.sp,
-                            lineHeight = 15.sp
-                        )
                     }
                 }
             }
@@ -420,7 +460,7 @@ private fun ProviderSourceLinks(
                     .testTag("lyricProviderLink_${link.text}")
             ) {
                 Text(
-                    text = "🔗 ${link.text}",
+                    text = link.text,
                     color = colors.primary,
                     fontSize = CcType.Label.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -439,17 +479,15 @@ internal fun providerSheetStatus(
     availability: Map<LyricsProvider, LyricProviderAvailability> = emptyMap()
 ): String = when (state) {
     LyricsUiState.Loading -> "歌詞を取得中…"
-    is LyricsUiState.Ready -> "表示中: ${state.song.provider.attributionLabel}（同期 ${state.song.synced.size}行）"
+    is LyricsUiState.Ready -> "${state.song.provider.attributionLabel}・同期 ${state.song.synced.size}行"
     LyricsUiState.Hidden -> if (selected != null) {
         when (availability[selected]) {
-            LyricProviderAvailability.UNKNOWN ->
-                "選択した提供元では歌詞を確認できませんでした（通信エラー・未確認）"
-
-            LyricProviderAvailability.CHECKING -> "選択した提供元で歌詞を確認中…"
-            else -> "選択した提供元では歌詞が見つかりませんでした（別の提供元を選べます）"
+            LyricProviderAvailability.UNKNOWN -> "歌詞を確認できませんでした（通信エラー）"
+            LyricProviderAvailability.CHECKING -> "確認中…"
+            else -> "歌詞が見つかりません"
         }
     } else {
-        "いま歌詞を表示できていません"
+        "歌詞は表示されていません"
     }
 }
 
@@ -470,11 +508,11 @@ private fun availabilityStateLabel(state: LyricProviderAvailability): String? = 
 @Composable
 private fun ProviderOptionRow(
     title: String,
-    subtitle: String,
     selected: Boolean,
     showing: Boolean,
     badgeText: String?,
     onClick: () -> Unit,
+    subtitle: String? = null,
     /** v2.2.6: 歌詞があると確認できていない提供元は暗く表示する（選択自体は可能）。 */
     dimmed: Boolean = false
 ) {
@@ -546,18 +584,20 @@ private fun ProviderOptionRow(
                         )
                     }
                 }
-                Text(
-                    text = subtitle,
-                    color = if (selected) {
-                        colors.onPrimaryContainer.copy(alpha = CcAlpha.Secondary)
-                    } else {
-                        colors.onSurfaceVariant
-                    },
-                    fontSize = CcType.Caption.sp,
-                    lineHeight = 14.5.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = if (selected) {
+                            colors.onPrimaryContainer.copy(alpha = CcAlpha.Secondary)
+                        } else {
+                            colors.onSurfaceVariant
+                        },
+                        fontSize = CcType.Caption.sp,
+                        lineHeight = 14.5.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

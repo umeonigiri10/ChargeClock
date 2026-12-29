@@ -138,7 +138,6 @@ internal fun LayoutAppearanceEditor(
     SettingsGroupCard(title = "画面の向き") {
         SettingToggle(
             label = "横向きを許可する",
-            subtitle = "OFFは縦画面で固定。ONにすると端末を横向きにしたときに、時計と再生中の音楽を左右2列で表示します（プレビューを回して確かめられます）",
             checked = appearance.allowLandscape
         ) { v -> onChange { it.copy(allowLandscape = v) } }
     }
@@ -155,13 +154,6 @@ internal fun LayoutAppearanceEditor(
                 onChange { it.copy(screenBackgroundMode = mode) }
             }
         )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "「純黒」はこれまでどおり #000000。カラー指定にすると、画面全体を下の色で塗ります。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
-        )
         if (appearance.screenBackgroundMode == ScreenBackgroundMode.CUSTOM) {
             Spacer(modifier = Modifier.height(8.dp))
             BackgroundColorEditor(
@@ -171,25 +163,11 @@ internal fun LayoutAppearanceEditor(
                 alphaPreview = 100
             )
         }
-        SettingsGroupDivider()
-        Text(
-            text = "音楽の「メイン画面のジャケット色アンビエント」がONで再生中のときは、この背景色の上にジャケットの色が重なって表示されます。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
-        )
     }
 
     Spacer(modifier = Modifier.height(12.dp))
 
     SettingsGroupCard(title = "カードの背景色") {
-        Text(
-            text = "充電カード・ニュースカード・ニューステロップ・通知カードなどの背景に使います。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
-        )
-        Spacer(modifier = Modifier.height(8.dp))
         // 4択は横一列だと狭いので 2列×2行のチップにする。
         BackgroundCardModeChips(
             selected = appearance.cardBackgroundMode,
@@ -197,13 +175,6 @@ internal fun LayoutAppearanceEditor(
                 haptics.click()
                 onChange { it.copy(cardBackgroundMode = mode) }
             }
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = appearance.cardBackgroundMode.description,
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
         )
         if (appearance.cardBackgroundMode == CardBackgroundMode.CUSTOM) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -219,17 +190,6 @@ internal fun LayoutAppearanceEditor(
                 onValue = { percent -> onChange { it.copy(cardBackgroundAlphaPercent = percent) } }
             )
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = if (appearance.cardBackgroundMode == CardBackgroundMode.CUSTOM) {
-                "明るい色を選んでも文字が読めるよう、カードの上だけ自動で黒っぽい文字・アイコンに切り替わります。"
-            } else {
-                "「色を指定」にすると、定番色・自由な色・透明度を選べます。"
-            },
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
-        )
     }
 
     Spacer(modifier = Modifier.height(12.dp))
@@ -238,7 +198,6 @@ internal fun LayoutAppearanceEditor(
     SettingsGroupCard(title = "カラー・Material You") {
         SettingToggle(
             label = "Material You ダイナミックカラー",
-            subtitle = "OFFにすると完全モノクロ（白黒）になります",
             checked = appearance.useMaterialYou
         ) { v -> onChange { it.copy(useMaterialYou = v) } }
         if (appearance.useMaterialYou) {
@@ -259,29 +218,16 @@ internal fun LayoutAppearanceEditor(
                     selected = appearance.materialYouSource,
                     onSelect = { source -> haptics.click(); onChange { it.copy(materialYouSource = source) } }
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (appearance.materialYouSource == MaterialYouSource.ALBUM_ART) {
-                        "再生中のジャケットから色を作ります。ジャケットが無い・白黒のときは、端末の壁紙の色に自動で戻ります。"
-                    } else {
-                        "端末の壁紙から色を作ります（Android 12以降）。"
-                    },
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
             }
         }
         SettingsGroupDivider()
         SettingToggle(
             label = "メイン画面のジャケット色アンビエント",
-            subtitle = "再生中のアルバムジャケットから抽出したグラデーションを通常画面の背景にも表示します",
             checked = appearance.showMainAmbient
         ) { v -> onChange { it.copy(showMainAmbient = v) } }
         SettingsGroupDivider()
         SettingToggle(
             label = "音に合わせて動かす（オーディオ連動）",
-            subtitle = "再生中の低音でアンビエントが脈打ち、中高音で光がわずかに揺れます。無音のときは静かに止まります",
             checked = appearance.ambientAudioReactive
         ) { v -> onChange { it.copy(ambientAudioReactive = v) } }
         SettingsGroupDivider()
@@ -300,13 +246,6 @@ internal fun LayoutAppearanceEditor(
                 options = AmbientStrength.entries.map { it to it.label },
                 selected = appearance.ambientStrength,
                 onSelect = { strength -> haptics.click(); onChange { it.copy(ambientStrength = strength) } }
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = appearance.ambientStrength.description,
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
             )
         }
         SettingsGroupDivider()
@@ -335,7 +274,6 @@ internal fun LayoutAppearanceEditor(
     SettingsGroupCard(title = "焼き付き防止") {
         SettingToggle(
             label = "ピクセルシフト（焼き付き防止）",
-            subtitle = "画面全体を少しずつずらして焼き付きを防ぎます",
             checked = appearance.burnInProtectionEnabled
         ) { v -> onChange { it.copy(burnInProtectionEnabled = v) } }
         if (appearance.burnInProtectionEnabled) {
@@ -377,14 +315,9 @@ internal fun LayoutAppearanceEditor(
     // 4) 明るさ（手動・自動）
     // v2.5.0: 自動は端末の OS の明るさ設定（自動明るさ調整を含む）にそのまま従う。
     //   手動は従来どおり設定した明るさを固定で使い、夜間減光は手動のときだけ掛かる。
-    SettingsGroupCard(title = "画面の明るさ（手動・自動）") {
+    SettingsGroupCard(title = "画面の明るさ") {
         SettingSegmentRow(
             title = "画面輝度",
-            subtitle = if (appearance.brightnessAuto) {
-                "自動：OSの明るさに合わせます（端末の自動明るさ調整もそのまま使われます）"
-            } else {
-                "手動：設定した明るさを固定で使います（夜間減光は手動のときだけ掛かります）"
-            },
             options = listOf(false to "手動", true to "OSに合わせる"),
             selected = appearance.brightnessAuto
         ) { auto -> onChange { it.copy(brightnessAuto = auto) } }
@@ -402,32 +335,19 @@ internal fun LayoutAppearanceEditor(
     SettingsGroupCard(title = "時間・電源による自動化") {
         SettingToggle(
             label = "夜間減光（22:00〜6:00）",
-            subtitle = "夜は画面を控えめに暗くします（手動の明るさに掛かります。自動＝OSの明るさに合わせる時はOSの設定に従います）",
             checked = appearance.nightDimmingEnabled
         ) { v -> onChange { it.copy(nightDimmingEnabled = v) } }
         SettingsGroupDivider()
         SettingToggle(
             label = "省電力表示モード",
-            subtitle = "画面全体を控えめな明るさにします",
             checked = appearance.powerSavingMode
         ) { v -> onChange { it.copy(powerSavingMode = v) } }
         SettingsGroupDivider()
         SettingToggle(
             label = "充電ケーブルを抜いたら自動終了",
-            subtitle = "本当のスクリーンセーバー（DreamService）でこのレイアウトを表示中に効きます",
             checked = appearance.exitOnUnplug
         ) { v -> onChange { it.copy(exitOnUnplug = v) } }
     }
-
-    Spacer(modifier = Modifier.height(8.dp))
-    Text(
-        text = "画面の向き・デザイン・明るさ・自動化は、このレイアウト専用の設定として保存されます（「保存」を押すと確定）。" +
-            "時間帯でこのレイアウトに切り替わると、ここで設定した内容が本番・プレビューの両方に適用されます。",
-        color = colorScheme.onSurfaceVariant,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        modifier = Modifier.padding(horizontal = 6.dp)
-    )
 }
 
 /** v2.1.8: カード背景のスタイル（4択）を 2列×2行のチップで選ぶ。 */
@@ -513,12 +433,6 @@ internal fun BackgroundColorEditor(
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = "変更はすぐプレビューに反映",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 10.sp
-        )
     }
 
     Spacer(modifier = Modifier.height(8.dp))
@@ -536,7 +450,7 @@ internal fun BackgroundColorEditor(
             val normalized = BackgroundColorRules.normalizeHex(limited)
             if (normalized != null) onHexChange(normalized)
         },
-        label = { Text("HEXカラー（例: #121826）") },
+        label = { Text("HEXカラー") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
@@ -712,12 +626,6 @@ internal fun BackgroundAlphaSlider(
                 inactiveTrackColor = colorScheme.surfaceContainerHigh
             )
         )
-        Text(
-            text = "下げるほど透明になり、画面の背景が透けます（20〜100%）。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 10.sp,
-            lineHeight = 14.sp
-        )
     }
 }
 
@@ -756,7 +664,7 @@ internal fun AppearanceBrightnessSlider(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = if (manualDimmed) "手動の明るさ（自動中も保存）" else "明るさ",
+                text = "明るさ",
                 color = if (manualDimmed) colorScheme.onSurfaceVariant else colorScheme.onSurface,
                 fontSize = 15.sp
             )

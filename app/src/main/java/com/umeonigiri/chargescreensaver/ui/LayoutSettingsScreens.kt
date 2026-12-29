@@ -337,7 +337,7 @@ internal fun LayoutNameDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "${LayoutLibrary.MAX_LAYOUT_NAME_LENGTH}文字まで。空白のときは変更しません。",
+                    text = "${LayoutLibrary.MAX_LAYOUT_NAME_LENGTH}文字まで",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp
                 )
@@ -366,7 +366,7 @@ internal fun layoutAppearanceSummary(a: LayoutAppearance): String = buildList {
     add(if (a.useMaterialYou) "Material You" else "モノクロ")
     add(if (a.allowLandscape) "横向き可" else "縦固定")
     if (a.brightnessAuto) {
-        add("明るさ OSの明るさに合わせる（自動）")
+        add("明るさ 自動（OS）")
     } else {
         add("明るさ ${(a.brightness * 100).roundToInt()}%")
     }

@@ -245,13 +245,16 @@ internal fun SettingsCategoryScreen(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = CcSpace.S)
         )
-        Spacer(modifier = Modifier.height(CcSpace.XS))
-        Text(
-            text = category.summary(settings, hasNotificationAccess, atMusicSummary),
-            color = colorScheme.onSurfaceVariant,
-            fontSize = CcType.Label.sp,
-            modifier = Modifier.padding(horizontal = CcSpace.S)
-        )
+        // v2.5.1: 説明だけのサマリーは見出し直下に出さない（状態を示すものだけ）。
+        if (category == SettingsCategory.SYSTEM || category == SettingsCategory.AT_MUSIC) {
+            Spacer(modifier = Modifier.height(CcSpace.XS))
+            Text(
+                text = category.summary(settings, hasNotificationAccess, atMusicSummary),
+                color = colorScheme.onSurfaceVariant,
+                fontSize = CcType.Label.sp,
+                modifier = Modifier.padding(horizontal = CcSpace.S)
+            )
+        }
 
         Spacer(modifier = Modifier.height(CcSpace.XL))
 
@@ -313,7 +316,6 @@ internal fun InteractionCategory(
     SettingsGroupCard(title = "操作のフィードバック") {
         SettingToggle(
             label = "操作時の振動（ハプティック）",
-            subtitle = "設定を操作したときに短く振動します",
             checked = settings.hapticEnabled
         ) { v ->
             onUpdate { it.copy(hapticEnabled = v) }
@@ -372,16 +374,6 @@ internal fun InteractionCategory(
                     disabledInactiveTrackColor = colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
                 )
             )
-            Text(
-                text = if (haptics.hasAmplitudeControl) {
-                    "スライダーの位置どおりの強さで振動します（5%刻みで感触を確かめられます）"
-                } else {
-                    "この端末は振幅制御に非対応のため、振動の長さで強弱を付けます"
-                },
-                color = colorScheme.onSurfaceVariant,
-                fontSize = CcType.Label.sp,
-                lineHeight = 17.sp
-            )
         }
         SettingsGroupDivider()
         Column(modifier = Modifier.padding(vertical = CcSpace.XS)) {
@@ -394,17 +386,8 @@ internal fun InteractionCategory(
                     .fillMaxWidth()
                     .height(CcTouch.CompactMin)
             ) {
-                Text("現在の強さで振動をテスト", fontSize = CcType.RowTitle.sp, fontWeight = FontWeight.SemiBold)
+                Text("振動をテスト", fontSize = CcType.RowTitle.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
-
-    Spacer(modifier = Modifier.height(CcSpace.S))
-    Text(
-        text = "メディア操作・歌詞取得・通知アクセス・充電などの診断は「設定」→「診断」にまとめました。",
-        color = colorScheme.onSurfaceVariant,
-        fontSize = CcType.Caption.sp,
-        lineHeight = 16.sp,
-        modifier = Modifier.padding(horizontal = CcSpace.S)
-    )
 }

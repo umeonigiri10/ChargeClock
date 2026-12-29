@@ -658,9 +658,8 @@ internal fun SettingsHomeScreen(
     val fallbackDefaultName = layoutLibrary.find(LayoutLibrary.DEFAULT_LAYOUT_ID)?.name ?: "Dashboard"
     val realDefaultName = layoutLibrary.find(realLayoutPlan.defaultLayoutId)?.name ?: fallbackDefaultName
     val pseudoDefaultName = layoutLibrary.find(pseudoLayoutPlan.defaultLayoutId)?.name ?: fallbackDefaultName
-    val layoutSummary = "保存済み ${layoutLibrary.savedLayouts.size}件 · デフォルト 本番:$realDefaultName / 疑似:$pseudoDefaultName"
-    val scheduleSummary = "本番 ${realLayoutPlan.bands.size}件${if (realLayoutPlan.scheduleEnabled) "・自動切替ON" else "・OFF"} · " +
-        "疑似 ${pseudoLayoutPlan.bands.size}件${if (pseudoLayoutPlan.scheduleEnabled) "・自動切替ON" else "・OFF"}"
+    val layoutSummary = "保存済み ${layoutLibrary.savedLayouts.size}件"
+    val scheduleSummary = "本番 ${realLayoutPlan.bands.size}件 · 疑似 ${pseudoLayoutPlan.bands.size}件"
 
     Column(
         modifier = Modifier
@@ -710,26 +709,6 @@ internal fun SettingsHomeScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(CcSpace.XS))
-        Text(
-            text = "ケーブルを刺していないときも、バッテリー駆動のまま時計として使えます",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = CcType.Caption.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            text = "プレビューは「疑似」の時間帯設定（デフォルト: $pseudoDefaultName）で開きます",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = CcType.Micro.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
-
         Spacer(modifier = Modifier.height(CcSpace.SectionGap))
 
         // 1) 画面設定（レイアウト / 時間帯切り替え）
@@ -759,7 +738,7 @@ internal fun SettingsHomeScreen(
             SettingsGroupDivider()
             SettingsCategoryRow(
                 category = SettingsCategory.DIAGNOSTICS,
-                summary = SettingsCategory.DIAGNOSTICS.summary(settings, hasNotificationAccess, atMusicSummary),
+                summary = if (!hasNotificationAccess) "通知アクセス未許可" else "",
                 onClick = { onSelectCategory(SettingsCategory.DIAGNOSTICS) }
             )
             SettingsGroupDivider()
@@ -776,7 +755,7 @@ internal fun SettingsHomeScreen(
         SettingsGroupCard(title = "サポート") {
             SupportContactRow(
                 title = "お問い合わせ・不具合報告",
-                summary = "端末・OSとアプリのバージョンを自動入力してGoogleフォームを開きます",
+                summary = "Googleフォームを開く",
                 onClick = {
                     haptics.click()
                     openSupportContactForm(appContext)
@@ -840,7 +819,7 @@ internal fun SettingsHomeScreen(
 
         Spacer(modifier = Modifier.height(CcSpace.S))
         Text(
-            text = "使い方：「セーバー設定」から「ChargeClock スクリーンセーバー」を選択し、起動タイミングを「充電中」に設定してください。",
+            text = "使うには：セーバー設定で ChargeClock を選び、起動タイミングを「充電中」に",
             color = colorScheme.onSurfaceVariant,
             fontSize = CcType.Caption.sp,
             lineHeight = 15.sp,
@@ -877,11 +856,6 @@ internal fun SettingsHeader() {
                 color = colorScheme.onBackground,
                 fontSize = CcType.PageTitle.sp,
                 fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "M3E / Material You 対応スクリーンセーバー",
-                color = colorScheme.onSurfaceVariant,
-                fontSize = CcType.Caption.sp
             )
         }
     }
@@ -927,13 +901,15 @@ internal fun SettingsCategoryRow(
                 fontSize = CcType.RowTitle.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Text(
-                text = summary,
-                color = colorScheme.onSurfaceVariant,
-                fontSize = CcType.Caption.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (summary.isNotBlank()) {
+                Text(
+                    text = summary,
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = CcType.Caption.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Icon(
             imageVector = AppIcons.ChevronRight,
@@ -985,13 +961,15 @@ internal fun SupportContactRow(
                 fontSize = CcType.RowTitle.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Text(
-                text = summary,
-                color = colorScheme.onSurfaceVariant,
-                fontSize = CcType.Caption.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (summary.isNotBlank()) {
+                Text(
+                    text = summary,
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = CcType.Caption.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Icon(
             imageVector = AppIcons.ChevronRight,

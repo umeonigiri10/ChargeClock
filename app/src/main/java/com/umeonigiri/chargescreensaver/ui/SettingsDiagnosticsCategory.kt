@@ -116,11 +116,7 @@ private fun NotificationAccessDiagnosticsCard(
             } else {
                 "通知へのアクセス: 未許可"
             },
-            subtitle = if (hasNotificationAccess) {
-                "通知カード・再生中のメディア情報・歌詞・再生統計を読み取れる状態です。"
-            } else {
-                "許可されていないと、メディア情報・歌詞・通知カード・再生統計が動きません。"
-            }
+            subtitle = if (hasNotificationAccess) null else "許可されていないとメディア情報・歌詞・通知カード・再生統計が動きません。"
         )
         Column(modifier = Modifier.padding(vertical = 4.dp)) {
             FilledTonalButton(
@@ -207,14 +203,6 @@ private fun DreamServiceDiagnosticsCard(onOpenDreamSettings: () -> Unit) {
             )
         }
         DiagnosticsDivider()
-        Text(
-            text = "端末の「スクリーンセーバー」設定で ChargeClock を選び、起動タイミングを「充電中」にすると、充電中に自動で表示されます。" +
-                "「セーバー設定」ボタンから端末の設定画面を開けます。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(vertical = 4.dp)
-        )
         Column(modifier = Modifier.padding(vertical = 4.dp)) {
             FilledTonalButton(
                 onClick = {
@@ -328,7 +316,7 @@ private fun MediaDiagnosticsCard() {
         DiagnosticsDivider()
         if (log.isEmpty()) {
             Text(
-                text = "まだ操作の記録はありません。スクリーンセーバーの再生／一時停止・シークを押すと、どこまで届いたかがここに出ます。",
+                text = "まだ操作の記録はありません",
                 color = colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
@@ -371,20 +359,13 @@ private fun LyricsDiagnosticsCard() {
     val entries by LyricsDiagnostics.entries.collectAsState()
 
     SettingsGroupCard(title = "歌詞取得の診断") {
-        Text(
-            text = "再生した曲について、LRC.RED / AMLL / Better Lyrics / Unison / LRCLIB / lrcmux のどこまで進んだかを残します。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
-        )
-
         if (entries.isEmpty()) {
             Text(
-                text = "まだ歌詞の検索履歴がありません。再生しながらプレビューを開くと結果が表示されます。",
+                text = "まだ歌詞の検索履歴はありません",
                 color = colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
-                modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)
+                modifier = Modifier.padding(vertical = 6.dp)
             )
             return@SettingsGroupCard
         }
@@ -488,12 +469,10 @@ private fun LyricsCacheManagementCard() {
 
     SettingsGroupCard(title = "歌詞キャッシュ") {
         Text(
-            text = "端末内に保存している歌詞キャッシュが ${cacheCount} 件あります。" +
-                "歌詞は見つかったときから30日、見つからなかった記録は3日で自動的に捨てられます。" +
-                "削除しても「自分のファイル」に取り込んだ歌詞は残ります。",
+            text = "歌詞キャッシュ ${cacheCount} 件",
             color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
+            fontSize = 13.sp,
+            lineHeight = 18.sp
         )
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
             FilledTonalButton(
@@ -518,8 +497,8 @@ private fun LyricsCacheManagementCard() {
             title = { Text("歌詞キャッシュを削除しますか？") },
             text = {
                 Text(
-                    "保存済みの歌詞キャッシュを削除します（${cacheCount} 件）。" +
-                        "次にその曲を再生したときに取り直します。"
+                    "歌詞キャッシュ ${cacheCount} 件を削除します。" +
+                        "「自分のファイル」の歌詞は残ります。"
                 )
             },
             confirmButton = {
@@ -578,11 +557,7 @@ private fun VisualizerDiagnosticsCard() {
             } else {
                 "音声を解析する権限（マイク）: 未許可"
             },
-            subtitle = if (hasAudioPermission) {
-                "再生中の曲に合わせてビジュアライザーと音連動アンビエントが動きます。"
-            } else {
-                "未許可のときはビジュアライザーが動きません。下のボタンから許可できます。"
-            }
+            subtitle = if (hasAudioPermission) null else "未許可のときはビジュアライザーが動きません。"
         )
         if (!hasAudioPermission) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
@@ -606,7 +581,7 @@ private fun VisualizerDiagnosticsCard() {
         DiagnosticsDivider()
         if (lastFailure.isNullOrBlank()) {
             Text(
-                text = "最後の失敗記録: なし（まだ失敗は記録されていません）",
+                text = "最後の失敗記録: なし",
                 color = colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
@@ -632,13 +607,6 @@ private fun VisualizerDiagnosticsCard() {
                 }
             }
         }
-        Text(
-            text = "画面の上に波形を出すアプリなど、ほかのアプリが音声解析を使っているとバーが動かないことがあります。その場合も画面はそのまま使えます。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
     }
 }
 
@@ -726,13 +694,5 @@ private fun BatteryDiagnosticsCard() {
                 }
             }
         }
-        DiagnosticsDivider()
-        Text(
-            text = "スクリーンセーバーに渡している充電情報の取得状況です。ケーブルを挿す・抜くなど状態が変わると自動で更新されます。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(vertical = 4.dp)
-        )
     }
 }

@@ -227,6 +227,7 @@ import com.umeonigiri.chargescreensaver.notifications.NotificationSwipeGesture
 import com.umeonigiri.chargescreensaver.service.MediaInfoState
 import com.umeonigiri.chargescreensaver.service.MediaSessionHolder
 import com.umeonigiri.chargescreensaver.service.PlaybackSeek
+import com.umeonigiri.chargescreensaver.ui.widgets.BatteryPercentText
 import com.umeonigiri.chargescreensaver.ui.widgets.ChargingInfoBox
 import com.umeonigiri.chargescreensaver.ui.widgets.CombinedChargingBox
 import com.umeonigiri.chargescreensaver.ui.widgets.FreeCanvasOrientation
@@ -558,29 +559,16 @@ internal fun ScreensaverWidgetCard(
                             }
                         } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text(
-                                    text = "${battery.levelPercent}",
-                                    color = primaryColor,
-                                    style = TextStyle(
-                                        fontSize = 94.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum",
-                                        letterSpacing = (-2).sp
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Text(
-                                    text = "%",
-                                    color = primaryColor,
-                                    fontSize = 44.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(start = 4.dp, bottom = 14.dp),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            // v2.5.1: 3桁（100%）でもカード幅で見切れないよう実測して自動縮小する。
+                            BatteryPercentText(
+                                levelPercent = battery.levelPercent,
+                                numberSp = 94f,
+                                color = primaryColor,
+                                percentScale = 44f / 94f,
+                                percentStartPaddingDp = 4f,
+                                percentBottomPaddingDp = 14f,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier

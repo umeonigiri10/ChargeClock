@@ -114,40 +114,21 @@ internal fun AtMusicCategory(
     val sharePalette = atMusicSharePalette()
 
     AtMusicGroupCard(title = "集計") {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "再生を自動で集計",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "再生中の曲を1秒ごとに見て、月ごとの再生時間と回数を貯めます",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
-                )
+        SettingToggle(
+            label = "再生を自動で集計",
+            checked = enabled,
+            onCheckedChange = { next ->
+                enabled = next
+                AtMusicRepository.setEnabled(context, next)
+                // v1.9.12: ON に戻したとき、すでに再生中の曲をその場から数え直す
+                //   （次のセッション更新を待たない）。
+                AtMusicMonitor.onSettingChanged()
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Switch(
-                checked = enabled,
-                onCheckedChange = { next ->
-                    enabled = next
-                    AtMusicRepository.setEnabled(context, next)
-                    // v1.9.12: ON に戻したとき、すでに再生中の曲をその場から数え直す
-                    //   （次のセッション更新を待たない）。
-                    AtMusicMonitor.onSettingChanged()
-                }
-            )
-        }
+        )
         if (!hasNotificationAccess) {
             SettingsGroupDivider()
             Text(
-                text = "集計には「通知へのアクセス」が必要です（再生中の曲を通知から読み取るため）。",
+                text = "集計には「通知へのアクセス」が必要です",
                 color = MaterialTheme.colorScheme.error,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
@@ -161,15 +142,6 @@ internal fun AtMusicCategory(
                 Text("通知アクセスを許可", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        SettingsGroupDivider()
-        Text(
-            text = "15秒以上（曲が短いときは曲の長さの40%以上）聴くと1回と数えます。" +
-                "一時停止・再開・シークでは二重に数えません。",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(vertical = 6.dp)
-        )
     }
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -178,34 +150,15 @@ internal fun AtMusicCategory(
     // v1.8.3: 依頼「アルバムのジャケットは追加できないのかな／さすがに著作権？」「設定に追加しといて」。
     //   共有画像には入れず、アプリの画面にだけ出すためのトグル。
     AtMusicGroupCard(title = "表示") {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "曲リストにジャケットを表示",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "「よく聴いた曲」に小さなジャケットを出します（保存済み ${artCount}曲）。" +
-                        "共有画像には入りません。",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
-                )
+        SettingToggle(
+            label = "曲リストにジャケットを表示",
+            subtitle = "保存済み ${artCount}曲",
+            checked = showArt,
+            onCheckedChange = { next ->
+                showArt = next
+                AtMusicRepository.setShowArt(context, next)
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Switch(
-                checked = showArt,
-                onCheckedChange = { next ->
-                    showArt = next
-                    AtMusicRepository.setShowArt(context, next)
-                }
-            )
-        }
+        )
     }
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -274,7 +227,7 @@ internal fun AtMusicCategory(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = if (!enabled) {
-                    "集計 OFF（保存した記録はそのまま見られます）"
+                    "集計 OFF"
                 } else {
                     "${AtMusicText.playsText(snapshot.totalPlays)} 再生"
                 },
@@ -360,13 +313,6 @@ internal fun AtMusicCategory(
                 fontWeight = FontWeight.SemiBold
             )
         }
-        Text(
-            text = "リセットするのは表示中の期間だけです。ほかの月の記録は残ります。",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(top = 6.dp, start = 4.dp)
-        )
     }
 
     // 共有したあとに画面が再構成されても、作成中の表示を残しすぎない。
@@ -377,8 +323,7 @@ internal fun AtMusicCategory(
             title = { Text("記録をリセットしますか？") },
             text = {
                 Text(
-                    "${snapshot.title}の再生時間・回数・ランキングを消します。" +
-                        "この操作は取り消せません。"
+                    "${snapshot.title}の記録を消します。この操作は取り消せません。"
                 )
             },
             confirmButton = {
@@ -734,9 +679,9 @@ private fun AtMusicEmptyCard(enabled: Boolean) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = if (enabled) {
-                    "音楽を再生すると、ここに再生時間・回数・よく聴いた曲が溜まります。"
+                    "音楽を再生するとここに貯まります。"
                 } else {
-                    "集計が OFF です。上のスイッチを ON にすると貯まり始めます。"
+                    "集計 OFF。ONにすると貯まります。"
                 },
                 color = colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,

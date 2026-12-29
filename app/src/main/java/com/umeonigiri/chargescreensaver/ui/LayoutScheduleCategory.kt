@@ -164,7 +164,7 @@ internal fun LayoutScheduleCategory(
             null -> true
             LayoutRepository.PlanSaveResult.Saved -> true
             is LayoutRepository.PlanSaveResult.Overlap -> {
-                scheduleMessage = "「${LayoutTimeBandRules.rangeText(result.candidate)}」は「${LayoutTimeBandRules.rangeText(result.conflict)}」と重なっているため保存できません"
+                scheduleMessage = "「${LayoutTimeBandRules.rangeText(result.candidate)}」は「${LayoutTimeBandRules.rangeText(result.conflict)}」と重なっています"
                 false
             }
             is LayoutRepository.PlanSaveResult.UnknownLayout -> {
@@ -187,14 +187,6 @@ internal fun LayoutScheduleCategory(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "本番用と疑似用で時間帯設定は完全に独立しています（レイアウト本体は共通ライブラリを参照します）。時間帯の重複は保存できません。どの時間帯にも該当しない時間は、そのモードのデフォルトレイアウトを表示します。",
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp)
-        )
-
         // 本番／疑似の切替
         Row(
             modifier = Modifier
@@ -227,15 +219,6 @@ internal fun LayoutScheduleCategory(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "編集中: ${profile.label}（${profile.shortLabel}）",
-            color = colorScheme.primary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
-
         Spacer(modifier = Modifier.height(12.dp))
 
         val message = scheduleMessage
@@ -266,10 +249,10 @@ internal fun LayoutScheduleCategory(
         SettingsGroupCard(title = "いまの状態（${LayoutTimeBandRules.formatTime(minuteOfDay)}）") {
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
                 val statusText = when {
-                    !plan.scheduleEnabled -> "時間帯の自動切替は OFF です。デフォルト（$defaultName）を表示します。"
+                    !plan.scheduleEnabled -> "OFF · デフォルト $defaultName"
                     resolution.scheduled && resolution.band != null ->
-                        "${LayoutTimeBandRules.rangeText(resolution.band)} の時間帯 → 「${resolution.definition.name}」を表示します"
-                    else -> "どの時間帯にも該当しないため、デフォルト（$defaultName）を表示します。"
+                        "${LayoutTimeBandRules.rangeText(resolution.band)} → ${resolution.definition.name}"
+                    else -> "デフォルト $defaultName"
                 }
                 Text(
                     text = statusText,
@@ -277,13 +260,6 @@ internal fun LayoutScheduleCategory(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     fontWeight = if (resolution.scheduled) FontWeight.SemiBold else FontWeight.Normal
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "デフォルトレイアウト: $defaultName（${defaultDef?.let { layoutVisibilitySummary(it.visibility) } ?: "未設定"}）",
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
                 )
             }
         }
@@ -293,13 +269,6 @@ internal fun LayoutScheduleCategory(
         // デフォルトレイアウト
         SettingsGroupCard(title = "デフォルトレイアウト（${profile.shortLabel}）") {
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                Text(
-                    text = "どの時間帯にも該当しない時間に表示するレイアウトを、${profile.shortLabel}用として選びます。保存済み・プリセットのどちらからでも指定できます。",
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
                 FilledTonalButton(
                     onClick = {
                         haptics.click()
@@ -310,7 +279,7 @@ internal fun LayoutScheduleCategory(
                         .fillMaxWidth()
                         .height(CcTouch.CompactMin)
                 ) {
-                    Text("デフォルトレイアウトを変更（現在: $defaultName）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("変更（$defaultName）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -321,7 +290,6 @@ internal fun LayoutScheduleCategory(
         SettingsGroupCard(title = "時間帯（${profile.shortLabel}・${plan.bands.size}/${LayoutTimeBandRules.MAX_BANDS}）") {
             SettingToggle(
                 label = "時間帯でレイアウトを自動切替",
-                subtitle = "ONにすると、登録した時間帯に従ってレイアウトを自動で切り替えます（スクリーンセーバー起動中も時刻をまたいだ時点で切り替わります）",
                 checked = plan.scheduleEnabled
             ) { v ->
                 updatePlan { it.copy(scheduleEnabled = v) }
@@ -329,7 +297,7 @@ internal fun LayoutScheduleCategory(
             SettingsGroupDivider()
             if (plan.bands.isEmpty()) {
                 Text(
-                    text = "時間帯はまだありません。「＋ 時間帯を追加」から自由に時刻を指定して作成できます。24時間すべてを埋める必要はありません。",
+                    text = "時間帯はまだありません",
                     color = colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -350,9 +318,9 @@ internal fun LayoutScheduleCategory(
                                     lineHeight = 19.sp
                                 )
                                 val note = buildList {
-                                    if (LayoutTimeBandRules.crossesMidnight(band)) add("日またぎ（翌日まで）")
+                                    if (LayoutTimeBandRules.crossesMidnight(band)) add("日またぎ")
                                     if (LayoutTimeBandRules.isAllDay(band)) add("終日")
-                                    if (!band.enabled) add("OFF（適用しません）")
+                                    if (!band.enabled) add("OFF")
                                 }.joinToString(" · ")
                                 if (note.isNotEmpty()) {
                                     Text(
@@ -411,9 +379,9 @@ internal fun LayoutScheduleCategory(
                 ) {
                     Text(
                         text = if (plan.bands.size >= LayoutTimeBandRules.MAX_BANDS) {
-                            "時間帯の上限（${LayoutTimeBandRules.MAX_BANDS}件）に達しています"
+                            "上限（${LayoutTimeBandRules.MAX_BANDS}件）に達しています"
                         } else {
-                            "＋ 時間帯を追加（残り ${LayoutTimeBandRules.MAX_BANDS - plan.bands.size}件）"
+                            "＋ 時間帯を追加"
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -421,7 +389,7 @@ internal fun LayoutScheduleCategory(
                 }
                 if (plan.bands.isEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    SlotPillButton(text = "サンプルを追加（朝 06:00〜09:00 → Dashboard / 夜 22:00〜06:00 → Minimal）", onClick = {
+                    SlotPillButton(text = "サンプルを追加", onClick = {
                         haptics.click()
                         val now = System.currentTimeMillis()
                         val sampleMorning = LayoutTimeBand(
@@ -441,13 +409,6 @@ internal fun LayoutScheduleCategory(
                         updatePlan { it.copy(bands = it.bands + sampleMorning + sampleNight, scheduleEnabled = true) }
                     })
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "時間帯は自由な時刻で追加できます（朝・昼・夜などの固定区分はありません）。22:00〜06:00 のように開始より終了が早い時刻は日またぎ（翌日まで）です。開始と終了を同じにすると終日になります。重複する時間帯は保存できません。",
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
             }
         }
 
@@ -546,13 +507,6 @@ internal fun DefaultLayoutDialog(
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                Text(
-                    text = "どの時間帯にも該当しない時間に表示するレイアウトです。",
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Spacer(modifier = Modifier.height(6.dp))
                 library.all().forEach { def ->
                     val selected = def.id == selectedId
                     Surface(
@@ -647,7 +601,7 @@ internal fun TimeBandDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    text = "よく使う時間帯（任意の時刻を下で指定できます）",
+                    text = "よく使う時間帯",
                     color = colorScheme.onSurfaceVariant,
                     fontSize = 11.sp
                 )
@@ -710,7 +664,7 @@ internal fun TimeBandDialog(
                 )
                 if (LayoutTimeBandRules.isAllDay(candidate)) {
                     Text(
-                        text = "終日は 24 時間すべてに一致するため、ほかの時間帯とは併用できません。",
+                        text = "終日はほかの時間帯と併用できません。",
                         color = colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         lineHeight = 15.sp
@@ -768,7 +722,7 @@ internal fun TimeBandDialog(
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(color = colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
                         Text(
-                            text = "「${LayoutTimeBandRules.rangeText(conflict)}」と重なっています。時間帯は重複させられません。",
+                            text = "「${LayoutTimeBandRules.rangeText(conflict)}」と重なっています",
                             color = colorScheme.onErrorContainer,
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
