@@ -15,14 +15,14 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
- * v2.5.5 / v2.5.6: 12時間おきのバックグラウンド更新チェックを JobScheduler に登録する。
+ * v2.5.5 / v2.5.6: バックグラウンド更新チェックを JobScheduler に登録する（v2.5.9 から1時間おき）。
  *
  * v2.5.5 では WorkManager（androidx.work + Room）を使っていたが、リリースビルドの R8 が
  * Room の生成する `androidx.work.impl.WorkDatabase_Impl` のコンストラクタを削除してしまい、
  * 起動時（androidx.startup の WorkManagerInitializer）に Room のデータベース生成が
  * RuntimeException で失敗してアプリが起動直後にクラッシュしていた。
  * v2.5.6 では WorkManager / Room への依存を外し、Android 標準の JobScheduler だけで
- * 同じ「12時間おき・ネット接続時の更新チェック」を行う。
+ * 同じ「定期・ネット接続時の更新チェック」を行う（間隔は v2.5.9 で 12時間 → 15分＝OS の下限）。
  *
  * v2.5.7:
  *  - ① 端末の再起動後も続くよう `setPersisted(true)` を付ける（RECEIVE_BOOT_COMPLETED が必要）。
@@ -37,8 +37,16 @@ object UpdateCheckScheduler {
     /** JobScheduler に登録するジョブの ID（値を変えない）。 */
     const val JOB_ID = 5502
 
-    /** 定期チェックの間隔（時間）。 */
-    const val INTERVAL_HOURS = 12L
+    /**
+     * 定期チェックの間隔（分）。
+     *
+     * v2.5.9: 12時間 → 15分。Android `JobScheduler` の定期実行の下限は
+     * `JobInfo.getMinPeriodMillis()` = 15分（900_000ms）で、それより短くは設定できない。
+     */
+    const val INTERVAL_MINUTES = 15L
+
+    /** 定期チェックの間隔（ms）。`TimeUnit.MINUTES.toMillis(15)` = 900_000。 */
+    val INTERVAL_MS: Long get() = TimeUnit.MINUTES.toMillis(INTERVAL_MINUTES)
 
     private const val TAG = "UpdateCheckScheduler"
 
@@ -89,9 +97,21 @@ object UpdateCheckScheduler {
      * 3. 失敗（RESULT_FAILURE・例外）なら理由をログに出し、persisted=false で再登録する。
      */
     internal fun scheduleWith(context: Context, scheduler: JobHandle): ScheduleResult {
+        val wantedIntervalMs = INTERVAL_MS
         val existing = runCatching { scheduler.getPendingJob(JOB_ID) }.getOrNull()
-        if (existing != null && existing.isPersisted) return ScheduleResult.ALREADY_SCHEDULED
-        if (existing != null) {
+        if (existing != null && existing.isPersisted && existing.intervalMillis == wantedIntervalMs) {
+            return ScheduleResult.ALREADY_SCHEDULED
+        }
+        if (existing != null && existing.isPersisted) {
+            // v2.5.9: 旧版（v2.5.7/v2.5.8 の 12時間おき）で登録済みのジョブは、同じ ID で
+            //   1時間おきへ差し替える（JobScheduler.schedule は同じ ID の既存ジョブを置き換える）。
+            Log.i(
+                TAG,
+                "登録済みの更新確認ジョブは間隔が違う（${existing.intervalMillis / 60_000L}分おき）ので " +
+                    "${INTERVAL_MINUTES}分おきへ差し替える（jobId=$JOB_ID）"
+            )
+        }
+        if (existing != null && !existing.isPersisted) {
             // 以前 persisted=true で登録できず persisted=false で残っているジョブ。次回の起動で上げ直す。
             Log.i(
                 TAG,
@@ -104,7 +124,7 @@ object UpdateCheckScheduler {
         val persisted = runCatching { scheduler.schedule(buildJobInfo(context, persisted = true)) }
         val persistedResult = persisted.getOrNull()
         if (persistedResult == JobScheduler.RESULT_SUCCESS) {
-            Log.i(TAG, "更新確認ジョブを登録した（jobId=$JOB_ID, persisted=true, ${INTERVAL_HOURS}時間おき）")
+            Log.i(TAG, "更新確認ジョブを登録した（jobId=$JOB_ID, persisted=true, ${INTERVAL_MINUTES}分おき）")
             return ScheduleResult.SUCCESS
         }
         persisted.exceptionOrNull()?.let { error ->
@@ -120,7 +140,7 @@ object UpdateCheckScheduler {
                 TAG,
                 "persisted=true の更新確認ジョブ登録に失敗した" +
                     "（jobId=$JOB_ID, result=$persistedResult, persisted=true, " +
-                    "networkType=${JobInfo.NETWORK_TYPE_ANY}, intervalHours=$INTERVAL_HOURS）" +
+                    "networkType=${JobInfo.NETWORK_TYPE_ANY}, intervalMinutes=$INTERVAL_MINUTES）" +
                     "→ persisted=false で再登録する"
             )
         }
@@ -149,7 +169,7 @@ object UpdateCheckScheduler {
     /** v2.5.7: persisted の有無を付けた JobInfo を作る（テストから isPersisted を確認できる）。 */
     internal fun buildJobInfo(context: Context, persisted: Boolean): JobInfo =
         JobInfo.Builder(JOB_ID, ComponentName(context, UpdateCheckJobService::class.java))
-            .setPeriodic(TimeUnit.HOURS.toMillis(INTERVAL_HOURS))
+            .setPeriodic(INTERVAL_MS)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setPersisted(persisted)
             .build()

@@ -244,4 +244,108 @@ class DreamAutoRotationTest {
             assertTrue(decider.onOrientationChanged(angle, t) in valid)
         }
     }
+
+    // ------------------------------------------------------------ v2.5.9: 加速度センサーの直接購読
+
+    @Test
+    fun `加速度ベクトルから縦の角度は0度になる`() {
+        // 端末を立てて持ったとき（上向きの y 軸に +g）
+        assertEquals(0, DreamAutoRotation.angleFromAcceleration(0f, 9.81f, 0f))
+    }
+
+    @Test
+    fun `加速度ベクトルから左側が上は90度右側が上は270度になる`() {
+        // 左側が上（端末を時計回りに90度）→ 左向きの -x 軸に +g がかかる向き＝ax が負
+        assertEquals(90, DreamAutoRotation.angleFromAcceleration(-9.81f, 0f, 0f))
+        // 右側が上（端末を反時計回りに90度）
+        assertEquals(270, DreamAutoRotation.angleFromAcceleration(9.81f, 0f, 0f))
+        // 上下逆さ
+        assertEquals(180, DreamAutoRotation.angleFromAcceleration(0f, -9.81f, 0f))
+    }
+
+    @Test
+    fun `加速度ベクトルから斜め45度は境界帯の角度になる`() {
+        val angle = DreamAutoRotation.angleFromAcceleration(-6.94f, 6.94f, 0f)
+        assertEquals(45, angle)
+        // 45度は境界帯なので分類しない（ヒステリシス）
+        assertEquals(null, DreamAutoRotation.classifyAngle(angle))
+    }
+
+    @Test
+    fun `平らに置いたときとおかしな値は角度を決めない`() {
+        // 端末が平ら（z が支配的）→ ORIENTATION_UNKNOWN と同じ -1
+        assertEquals(DreamAutoRotation.ANGLE_UNKNOWN, DreamAutoRotation.angleFromAcceleration(0f, 0f, 9.81f))
+        assertEquals(-1, DreamAutoRotation.ANGLE_UNKNOWN)
+        assertEquals(DreamAutoRotation.ANGLE_UNKNOWN, DreamAutoRotation.angleFromAcceleration(Float.NaN, 9.81f, 0f))
+    }
+
+    // ------------------------------------------------------------ v2.5.9: 適用する回転角の判定
+
+    @Test
+    fun `横向きを許可していなければセンサーが横でも0度`() {
+        assertEquals(
+            0,
+            DreamAutoRotation.effectiveRotationDegrees(
+                sensorDegrees = -90,
+                allowLandscape = false,
+                windowWidthPx = 1080,
+                windowHeightPx = 2400
+            )
+        )
+    }
+
+    @Test
+    fun `縦の窓ならセンサーの回転角をそのまま適用する`() {
+        assertEquals(
+            -90,
+            DreamAutoRotation.effectiveRotationDegrees(-90, true, 1080, 2400)
+        )
+        assertEquals(
+            90,
+            DreamAutoRotation.effectiveRotationDegrees(90, true, 1080, 2400)
+        )
+    }
+
+    @Test
+    fun `窓がすでに横長なら二重に回さない`() {
+        // OS が窓ごと回して横長になっている場合は 0（中身はそのまま横向きで並ぶ）
+        assertEquals(
+            0,
+            DreamAutoRotation.effectiveRotationDegrees(-90, true, 2400, 1080)
+        )
+        assertEquals(
+            0,
+            DreamAutoRotation.effectiveRotationDegrees(90, true, 2400, 1080)
+        )
+    }
+
+    @Test
+    fun `窓の大きさが分からないときはセンサーに従う`() {
+        assertEquals(
+            -90,
+            DreamAutoRotation.effectiveRotationDegrees(-90, true, 0, 0)
+        )
+        assertEquals(
+            90,
+            DreamAutoRotation.effectiveRotationDegrees(90, true, Int.MAX_VALUE, 0)
+        )
+    }
+
+    @Test
+    fun `0と90とマイナス90以外のセンサー値は0に丸める`() {
+        assertEquals(0, DreamAutoRotation.effectiveRotationDegrees(45, true, 1080, 2400))
+        assertEquals(0, DreamAutoRotation.effectiveRotationDegrees(180, true, 1080, 2400))
+        assertEquals(0, DreamAutoRotation.effectiveRotationDegrees(0, true, 1080, 2400))
+    }
+
+    @Test
+    fun `直接購読の角度をデバウンスに通すと500msで回転へ切り替わる`() {
+        val decider = DreamAutoRotationDecider(settleMs = 500L)
+        // 左側が上になるよう傾けた加速度
+        var t = 0L
+        assertEquals(0, decider.onOrientationChanged(DreamAutoRotation.angleFromAcceleration(-9.81f, 0f, 0f), t))
+        t += 500L
+        assertEquals(-90, decider.onOrientationChanged(DreamAutoRotation.angleFromAcceleration(-9.81f, 0f, 0f), t))
+        assertEquals(90, decider.lastAngle)
+    }
 }

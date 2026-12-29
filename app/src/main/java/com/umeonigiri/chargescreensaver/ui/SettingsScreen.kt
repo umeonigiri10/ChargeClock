@@ -702,6 +702,12 @@ internal fun SettingsHomeScreen(
     }
     fun onToggleUpdateNotify() {
         haptics.click()
+        // v2.5.9: 「ON なのに通知が許可されていない」状態でタップしたら、OFF に落とさず
+        //   許可を求める（既定 ON のため、以前は最初のタップで OFF になってしまっていた）。
+        if (notifyEnabled && !UpdateNotification.hasRuntimePermission(appContext)) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
         if (notifyEnabled) {
             UpdateNotification.setEnabled(appContext, false)
             notifyEnabled = false

@@ -289,7 +289,16 @@ internal fun SettingsCategoryScreen(
             SettingsCategory.DIAGNOSTICS -> DiagnosticsCategory(
                 hasNotificationAccess = hasNotificationAccess,
                 onOpenNotificationAccessSettings = onOpenNotificationAccessSettings,
-                onOpenDreamSettings = onOpenDreamSettings
+                onOpenDreamSettings = onOpenDreamSettings,
+                // v2.5.9: 本番SSの傾き自動回転は「いまアクティブな本番レイアウトの横向き許可」で決まる。
+                realAllowLandscape = remember(layoutLibrary, realLayoutPlan) {
+                    val now = java.util.Calendar.getInstance()
+                    val minuteOfDay = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 +
+                        now.get(java.util.Calendar.MINUTE)
+                    com.umeonigiri.chargescreensaver.data.LayoutResolver
+                        .resolveWithRule(layoutLibrary, realLayoutPlan, minuteOfDay)
+                        .definition.appearance.allowLandscape
+                }
             )
             SettingsCategory.AT_MUSIC -> AtMusicCategory(
                 hasNotificationAccess = hasNotificationAccess,

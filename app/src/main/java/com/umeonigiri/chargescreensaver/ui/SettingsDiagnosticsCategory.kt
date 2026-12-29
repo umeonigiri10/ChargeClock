@@ -23,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,10 +38,18 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.SystemClock
 import android.widget.Toast
 import com.umeonigiri.chargescreensaver.audio.AudioVisualizerPermission
 import com.umeonigiri.chargescreensaver.audio.VisualizerDiagnostics
 import com.umeonigiri.chargescreensaver.data.BatteryMonitor
+import com.umeonigiri.chargescreensaver.data.DreamRotationDiagnostics
+import com.umeonigiri.chargescreensaver.data.DreamRotationSnapshot
 import com.umeonigiri.chargescreensaver.lyrics.LyricsCacheFiles
 import com.umeonigiri.chargescreensaver.lyrics.LyricsDiagnostics
 import com.umeonigiri.chargescreensaver.service.MediaControlDiagnostics
@@ -67,7 +76,9 @@ import java.util.Locale
 internal fun DiagnosticsCategory(
     hasNotificationAccess: Boolean,
     onOpenNotificationAccessSettings: () -> Unit,
-    onOpenDreamSettings: () -> Unit
+    onOpenDreamSettings: () -> Unit,
+    /** v2.5.9: いまアクティブな本番レイアウトの「横向きを許可する」。 */
+    realAllowLandscape: Boolean = false
 ) {
     NotificationAccessDiagnosticsCard(
         hasNotificationAccess = hasNotificationAccess,
@@ -76,6 +87,9 @@ internal fun DiagnosticsCategory(
 
     Spacer(modifier = Modifier.height(16.dp))
     DreamServiceDiagnosticsCard(onOpenDreamSettings = onOpenDreamSettings)
+
+    Spacer(modifier = Modifier.height(16.dp))
+    DreamRotationDiagnosticsCard(realAllowLandscape = realAllowLandscape)
 
     Spacer(modifier = Modifier.height(16.dp))
     MediaDiagnosticsCard()
@@ -694,5 +708,145 @@ private fun BatteryDiagnosticsCard() {
                 }
             }
         }
+    }
+}
+
+/**
+ * v2.5.9: 本番スクリーンセーバーの傾き自動回転の診断。
+ *
+ * 実機で「回らない」ときに、センサーがそもそも読めているのか・設定で弾かれているのかを
+ * その場で確かめられるようにする:
+ *  - 本番レイアウトの「横向きを許可する」が ON か
+ *  - 前回の本番スクリーンセーバー（夢）の間に、センサー購読に成功し何回・どの角度を受信し、
+ *    何度回転を適用したか（[DreamRotationDiagnostics] に残した記録）
+ *  - この画面を開いている間のライブ受信（センサー名・受信回数・生の角度・判定した回転角）
+ */
+@Composable
+private fun DreamRotationDiagnosticsCard(realAllowLandscape: Boolean) {
+    val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var snapshot by remember { mutableStateOf(DreamRotationSnapshot()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        snapshot = DreamRotationDiagnostics.load(context)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                snapshot = DreamRotationDiagnostics.load(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // ライブの傾きセンサー受信（このカードを表示している間だけ購読する）。
+    var sensorName by remember { mutableStateOf<String?>(null) }
+    var sensorRegistered by remember { mutableStateOf<Boolean?>(null) }
+    var liveCallbacks by remember { mutableIntStateOf(0) }
+    var liveAngle by remember { mutableIntStateOf(-2) }
+    var liveRotation by remember { mutableIntStateOf(0) }
+    val liveDecider = remember { DreamAutoRotationDecider() }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val sensor = manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            ?: manager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val v = event.values
+                val angle = DreamAutoRotation.angleFromAcceleration(v[0], v[1], v[2])
+                liveCallbacks += 1
+                liveAngle = angle
+                liveRotation = liveDecider.onOrientationChanged(angle, SystemClock.elapsedRealtime())
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        sensorRegistered = if (manager != null && sensor != null) {
+            runCatching {
+                manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        sensorName = sensor?.name
+        onDispose {
+            runCatching { manager?.unregisterListener(listener) }
+        }
+    }
+
+    val liveAngleText = if (liveAngle == -2) {
+        "未受信"
+    } else if (liveAngle < 0) {
+        "判定不能（端末がほぼ平ら）"
+    } else {
+        "${liveAngle}°"
+    }
+
+    SettingsGroupCard(title = "本番SSの自動回転（傾きセンサー）診断") {
+        Text(
+            text = "本番レイアウトの「横向きを許可する」: ${if (realAllowLandscape) "ON" else "OFF（縦固定）"}",
+            color = if (realAllowLandscape) colorScheme.onSurface else colorScheme.error,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 18.sp
+        )
+        Text(
+            text = "本番SSの自動回転は、この設定が ON のときだけ有効です（OFF なら常に縦のまま）。",
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+        DiagnosticsDivider()
+        Text(
+            text = "■ ライブ受信（この画面を開いている間）",
+            color = colorScheme.onSurface,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 18.sp
+        )
+        Text(
+            text = "センサー: ${when (sensorRegistered) { true -> "購読OK（${sensorName ?: "不明"}）"; false -> "なし／購読不可"; null -> "確認中" }}",
+            color = colorScheme.onSurface,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+        Text(
+            text = "受信: ${liveCallbacks}回・生の角度: $liveAngleText・判定: ${liveRotation}°",
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+        Text(
+            text = "端末を縦に構えて左右に倒すと数値が変わります（平らに置くと角度は出ません）。",
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+        )
+        DiagnosticsDivider()
+        Text(
+            text = "■ 前回の本番スクリーンセーバーの記録",
+            color = colorScheme.onSurface,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 18.sp
+        )
+        val snap = snapshot
+        if (snap.hasRecord) {
+            val time = remember(snap.updatedAtMs) {
+                java.text.SimpleDateFormat("M/d HH:mm:ss", Locale.JAPAN).format(java.util.Date(snap.updatedAtMs))
+            }
+            Text(
+                text = "記録: $time",
+                color = colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+        }
+        Text(
+            text = snap.summary(),
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            fontFamily = FontFamily.Monospace
+        )
     }
 }

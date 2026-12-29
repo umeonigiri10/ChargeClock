@@ -75,7 +75,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -515,7 +514,9 @@ internal fun PlayerMode(
     //   依頼：「ジャケットをスライドするにつれてアンビエントが薄くなっていったらいいね」。
     //   値は描画のときにだけ読む（[AlbumAmbientBackground] の fade）ので、
     //   ドラッグ中も画面全体の組み直しは起きない。
-    val artDrag = remember { mutableFloatStateOf(0f) }
+    // v2.5.9: 曲送りのスワイプ中に新旧2枚のジャケットが同居するあいだ、抜けていく側の
+    //   遅れた書き込みでアンビエントが再び暗くならないよう、持ち主つきの [AmbientDragFade] にした。
+    val artDrag = remember { AmbientDragFade() }
 
     // v1.7.2: M3E の色。テーマの colorScheme にジャケットの2色を混ぜて、設定画面と揃える。
     val colorScheme = MaterialTheme.colorScheme
@@ -630,7 +631,7 @@ internal fun PlayerMode(
             modifier = Modifier.fillMaxSize(),
             strength = settings.ambientStrength,
             pulse = { ambientPulse.value },
-            fade = { PlayerAmbient.dragFade(artDrag.floatValue) }
+            fade = { PlayerAmbient.dragFade(artDrag.ratio.floatValue) }
         )
 
         // 背景のタップ（本番ならロック画面へ／プレビューなら操作ボタン）をここで受ける。
@@ -786,7 +787,7 @@ internal fun PlayerMode(
                                                 size = wideSongArtSizeDp,
                                                 trackKey = wideTrackKey,
                                                 direction = wideDirection,
-                                                dragRatio = artDrag,
+                                                dragFade = artDrag,
                                                 onPreviousTrack = wideGoPrevious,
                                                 onNextTrack = wideGoNext,
                                                 jacketFlight = jacketFlight,
@@ -904,7 +905,7 @@ internal fun PlayerMode(
                                                                             size = wideLyricsBigArtSizeDp.dp,
                                                                             trackKey = wideTrackKey,
                                                                             direction = wideDirection,
-                                                                            dragRatio = artDrag,
+                                                                            dragFade = artDrag,
                                                                             onPreviousTrack = wideGoPrevious,
                                                                             onNextTrack = wideGoNext,
                                                                             jacketFlight = jacketFlight,
@@ -1303,7 +1304,7 @@ internal fun PlayerMode(
                                         onNextTrack = onNextTrack,
                                         onSeekTo = onSeekTo,
                                         onToggleAdjust = { adjustOpen = !adjustOpen },
-                                        dragRatio = artDrag,
+                                        dragFade = artDrag,
                                         shared = shared,
                                         sharedBoundsTransform = tabBoundsTransform,
                                         jacketFlight = jacketFlight,

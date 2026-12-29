@@ -77,7 +77,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -176,8 +175,8 @@ internal fun PlayerSongTab(
     onNextTrack: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onToggleAdjust: () -> Unit,
-    /** v1.9.1: ジャケットのスライド量（アンビエントを薄くするために親が読む）。 */
-    dragRatio: MutableFloatState? = null,
+    /** v1.9.1 / v2.5.9: ジャケットのスライド量（アンビエントを薄くするために親が読む。持ち主つき）。 */
+    dragFade: AmbientDragFade? = null,
     /** v1.9.1: 歌詞タブへ切り替えるときに、パーツをそのまま動かすためのスコープ。 */
     shared: PlayerSharedTransition? = null,
     /** v1.9.6: 通常画面⇄プレーヤーの1枚移動のためにジャケットの位置を記録する。 */
@@ -244,7 +243,7 @@ internal fun PlayerSongTab(
             size = artSizeDp.dp,
             trackKey = trackKey,
             direction = direction,
-            dragRatio = dragRatio,
+            dragFade = dragFade,
             onPreviousTrack = goPrevious,
             onNextTrack = goNext,
             jacketFlight = jacketFlight,
@@ -582,8 +581,8 @@ internal fun PlayerArtwork(
     trackKey: String,
     /** いまの曲送りの向き（ジャケットがどちらへ抜けるか）。 */
     direction: TrackDirection,
-    /** v1.9.1: スライド量（親がアンビエントを薄くするために読む）。 */
-    dragRatio: MutableFloatState? = null,
+    /** v1.9.1 / v2.5.9: スライド量（親がアンビエントを薄くするために読む。持ち主つき）。 */
+    dragFade: AmbientDragFade? = null,
     onPreviousTrack: () -> Unit,
     onNextTrack: () -> Unit,
     /** v1.9.6: ジャケットの位置を記録する（通常画面⇄プレーヤーの1枚移動）。 */
@@ -651,7 +650,9 @@ internal fun PlayerArtwork(
             colors = colors,
             size = size,
             // スライド量をアンビエントに伝えるのは、いまの曲のジャケットだけ。
-            dragRatio = if (key == trackKey) dragRatio else null,
+            //   抜けていく側には渡さない（v2.5.9: 渡さなくても pointerInput のコルーチンが
+            //   古いクロージャを持ち続けるため、AmbientDragFade 側でも持ち主以外の書き込みを弾く）。
+            dragFade = if (key == trackKey) dragFade else null,
             onPreviousTrack = onPreviousTrack,
             onNextTrack = onNextTrack,
             onArtClick = if (key == trackKey) onArtClick else null
@@ -688,8 +689,8 @@ internal fun PlayerArtCard(
     isPlaying: Boolean,
     colors: PlayerM3Colors,
     size: Dp,
-    /** v1.9.1: このジャケットのスライド量を書き込む先（親がアンビエントの濃さに使う）。 */
-    dragRatio: MutableFloatState? = null,
+    /** v1.9.1 / v2.5.9: このジャケットのスライド量を書き込む先（親がアンビエントの濃さに使う）。 */
+    dragFade: AmbientDragFade? = null,
     onPreviousTrack: () -> Unit,
     onNextTrack: () -> Unit,
     /** v2.1.19: タップしたときの動作（横向き歌詞タブの大ジャケット→曲タブ）。null ならタップ無効。 */
@@ -705,17 +706,27 @@ internal fun PlayerArtCard(
     //   大きさだけを最新値として読む（`pointerInput` のキーに大きさを入れない）。
     val latestSizePx = rememberUpdatedState(sizePx)
     val thresholdPx = with(density) { PlayerModeStyle.ART_SWIPE_THRESHOLD_DP.dp.toPx() }
+    // v2.5.9: このジャケット固有の持ち主トークン。アンビエントの薄さを書けるのは、
+    //   いま最も新しい（＝表示中の）ジャケット1枚だけにする。
+    val fadeOwner = remember { Any() }
+    // v2.5.9: 曲を送り出したあとは、このカードの遅れて走るアニメ（中央へ戻す等）から
+    //   アンビエントの薄さを二度と書かない（一度暗くなってから前のアンビエントが残る不具合の原因）。
+    //   pointerInput のコルーチンがコンポーズ時の古いラムダを掴むため、値は stable な holder で持つ。
+    val dragCommitted = remember { mutableStateOf(false) }
     // v1.9.1: 指の移動量を、曲送りのしきい値を1とした比にして親へ伝える。
     //   背景のアンビエントはこれを描画のときに読んで薄くなる（再コンポーズはしない）。
     val reportDrag: () -> Unit = {
-        dragRatio?.let { it.floatValue = PlayerAmbient.dragRatio(dragX, thresholdPx) }
+        if (!dragCommitted.value) {
+            dragFade?.report(fadeOwner, PlayerAmbient.dragRatio(dragX, thresholdPx))
+        }
     }
-    // このジャケットが出てきたときは、触っていない状態から始める。
+    // このジャケットが出てきたときは、触っていない状態から始める（スライドの持ち主になる）。
     LaunchedEffect(Unit) {
-        dragRatio?.floatValue = 0f
+        dragCommitted.value = false
+        dragFade?.takeOver(fadeOwner)
     }
     DisposableEffect(Unit) {
-        onDispose { dragRatio?.floatValue = 0f }
+        onDispose { dragFade?.releaseOwnership(fadeOwner) }
     }
     val scale by animateFloatAsState(
         targetValue = PlayerModeStyle.artScale(isPlaying),
@@ -788,6 +799,11 @@ internal fun PlayerArtCard(
             )
             .pointerInput(thresholdPx) {
                 detectHorizontalDragGestures(
+                    // v2.5.9: 新しいドラッグを始めたら、またこのカードが薄さを動かせるようにする
+                    //   （曲が変わらなかったときに同じカードへ戻ってくることがあるため）。
+                    onDragStart = {
+                        dragCommitted.value = false
+                    },
                     onDragEnd = {
                         when (val decision = PlayerSwipe.release(dragX, thresholdPx)) {
                             SwipeRelease.Return -> scope.launch { returnToCenter() }
@@ -805,9 +821,28 @@ internal fun PlayerArtCard(
                                     dragX = value
                                     reportDrag()
                                 }
+                                // v2.5.9: ここから先、このカードはアンビエントの薄さを書かない。
+                                //   新曲のジャケットが入る（takeOver）までの間にアンビエントが
+                                //   薄いまま／再び暗くなるのを防ぐ。
+                                dragCommitted.value = true
                                 when (decision.direction) {
                                     TrackDirection.NEXT -> onNextTrack()
                                     TrackDirection.PREVIOUS -> onPreviousTrack()
+                                }
+                                // v2.5.9: 薄くしていたアンビエントを、新曲の色へ向けて滑らかに戻す。
+                                //   （新曲のジャケットが先に持ち主になったら report 側で無視される）
+                                val fade = dragFade
+                                if (fade != null && fade.isOwner(fadeOwner)) {
+                                    animate(
+                                        initialValue = fade.ratio.floatValue,
+                                        targetValue = 0f,
+                                        animationSpec = tween(
+                                            durationMillis = PlayerAmbient.RELEASE_FADE_MS.motionMillis(),
+                                            easing = FastOutSlowInEasing
+                                        )
+                                    ) { value, _ ->
+                                        fade.report(fadeOwner, value)
+                                    }
                                 }
                                 // 曲が変わらなかったとき（キューが終わりなど）は中央へ戻す。
                                 //   曲が変わったときは、この画面自体が入れ替わってこのコルーチンも消えるので、

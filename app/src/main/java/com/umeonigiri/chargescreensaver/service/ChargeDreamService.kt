@@ -5,12 +5,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
-import android.content.res.Configuration
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.service.dreams.DreamService
-import android.view.OrientationEventListener
+import android.util.Log
 import android.view.WindowManager
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,7 +24,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -34,6 +37,8 @@ import com.umeonigiri.chargescreensaver.MainActivity
 import com.umeonigiri.chargescreensaver.data.AppSettings
 import com.umeonigiri.chargescreensaver.data.BatteryMonitor
 import com.umeonigiri.chargescreensaver.data.BrightnessPolicy
+import com.umeonigiri.chargescreensaver.data.DreamRotationDiagnostics
+import com.umeonigiri.chargescreensaver.data.DreamRotationSnapshot
 import com.umeonigiri.chargescreensaver.data.LayoutDefinition
 import com.umeonigiri.chargescreensaver.data.LayoutRepository
 import com.umeonigiri.chargescreensaver.data.LayoutResolver
@@ -47,6 +52,7 @@ import com.umeonigiri.chargescreensaver.notifications.NotificationProfileRules
 import com.umeonigiri.chargescreensaver.news.NewsLinkOpener
 import com.umeonigiri.chargescreensaver.news.NewsRepository
 import com.umeonigiri.chargescreensaver.ui.ChargeClockTheme
+import com.umeonigiri.chargescreensaver.ui.DreamAutoRotation
 import com.umeonigiri.chargescreensaver.ui.DreamAutoRotationDecider
 import com.umeonigiri.chargescreensaver.ui.DreamContentRotationHost
 import com.umeonigiri.chargescreensaver.ui.ScreensaverScreen
@@ -81,12 +87,22 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
     private lateinit var newsRepository: NewsRepository
 
     /**
-     * v2.5.8: 端末の傾きセンサーによる本番スクリーンセーバーの自動回転。
+     * v2.5.8 / v2.5.9: 端末の傾きセンサーによる本番スクリーンセーバーの自動回転。
      * DreamService の窓は OS が回転させないことがあるため、傾きを自前で読んで中身を回す。
+     *
+     * v2.5.9: `OrientationEventListener` 任せをやめ、`SensorManager` の加速度センサー
+     * （無ければ重力センサー）を直接購読して [DreamAutoRotation.angleFromAcceleration] で
+     * 角度を求める。登録結果・受信回数・最後の角度は診断用に記録する。
      */
     private val dreamRotationDecider = DreamAutoRotationDecider()
     private var dreamSensorRotationDegrees by mutableIntStateOf(0)
-    private var orientationListener: OrientationEventListener? = null
+    private var rotationSensor: Sensor? = null
+    private var rotationSensorListener: SensorEventListener? = null
+    private var rotationSensorRegistered = false
+    private var rotationSensorCallbacks = 0
+    private var rotationSensorName: String? = null
+    private var dreamWindowWidthPx = 0
+    private var dreamWindowHeightPx = 0
 
     private val powerDisconnectedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -116,6 +132,12 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // v2.5.9: 夢のセッションごとに傾き判定・診断カウンターを初期化する。
+        rotationSensorCallbacks = 0
+        dreamRotationDecider.forcePortrait()
+        dreamSensorRotationDegrees = 0
+        dreamWindowWidthPx = 0
+        dreamWindowHeightPx = 0
         isInteractive = true
         isFullscreen = true
         val initialSettings = effectiveRealSettings()
@@ -172,8 +194,14 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
                 }
 
                 // v1.9.0 / v2.1.2: 「横向きを許可する」が変わったら、夢の窓の向きも追従させる
+                // v2.5.9: OFF になったら傾き判定も縦へ戻す（ONならその時点の傾きに追従）。
                 LaunchedEffect(activeSettings.allowLandscape) {
                     applyWindowOrientation(activeSettings.allowLandscape)
+                    if (!activeSettings.allowLandscape) {
+                        dreamRotationDecider.forcePortrait()
+                        dreamSensorRotationDegrees = 0
+                    }
+                    persistDreamRotationDiagnostics(activeSettings.allowLandscape)
                 }
 
                 // v1.9.24 / v2.1.2 / v2.5.0: 明るさの設定が変わったら、その場で反映する
@@ -196,17 +224,12 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
                     newsRepository.autoRefreshLoop(newsFetchSettings)
                 }
 
-                // v2.5.8: 本番 DreamService の窓が端末の回転に従わない端末では、傾きセンサーで
+                // v2.5.8 / v2.5.9: 本番 DreamService の窓が端末の回転に従わない端末では、傾きセンサーで
                 //   向きを判定して中身を回転する。「横向きを許可する」が ON のときだけ。
-                //   窓自体が OS に回転された場合（すでに横長）は二重に回さない。
-                val windowIsLandscape =
-                    LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-                val contentRotationDegrees = if (activeSettings.allowLandscape && !windowIsLandscape) {
-                    dreamSensorRotationDegrees
-                } else {
-                    0
-                }
-
+                //   「窓がすでに横長か」の判定は [DreamContentRotationHost] が実測の px で行う
+                //   （v2.5.8 は LocalConfiguration.orientation で見ていたが、Service の Context で
+                //   作る ComposeView の構成は実際の窓と食い違うことがあった）。
+                //
                 // v1.8.0 / v2.1.2: Material You の色をジャケットから作る設定のときは、いま再生中のジャケットを渡す
                 //   （素材はアクティブなレイアウトの画面・デザイン設定）
                 ChargeClockTheme(
@@ -216,7 +239,17 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
                     albumArtPending = media.albumArtPending,
                     albumArtActive = media.isActive
                 ) {
-                  DreamContentRotationHost(rotationDegrees = contentRotationDegrees) {
+                  DreamContentRotationHost(
+                      sensorRotationDegrees = dreamSensorRotationDegrees,
+                      allowLandscape = activeSettings.allowLandscape,
+                      onWindowSizePx = { w, h ->
+                          if (w != dreamWindowWidthPx || h != dreamWindowHeightPx) {
+                              dreamWindowWidthPx = w
+                              dreamWindowHeightPx = h
+                              persistDreamRotationDiagnostics(activeSettings.allowLandscape)
+                          }
+                      }
+                  ) {
                     ScreensaverScreen(
                         initialSettings = settings,
                         battery = battery,
@@ -285,6 +318,8 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
         }
 
         setContentView(composeView)
+        // v2.5.9: 画面が出た直後から傾きセンサーを購読する（onDreamingStarted でも冪等に呼ぶ）。
+        enableDreamRotationSensor()
     }
 
     override fun onDreamingStarted() {
@@ -307,8 +342,8 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
         }
         applyWindowBrightness(effectiveRealSettings())
         applyWindowOrientation(effectiveRealSettings().allowLandscape)
-        // v2.5.8: 夢の表示中だけ傾きセンサーを有効にする（終了時・破棄時に必ず disable する）。
-        enableDreamOrientationListener()
+        // v2.5.8 / v2.5.9: 夢の表示中だけ傾きセンサーを有効にする（終了時・破棄時に必ず解除する）。
+        enableDreamRotationSensor()
         // v1.3.2: 輝度の書き込みでウィンドウ属性を作り直すため、タッチを受け付ける設定を
         // ここでも明示的に入れ直す（スクリーンセーバー上でシークバー・ボタンが効かない対策）。
         isInteractive = true
@@ -321,8 +356,8 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
         } catch (_: IllegalArgumentException) {
         }
         batteryMonitor.stop()
-        // v2.5.8: 夢の表示が終わったら傾きセンサーを止める（リーク防止）。
-        disableDreamOrientationListener()
+        // v2.5.8 / v2.5.9: 夢の表示が終わったら傾きセンサーを止める（リーク防止）。
+        disableDreamRotationSensor()
         // v2.5.0: 画面が見えなくなったら、ウィンドウの明るさ上書きを外して OS に返す。
         brightnessController.reset()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -330,7 +365,7 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
     }
 
     override fun onDestroy() {
-        disableDreamOrientationListener()
+        disableDreamRotationSensor()
         if (::newsRepository.isInitialized) newsRepository.close()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
@@ -379,35 +414,106 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
      * 「OFF なら縦長の枠に収める／ON なら2列」を自分で切り替えるので、見た目は崩れない。
      */
     /**
-     * v2.5.8: 端末の傾きセンサー（[OrientationEventListener]）を有効にする。
+     * v2.5.8 / v2.5.9: 端末の傾きセンサーを有効にする。
      *
-     * このリスナーは「夢の表示中」だけ動かし、[onDreamingStopped]・[onDestroy] で必ず
-     * disable する。向きの判定は純粋な [DreamAutoRotationDecider]（デバウンス＋ヒステリシス）
-     * に任せ、回転角が変わったときだけ Compose の状態を更新する。
+     * `OrientationEventListener` の内部（加速度センサー＋同じ数式）を自前で購読する。
+     * 何度呼んでも1回だけ登録し、[onDreamingStopped]・[onDestroy] で必ず解除する。
+     * 向きの判定は純粋な [DreamAutoRotationDecider]（デバウンス＋ヒステリシス）に任せ、
+     * 回転角が変わったときだけ Compose の状態を更新する。
      */
-    private fun enableDreamOrientationListener() {
-        if (orientationListener == null) {
-            orientationListener = object : OrientationEventListener(this, SensorManager.SENSOR_DELAY_UI) {
-                override fun onOrientationChanged(orientation: Int) {
-                    val degrees = dreamRotationDecider.onOrientationChanged(
-                        orientation,
-                        SystemClock.elapsedRealtime()
-                    )
-                    if (degrees != dreamSensorRotationDegrees) {
-                        dreamSensorRotationDegrees = degrees
-                    }
-                }
-            }
+    private fun enableDreamRotationSensor() {
+        if (rotationSensorRegistered) return
+        val manager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        if (manager == null) {
+            Log.w(TAG, "DreamRotation: SensorManager を取得できない")
+            persistDreamRotationDiagnostics(effectiveRealSettings().allowLandscape)
+            return
         }
-        val listener = orientationListener
-        if (listener != null && listener.canDetectOrientation()) {
-            listener.enable()
+        val sensor = rotationSensor
+            ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.also { rotationSensor = it }
+            ?: manager.getDefaultSensor(Sensor.TYPE_GRAVITY)?.also { rotationSensor = it }
+        if (sensor == null) {
+            Log.w(TAG, "DreamRotation: 加速度・重力センサーが見つからない")
+            persistDreamRotationDiagnostics(effectiveRealSettings().allowLandscape)
+            return
+        }
+        rotationSensorName = sensor.name
+        val listener = rotationSensorListener ?: object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val v = event.values
+                rotationSensorCallbacks += 1
+                onDreamRotationAngle(DreamAutoRotation.angleFromAcceleration(v[0], v[1], v[2]))
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }.also { rotationSensorListener = it }
+        val registered = runCatching {
+            manager.registerListener(
+                listener,
+                sensor,
+                SensorManager.SENSOR_DELAY_UI,
+                Handler(Looper.getMainLooper())
+            )
+        }.getOrDefault(false)
+        rotationSensorRegistered = registered
+        Log.i(
+            TAG,
+            "DreamRotation: センサー登録 ${if (registered) "成功" else "失敗"} " +
+                "sensor=${sensor.name} type=${sensor.type}"
+        )
+        persistDreamRotationDiagnostics(effectiveRealSettings().allowLandscape)
+    }
+
+    /** v2.5.9: 傾きセンサーの購読を止める。何度呼んでも安全。 */
+    private fun disableDreamRotationSensor() {
+        if (!rotationSensorRegistered) return
+        runCatching {
+            (getSystemService(Context.SENSOR_SERVICE) as? SensorManager)
+                ?.unregisterListener(rotationSensorListener)
+        }
+        rotationSensorRegistered = false
+        Log.i(
+            TAG,
+            "DreamRotation: センサー解除 callbacks=$rotationSensorCallbacks " +
+                "lastAngle=${dreamRotationDecider.lastAngle} rotation=$dreamSensorRotationDegrees"
+        )
+        persistDreamRotationDiagnostics(effectiveRealSettings().allowLandscape)
+    }
+
+    /** v2.5.9: センサーの角度をデバウンス付きで回転角へ。変わったときだけ状態を更新して記録する。 */
+    private fun onDreamRotationAngle(angle: Int) {
+        val degrees = dreamRotationDecider.onOrientationChanged(angle, SystemClock.elapsedRealtime())
+        if (degrees != dreamSensorRotationDegrees) {
+            dreamSensorRotationDegrees = degrees
+            Log.i(TAG, "DreamRotation: angle=$angle → $degrees°")
+            persistDreamRotationDiagnostics(effectiveRealSettings().allowLandscape)
         }
     }
 
-    /** v2.5.8: 傾きセンサーのリスナーを止める。何度呼んでも安全。 */
-    private fun disableDreamOrientationListener() {
-        runCatching { orientationListener?.disable() }
+    /** v2.5.9: いまの自動回転の状態を診断用に残す（次に設定の「診断」で読める）。 */
+    private fun persistDreamRotationDiagnostics(allowLandscape: Boolean) {
+        runCatching {
+            DreamRotationDiagnostics.save(
+                this,
+                DreamRotationSnapshot(
+                    updatedAtMs = System.currentTimeMillis(),
+                    allowLandscape = allowLandscape,
+                    sensorRegistered = rotationSensorRegistered,
+                    sensorName = rotationSensorName,
+                    callbacks = rotationSensorCallbacks,
+                    lastAngle = dreamRotationDecider.lastAngle,
+                    rotationDegrees = dreamSensorRotationDegrees,
+                    windowWidthPx = dreamWindowWidthPx,
+                    windowHeightPx = dreamWindowHeightPx,
+                    appliedDegrees = DreamAutoRotation.effectiveRotationDegrees(
+                        dreamSensorRotationDegrees,
+                        allowLandscape,
+                        dreamWindowWidthPx,
+                        dreamWindowHeightPx
+                    )
+                )
+            )
+        }
     }
 
     private fun applyWindowOrientation(allowLandscape: Boolean) {
@@ -423,6 +529,8 @@ class ChargeDreamService : DreamService(), LifecycleOwner, SavedStateRegistryOwn
         window?.attributes = current
     }
 }
+
+private const val TAG = "ChargeDreamService"
 
 /** v2.1.2: 本番 DreamService で時間帯ごとのレイアウトを解決するための「0:00 からの分」。 */
 private fun currentMinuteOfDayForDream(): Int {

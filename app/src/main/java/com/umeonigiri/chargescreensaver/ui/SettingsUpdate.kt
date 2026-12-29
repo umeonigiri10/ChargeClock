@@ -120,7 +120,16 @@ internal fun UpdateCheckRow(
         updateState.lastResult == UpdateCheckResult.FAILED -> "確認できませんでした"
         else -> ""
     }
-    val summary = if (status.isBlank()) "現在 v$currentVersion" else "現在 v$currentVersion・$status"
+    val checkedAt = if (updateState.lastCheckedAtMs > 0L) {
+        java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.JAPAN)
+            .format(java.util.Date(updateState.lastCheckedAtMs))
+    } else {
+        null
+    }
+    val base = if (status.isBlank()) "現在 v$currentVersion" else "現在 v$currentVersion・$status"
+    // v2.5.9: 最後にいつ確認したか（バックグラウンドの定期チェックも含む）を出して、
+    //   「12時間待ちなのか・通知が来ていないのか」を判断できるようにする。
+    val summary = if (checkedAt != null) "$base・最終確認 $checkedAt" else "$base・まだ確認していません"
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -155,7 +164,7 @@ internal fun UpdateCheckRow(
                 text = summary,
                 color = colorScheme.onSurfaceVariant,
                 fontSize = CcType.Caption.sp,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
         }

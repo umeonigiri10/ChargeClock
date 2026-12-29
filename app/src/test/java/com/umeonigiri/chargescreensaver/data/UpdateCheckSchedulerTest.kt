@@ -70,7 +70,7 @@ class UpdateCheckSchedulerTest {
     // ---- 基本の登録内容（v2.5.6 から） ----
 
     @Test
-    fun `12時間おき・ネット接続時・ジョブID 5502 で JobService を登録する`() {
+    fun `15分おき・ネット接続時・ジョブID 5502 で JobService を登録する`() {
         val context = app()
         val scheduler = jobScheduler(context)
         UpdateCheckScheduler.cancel(context)
@@ -80,7 +80,8 @@ class UpdateCheckSchedulerTest {
         val job = scheduler.getPendingJob(UpdateCheckScheduler.JOB_ID)
         assertNotNull("ジョブが登録されている", job)
         assertEquals(5502, UpdateCheckScheduler.JOB_ID)
-        assertEquals(TimeUnit.HOURS.toMillis(12L), job!!.intervalMillis)
+        assertEquals(TimeUnit.MINUTES.toMillis(15L), job!!.intervalMillis)
+        assertEquals(JobInfo.getMinPeriodMillis(), job.intervalMillis)
         assertEquals(JobInfo.NETWORK_TYPE_ANY, job.networkType)
         assertEquals(
             ComponentName(context, UpdateCheckJobService::class.java),
@@ -225,7 +226,7 @@ class UpdateCheckSchedulerTest {
         assertTrue("1回目は persisted=true", fake.scheduled[0].isPersisted)
         assertFalse("2回目は persisted=false のフォールバック", fake.scheduled[1].isPersisted)
         assertEquals(UpdateCheckScheduler.JOB_ID, fake.scheduled[1].id)
-        assertEquals(TimeUnit.HOURS.toMillis(12L), fake.scheduled[1].intervalMillis)
+        assertEquals(TimeUnit.MINUTES.toMillis(15L), fake.scheduled[1].intervalMillis)
         assertEquals(JobInfo.NETWORK_TYPE_ANY, fake.scheduled[1].networkType)
     }
 
@@ -276,5 +277,84 @@ class UpdateCheckSchedulerTest {
 
         assertEquals(UpdateCheckScheduler.ScheduleResult.FAILED, result)
         assertNull(scheduler.getPendingJob(UpdateCheckScheduler.JOB_ID))
+    }
+
+    // ---- v2.5.9: 15分おきへの差し替え ----
+
+    @Test
+    fun `旧版の12時間おきで登録済みのジョブは15分おきへ差し替える`() {
+        val context = app()
+        val old12h = JobInfo.Builder(
+            UpdateCheckScheduler.JOB_ID,
+            ComponentName(context, UpdateCheckJobService::class.java)
+        )
+            .setPeriodic(TimeUnit.HOURS.toMillis(12L))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPersisted(true)
+            .build()
+        val fake = FakeJobHandle(
+            results = listOf(JobScheduler.RESULT_SUCCESS),
+            existing = old12h
+        )
+
+        val result = UpdateCheckScheduler.scheduleWith(context, fake)
+
+        assertEquals(UpdateCheckScheduler.ScheduleResult.SUCCESS, result)
+        assertEquals("12時間おきの既存ジョブを残さず1件だけ登録し直す", 1, fake.scheduled.size)
+        assertEquals(TimeUnit.MINUTES.toMillis(15L), fake.scheduled[0].intervalMillis)
+        assertTrue(fake.scheduled[0].isPersisted)
+        assertEquals(UpdateCheckScheduler.JOB_ID, fake.scheduled[0].id)
+    }
+
+    @Test
+    fun `実機のJobSchedulerでも旧12時間ジョブが15分おきに置き換わる`() {
+        val context = app()
+        val scheduler = jobScheduler(context)
+        UpdateCheckScheduler.cancel(context)
+        val old12h = JobInfo.Builder(
+            UpdateCheckScheduler.JOB_ID,
+            ComponentName(context, UpdateCheckJobService::class.java)
+        )
+            .setPeriodic(TimeUnit.HOURS.toMillis(12L))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPersisted(true)
+            .build()
+        scheduler.schedule(old12h)
+        assertEquals(TimeUnit.HOURS.toMillis(12L), scheduler.getPendingJob(UpdateCheckScheduler.JOB_ID)!!.intervalMillis)
+
+        val result = UpdateCheckScheduler.schedule(context)
+
+        val job = scheduler.getPendingJob(UpdateCheckScheduler.JOB_ID)
+        assertNotNull(job)
+        assertEquals(UpdateCheckScheduler.ScheduleResult.SUCCESS, result)
+        assertEquals(TimeUnit.MINUTES.toMillis(15L), job!!.intervalMillis)
+        assertEquals(JobInfo.getMinPeriodMillis(), job.intervalMillis)
+        assertEquals(
+            1,
+            scheduler.allPendingJobs.count { it.id == UpdateCheckScheduler.JOB_ID }
+        )
+    }
+
+    @Test
+    fun `旧版の1時間おきで登録済みのジョブも15分おきへ差し替える`() {
+        val context = app()
+        val old1h = JobInfo.Builder(
+            UpdateCheckScheduler.JOB_ID,
+            ComponentName(context, UpdateCheckJobService::class.java)
+        )
+            .setPeriodic(TimeUnit.HOURS.toMillis(1L))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPersisted(true)
+            .build()
+        val fake = FakeJobHandle(
+            results = listOf(JobScheduler.RESULT_SUCCESS),
+            existing = old1h
+        )
+
+        val result = UpdateCheckScheduler.scheduleWith(context, fake)
+
+        assertEquals(UpdateCheckScheduler.ScheduleResult.SUCCESS, result)
+        assertEquals(1, fake.scheduled.size)
+        assertEquals(TimeUnit.MINUTES.toMillis(15L), fake.scheduled[0].intervalMillis)
     }
 }
