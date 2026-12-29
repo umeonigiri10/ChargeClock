@@ -68,11 +68,14 @@ object UpdateFetcher {
 /**
  * アプリ内アップデートの確認（v2.5.2）。
  *
- *  - 設定トップを表示したとき（[onSettingsShown]）: 前回チェックから [UpdateCachePolicy.AUTO_CHECK_INTERVAL_MS]
- *    （6時間）以内なら保存した結果だけを反映し、通信しない。
- *  - 手動「更新を確認」（[checkNow]）: キャッシュを無視して必ず通信する。
+ *  - 設定トップを表示したとき（[onSettingsShown]）と、アプリへ戻ったとき（[onResume]）:
+ *    前回の確認・試行から [UpdateCachePolicy.AUTO_CHECK_INTERVAL_MS]（v2.5.11 から2分）以内なら
+ *    保存した結果だけを反映し、過ぎていれば自動で最新カタログを取りに行く。
+ *    v2.5.11: それまでは 6時間キャッシュだったため、新しい版が出ていても「更新を確認」を押すまで
+ *    更新カードが出なかった。短いスロットルにしてボタンなしで新着を表示する。
+ *  - 手動「更新を確認」（[checkNow]）: スロットルを無視して必ず通信する。
  *  - 通信・解析の失敗は静かに [UpdateCheckResult.FAILED]（クラッシュさせない）。失敗時は前回の
- *    チェック時刻を進めず、次に設定を開いたときに再試行する。
+ *    チェック時刻を進めず、スロットル経過後にまた試みる。
  *  - v2.5.5: 保存した「更新あり」のキャッシュを、いま動いているアプリの版（[BuildConfig.VERSION_CODE] /
  *    [BuildConfig.VERSION_NAME]）と突き合わせる（[UpdateCacheReconciler]）。アプリを更新して現在版が
  *    更新先と同じか新しくなっていたら、通信を待たずに即座に「最新」として扱い、キャッシュも破棄する。
@@ -93,17 +96,19 @@ object UpdateRepository {
     private val inFlight = AtomicBoolean(false)
     private var loaded = false
 
-    /** 設定トップを表示したときの軽量チェック。 */
+    /** v2.5.11: 最後に確認を試みた時刻（失敗しても更新する）。短いスロットルの判定に使う。 */
+    @Volatile
+    private var lastAttemptAtMs: Long = 0L
+
+    /** 設定トップを表示したときの自動チェック（v2.5.11: 2分のスロットル付き）。 */
     fun onSettingsShown(context: Context) {
         val appContext = context.applicationContext ?: context
         loadFromPrefsIfNeeded(appContext)
         reconcileAndPersist(appContext)
-        if (_state.value.checking) return
-        if (!UpdateCachePolicy.shouldAutoCheck(_state.value.lastCheckedAtMs, System.currentTimeMillis())) return
-        startCheck(appContext)
+        autoCheckIfDue(appContext)
     }
 
-    /** 「更新を確認」の手動チェック。キャッシュを無視して必ず通信する。 */
+    /** 「更新を確認」の手動チェック。スロットルを無視して必ず通信する。 */
     fun checkNow(context: Context) {
         val appContext = context.applicationContext ?: context
         loadFromPrefsIfNeeded(appContext)
@@ -115,13 +120,24 @@ object UpdateRepository {
      * v2.5.5: 画面に戻るたび（MainActivity.onResume）に呼ぶ。
      * アプリを上書き更新して戻ってきたとき、更新前に保存した「更新あり」のキャッシュが
      * 現在の版と同じか古ければ即座に破棄して「最新」に切り替える（カード・ダイアログを引っ込める）。
+     * v2.5.11: さらに、前回の確認・試行から2分以上経っていれば最新カタログを自動で確認し、
+     *   新着があればボタンを押さなくても更新カードを出す。
      */
     fun onResume(context: Context) {
         runCatching {
             val appContext = context.applicationContext ?: context
             loadFromPrefsIfNeeded(appContext)
             reconcileAndPersist(appContext)
+            autoCheckIfDue(appContext)
         }
+    }
+
+    /** v2.5.11: スロットルの範囲内なら何もしない自動チェック。 */
+    private fun autoCheckIfDue(context: Context) {
+        if (_state.value.checking) return
+        val now = System.currentTimeMillis()
+        if (!UpdateCachePolicy.shouldAutoRefresh(_state.value.lastCheckedAtMs, lastAttemptAtMs, now)) return
+        startCheck(context)
     }
 
     /**
@@ -186,6 +202,7 @@ object UpdateRepository {
 
     private fun startCheck(context: Context) {
         if (!inFlight.compareAndSet(false, true)) return
+        lastAttemptAtMs = System.currentTimeMillis()
         _state.value = _state.value.copy(checking = true)
         scope.launch {
             try {

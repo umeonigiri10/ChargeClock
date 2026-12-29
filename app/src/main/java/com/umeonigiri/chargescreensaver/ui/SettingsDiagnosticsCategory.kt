@@ -50,6 +50,11 @@ import com.umeonigiri.chargescreensaver.audio.VisualizerDiagnostics
 import com.umeonigiri.chargescreensaver.data.BatteryMonitor
 import com.umeonigiri.chargescreensaver.data.DreamRotationDiagnostics
 import com.umeonigiri.chargescreensaver.data.DreamRotationSnapshot
+import com.umeonigiri.chargescreensaver.data.UpdateCheckResult
+import com.umeonigiri.chargescreensaver.data.UpdateCheckScheduler
+import com.umeonigiri.chargescreensaver.data.UpdateDiagnostics
+import com.umeonigiri.chargescreensaver.data.UpdateNotification
+import com.umeonigiri.chargescreensaver.data.UpdateRepository
 import com.umeonigiri.chargescreensaver.lyrics.LyricsCacheFiles
 import com.umeonigiri.chargescreensaver.lyrics.LyricsDiagnostics
 import com.umeonigiri.chargescreensaver.service.MediaControlDiagnostics
@@ -90,6 +95,10 @@ internal fun DiagnosticsCategory(
 
     Spacer(modifier = Modifier.height(16.dp))
     DreamRotationDiagnosticsCard(realAllowLandscape = realAllowLandscape)
+
+    // v2.5.11: 更新チェック（JobScheduler）と更新通知の診断＋通知テスト。
+    Spacer(modifier = Modifier.height(16.dp))
+    UpdateCheckDiagnosticsCard()
 
     Spacer(modifier = Modifier.height(16.dp))
     MediaDiagnosticsCard()
@@ -850,3 +859,229 @@ private fun DreamRotationDiagnosticsCard(realAllowLandscape: Boolean) {
         )
     }
 }
+
+/**
+ * v2.5.11: 更新チェック（バックグラウンドの JobScheduler）と更新通知の診断。
+ *
+ * 新しい版が出ても通知が来ないとき・更新カードが出ないときに、実機のスクリーンショットだけで
+ * 原因を切り分けられるようにする:
+ *  - ジョブの予約状態（未予約 / 予約済み・間隔・再起動後も継続・ネット条件）と直近の予約結果
+ *  - 最終バックグラウンド実行時刻と結果（新着あり / 新着なし / エラー / 権限拒否 / 通知OFF / 通知済み）
+ *  - 通知の設定（アプリ内 ON/OFF・POST_NOTIFICATIONS・端末の通知・チャンネル重要度）
+ *  - 通知済みの versionCode
+ *  - 「通知テスト」ボタン（本物と同じ `updates` チャンネルでテスト通知を1件出す）
+ *  - 「通知を許可する」「端末の通知設定を開く」ボタン
+ */
+@Composable
+private fun UpdateCheckDiagnosticsCard() {
+    val colorScheme = MaterialTheme.colorScheme
+    val haptics = currentSettingHaptics()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val updateState by UpdateRepository.state.collectAsState()
+
+    var runtimePermission by remember { mutableStateOf(UpdateNotification.hasRuntimePermission(context)) }
+    var osEnabled by remember { mutableStateOf(UpdateNotification.areNotificationsEnabled(context)) }
+    var notifyEnabled by remember { mutableStateOf(UpdateNotification.isEnabled(context)) }
+    var jobStatus by remember { mutableStateOf(UpdateCheckScheduler.pendingStatus(context)) }
+    var diag by remember { mutableStateOf(UpdateDiagnostics.snapshot(context)) }
+    var notifiedCode by remember { mutableIntStateOf(UpdateNotification.lastNotifiedVersionCode(context)) }
+    var notifiedName by remember { mutableStateOf(UpdateNotification.lastNotifiedVersionName(context)) }
+    var channelImportance by remember { mutableStateOf(UpdateNotification.channelImportance(context)) }
+    var testMessage by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        runCatching {
+            runtimePermission = UpdateNotification.hasRuntimePermission(context)
+            osEnabled = UpdateNotification.areNotificationsEnabled(context)
+            notifyEnabled = UpdateNotification.isEnabled(context)
+            jobStatus = UpdateCheckScheduler.pendingStatus(context)
+            diag = UpdateDiagnostics.snapshot(context)
+            notifiedCode = UpdateNotification.lastNotifiedVersionCode(context)
+            notifiedName = UpdateNotification.lastNotifiedVersionName(context)
+            channelImportance = UpdateNotification.channelImportance(context)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        refresh()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun postTest() {
+        val posted = UpdateNotification.notifyTest(context)
+        refresh()
+        testMessage = if (posted) {
+            "テスト通知を送りました。通知シェード（画面上端から引き下げ）に出ていれば OS 側は正常です"
+        } else {
+            "通知を送れませんでした。端末設定 → アプリ → ChargeClock Dev → 通知 を確認してください"
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        refresh()
+        if (granted) {
+            postTest()
+        } else {
+            testMessage = "通知が許可されませんでした。端末設定 → アプリ → ChargeClock Dev → 通知 から許可してください"
+        }
+    }
+
+    fun sendTestNotification() {
+        haptics.click()
+        refresh()
+        if (!UpdateNotification.hasRuntimePermission(context)) {
+            testMessage = null
+            runCatching { permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+            return
+        }
+        postTest()
+    }
+
+    val lastRunText = if (diag.lastRunAtMs > 0L) formatUpdateDiagTime(diag.lastRunAtMs) else "まだありません"
+    val foundVersion = diag.lastFoundVersionName?.let { name ->
+        val code = diag.lastFoundVersionCode
+        if (code != null) "v$name ($code)" else "v$name"
+    }
+    val notifyStateText = when {
+        !notifyEnabled -> "OFF"
+        !runtimePermission -> "ON・通知の許可なし"
+        !osEnabled -> "ON・端末で通知OFF"
+        else -> "ON・許可済み"
+    }
+    val channelText = channelImportance?.let { importance ->
+        when (importance) {
+            android.app.NotificationManager.IMPORTANCE_NONE -> "なし（ブロック中）"
+            android.app.NotificationManager.IMPORTANCE_MIN -> "最小"
+            android.app.NotificationManager.IMPORTANCE_LOW -> "低"
+            android.app.NotificationManager.IMPORTANCE_DEFAULT -> "既定"
+            android.app.NotificationManager.IMPORTANCE_HIGH -> "高"
+            else -> "重要度 $importance"
+        }
+    } ?: "未作成（最初の通知・通知テストで作成）"
+    val notifiedText = if (!notifiedName.isNullOrBlank() || notifiedCode > 0) {
+        "v${notifiedName.orEmpty()} (${notifiedCode})"
+    } else {
+        "まだ通知していません"
+    }
+    val inAppResultText = when (updateState.lastResult) {
+        UpdateCheckResult.UPDATE_AVAILABLE ->
+            "アップデートあり v${updateState.available?.versionName.orEmpty()}".trim()
+        UpdateCheckResult.UP_TO_DATE -> "最新です"
+        UpdateCheckResult.FAILED -> "確認できませんでした（通信・解析エラー）"
+        null -> "まだ確認していません"
+    }
+
+    SettingsGroupCard(title = "更新チェック・通知診断") {
+        SettingInfoRow(
+            title = "ジョブ予約: ${UpdateCheckScheduler.describeStatus(jobStatus)}",
+            subtitle = "直近の予約結果: ${UpdateDiagnostics.scheduleResultLabel(diag.lastScheduleResult)}" +
+                if (diag.lastScheduleAtMs > 0L) "（${formatUpdateDiagTime(diag.lastScheduleAtMs)}）" else ""
+        )
+        DiagnosticsDivider()
+        SettingInfoRow(
+            title = "最終バックグラウンド実行: $lastRunText",
+            subtitle = "結果: ${UpdateDiagnostics.outcomeLabel(diag.lastOutcome)}" +
+                (foundVersion?.let { "（$it）" } ?: "")
+        )
+        DiagnosticsDivider()
+        SettingInfoRow(
+            title = "通知済みの版: $notifiedText",
+            subtitle = "同じ版（または古い版）は二度通知しません。"
+        )
+        DiagnosticsDivider()
+        SettingInfoRow(
+            title = "更新の通知: $notifyStateText",
+            subtitle = "通知チャンネル「アプリの更新」: $channelText"
+        )
+        DiagnosticsDivider()
+        SettingInfoRow(
+            title = "アプリ内の最終確認: " +
+                if (updateState.lastCheckedAtMs > 0L) {
+                    formatUpdateDiagTime(updateState.lastCheckedAtMs)
+                } else {
+                    "まだありません"
+                },
+            subtitle = "結果: $inAppResultText"
+        )
+        DiagnosticsDivider()
+        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            FilledTonalButton(
+                onClick = { sendTestNotification() },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Text("通知テスト", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (!runtimePermission) {
+                Spacer(modifier = Modifier.height(6.dp))
+                FilledTonalButton(
+                    onClick = {
+                        haptics.click()
+                        runCatching {
+                            permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Text("通知を許可する", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (!osEnabled) {
+                Spacer(modifier = Modifier.height(6.dp))
+                FilledTonalButton(
+                    onClick = {
+                        haptics.click()
+                        runCatching {
+                            val intent = android.content.Intent(
+                                android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                            ).apply {
+                                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Text("端末の通知設定を開く", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            testMessage?.let { message ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = message,
+                    color = colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            }
+        }
+        Text(
+            text = "通知が来ないとき: ①ジョブ予約が「未予約」ならジョブが消えています（アプリを開き直すと再登録）。" +
+                "②最終実行が古いままなら端末の省電力で止まっています（端末設定 → アプリ → ChargeClock Dev → 電池 → 制限なし）。" +
+                "③「通知の許可なし」「端末で通知OFF」なら通知テストで OS 側かどうかを確認できます。",
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+    }
+}
+
+private fun formatUpdateDiagTime(ms: Long): String =
+    java.text.SimpleDateFormat("M/d HH:mm", Locale.JAPAN).format(java.util.Date(ms))

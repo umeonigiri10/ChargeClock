@@ -270,11 +270,19 @@ object CatalogJsonParser {
     }.getOrNull()
 }
 
-/** 自動チェックの間隔（前回チェックからこの時間は通信しない）。 */
+/**
+ * 設定トップを開いたとき・アプリへ戻ったときの自動更新確認のスロットル。
+ *
+ * v2.5.11: それまでは 6時間キャッシュ（[AUTO_CHECK_INTERVAL_MS] = 6時間）で、新しい版が出ていても
+ * 「更新を確認」ボタンを押すまで設定トップに更新カードが出なかった（依頼「最新版が出ててもボタンおして
+ * 読み込まないと最新版が表示されない」）。そこで、開いたとき・戻ったときの自動確認は
+ * **2分の短いスロットル**にして、新着があればボタンなしで即座に更新カードを出す。
+ * 手動の「更新を確認」（[UpdateRepository.checkNow]）はこれまでどおりスロットルを無視して即時確認する。
+ */
 object UpdateCachePolicy {
 
-    /** 6時間。 */
-    const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
+    /** 開いたとき・戻ったときに自動でカタログを取りに行く最短間隔（v2.5.11: 6時間 → 2分）。 */
+    const val AUTO_CHECK_INTERVAL_MS = 2L * 60L * 1000L
 
     /**
      * 自動チェックしてよいか。未チェック（0以下）・時計が戻ったときは true、
@@ -288,6 +296,23 @@ object UpdateCachePolicy {
         if (lastCheckedAtMs <= 0L) return true
         if (nowMs < lastCheckedAtMs) return true
         return nowMs - lastCheckedAtMs >= intervalMs
+    }
+
+    /**
+     * v2.5.11: 最後に確認できた時刻（[lastCheckedAtMs]）と最後に確認を試みた時刻（[lastAttemptAtMs]）の
+     * うち新しい方から [intervalMs] 経っていれば true。失敗が続くときも試行のたびに間隔が空き、
+     * 復帰のたびに通信し続けない。
+     */
+    fun shouldAutoRefresh(
+        lastCheckedAtMs: Long,
+        lastAttemptAtMs: Long,
+        nowMs: Long,
+        intervalMs: Long = AUTO_CHECK_INTERVAL_MS
+    ): Boolean {
+        val anchor = maxOf(lastCheckedAtMs, lastAttemptAtMs)
+        if (anchor <= 0L) return true
+        if (nowMs < anchor) return true
+        return nowMs - anchor >= intervalMs
     }
 }
 

@@ -240,13 +240,30 @@ class UpdateCheckerTest {
     // ---- UpdateCachePolicy ----
 
     @Test
-    fun `自動チェックは未確認か6時間経過のときだけ行う`() {
+    fun `自動チェックは未確認か2分経過のときだけ行う`() {
+        // v2.5.11: 6時間 → 2分（開いたとき・戻ったときに新着を自動で出すため）。
         val now = 10_000_000_000L
         assertTrue(UpdateCachePolicy.shouldAutoCheck(0L, now))
-        assertFalse(UpdateCachePolicy.shouldAutoCheck(now - 5 * 60 * 60 * 1000L, now))
-        assertTrue(UpdateCachePolicy.shouldAutoCheck(now - 6 * 60 * 60 * 1000L, now))
+        assertFalse(UpdateCachePolicy.shouldAutoCheck(now - 60 * 1000L, now))
+        assertTrue(UpdateCachePolicy.shouldAutoCheck(now - 2 * 60 * 1000L, now))
         assertTrue(UpdateCachePolicy.shouldAutoCheck(now + 1_000L, now)) // 時計が戻った
-        assertEquals(6 * 60 * 60 * 1000L, UpdateCachePolicy.AUTO_CHECK_INTERVAL_MS)
+        assertEquals(2 * 60 * 1000L, UpdateCachePolicy.AUTO_CHECK_INTERVAL_MS)
+    }
+
+    @Test
+    fun `スロットルは最後の確認と最後の試行の新しい方から2分経ったら自動確認する`() {
+        val now = 10_000_000_000L
+        val twoMin = UpdateCachePolicy.AUTO_CHECK_INTERVAL_MS
+        // 未確認・未試行はすぐ確認する
+        assertTrue(UpdateCachePolicy.shouldAutoRefresh(0L, 0L, now))
+        // 1分前に確認できていれば見送り、2分経過で確認する
+        assertFalse(UpdateCachePolicy.shouldAutoRefresh(now - 60_000L, 0L, now))
+        assertTrue(UpdateCachePolicy.shouldAutoRefresh(now - twoMin, 0L, now))
+        // 失敗しても試行時刻で間隔を空ける（確認時刻は古いままでも連続で通信しない）
+        assertFalse(UpdateCachePolicy.shouldAutoRefresh(now - 10 * 60 * 60 * 1000L, now - 30_000L, now))
+        assertTrue(UpdateCachePolicy.shouldAutoRefresh(now - 10 * 60 * 60 * 1000L, now - twoMin, now))
+        // 時計が戻ったら確認する
+        assertTrue(UpdateCachePolicy.shouldAutoRefresh(now + 1_000L, 0L, now))
     }
 
     // ---- UpdateInfo のキャッシュ ----

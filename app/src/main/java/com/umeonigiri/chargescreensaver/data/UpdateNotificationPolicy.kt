@@ -18,6 +18,10 @@ object UpdateNotificationPolicy {
     const val BODY_FALLBACK = "タップして更新"
     const val BODY_MAX_CHARS = 80
 
+    /** v2.5.11: 診断画面の「通知テスト」で出す通知のタイトルと本文（同じ `updates` チャンネル）。 */
+    const val TEST_TITLE = "通知テスト（ChargeClock Dev）"
+    const val TEST_BODY = "この通知が見えていれば、ChargeClock Dev の通知は OS 側で届いています。"
+
     /** 通知タイトル（例: `ChargeClock Dev v2.5.6 が利用可能です`）。 */
     fun title(versionName: String): String = "ChargeClock Dev v$versionName が利用可能です"
 

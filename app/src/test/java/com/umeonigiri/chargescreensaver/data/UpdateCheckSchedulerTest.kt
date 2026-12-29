@@ -335,6 +335,41 @@ class UpdateCheckSchedulerTest {
         )
     }
 
+    // ---- v2.5.11: 診断（予約状態と予約結果の記録） ----
+
+    @Test
+    fun `pendingStatus は未予約なら scheduled=false で 予約後は15分おき persisted=true`() {
+        val context = app()
+        val scheduler = jobScheduler(context)
+        UpdateCheckScheduler.cancel(context)
+
+        val before = UpdateCheckScheduler.pendingStatus(context)
+        assertFalse(before.scheduled)
+
+        UpdateCheckScheduler.schedule(context)
+
+        val after = UpdateCheckScheduler.pendingStatus(context)
+        assertTrue(after.scheduled)
+        assertEquals(15L, after.intervalMinutes)
+        assertEquals(true, after.persisted)
+        assertEquals(JobInfo.NETWORK_TYPE_ANY, after.networkType)
+    }
+
+    @Test
+    fun `schedule は直近の予約結果を診断へ記録する`() {
+        val context = app()
+        val scheduler = jobScheduler(context)
+        UpdateCheckScheduler.cancel(context)
+        context.getSharedPreferences("chargeclock_update_diag", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        val result = UpdateCheckScheduler.schedule(context)
+
+        val snap = UpdateDiagnostics.snapshot(context)
+        assertEquals(result.name, snap.lastScheduleResult)
+        assertTrue(snap.lastScheduleAtMs > 0L)
+    }
+
     @Test
     fun `旧版の1時間おきで登録済みのジョブも15分おきへ差し替える`() {
         val context = app()

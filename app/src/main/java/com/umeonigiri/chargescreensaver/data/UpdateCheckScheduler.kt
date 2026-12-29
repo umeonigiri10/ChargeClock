@@ -77,16 +77,59 @@ object UpdateCheckScheduler {
     }
 
     /** 同じ内容の定期ジョブを登録する（すでに persisted で登録済みなら触らない）。 */
-    fun schedule(context: Context): ScheduleResult = runCatching {
+    fun schedule(context: Context): ScheduleResult {
+        val appContext = context.applicationContext ?: context
+        val result = runCatching {
+            val scheduler =
+                appContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
+                    ?: return@runCatching fail("JobScheduler を取得できない（jobId=$JOB_ID）")
+            scheduleWith(appContext, AndroidJobHandle(scheduler))
+        }.getOrElse { error ->
+            // 予約まわりの失敗でアプリの起動を止めない。
+            Log.w(TAG, "更新確認ジョブの予約中に例外（無視して続行。jobId=$JOB_ID）", error)
+            ScheduleResult.FAILED
+        }
+        // v2.5.11: 診断画面で「予約が成功したか」を確かめられるよう、直近の予約結果を残す。
+        runCatching { UpdateDiagnostics.recordScheduleResult(appContext, result) }
+        return result
+    }
+
+    /** v2.5.11: 診断画面に出す、いま JobScheduler に予約されているジョブの状態。 */
+    data class PendingJobStatus(
+        val scheduled: Boolean,
+        val intervalMinutes: Long? = null,
+        val persisted: Boolean? = null,
+        val networkType: Int? = null
+    )
+
+    /** v2.5.11: 登録済みの定期ジョブを JobScheduler から読み取る（予約されていなければ scheduled=false）。 */
+    fun pendingStatus(context: Context): PendingJobStatus = runCatching {
         val appContext = context.applicationContext ?: context
         val scheduler =
             appContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
-                ?: return@runCatching fail("JobScheduler を取得できない（jobId=$JOB_ID）")
-        scheduleWith(appContext, AndroidJobHandle(scheduler))
-    }.getOrElse { error ->
-        // 予約まわりの失敗でアプリの起動を止めない。
-        Log.w(TAG, "更新確認ジョブの予約中に例外（無視して続行。jobId=$JOB_ID）", error)
-        ScheduleResult.FAILED
+                ?: return@runCatching PendingJobStatus(false)
+        val job = scheduler.getPendingJob(JOB_ID) ?: return@runCatching PendingJobStatus(false)
+        PendingJobStatus(
+            scheduled = true,
+            intervalMinutes = job.intervalMillis / 60_000L,
+            persisted = job.isPersisted,
+            networkType = job.networkType
+        )
+    }.getOrDefault(PendingJobStatus(false))
+
+    /** v2.5.11: ジョブ予約状態の日本語表現（診断画面用）。 */
+    fun describeStatus(status: PendingJobStatus): String {
+        if (!status.scheduled) return "未予約（アプリを開き直すと再登録します）"
+        val interval = status.intervalMinutes ?: 0L
+        val persisted = if (status.persisted == true) "再起動後も継続" else "再起動で消える"
+        val network = when (status.networkType) {
+            JobInfo.NETWORK_TYPE_ANY -> "ネット接続時"
+            JobInfo.NETWORK_TYPE_UNMETERED -> "Wi-Fi 接続時"
+            JobInfo.NETWORK_TYPE_NONE -> "ネット接続不要"
+            null -> "条件不明"
+            else -> "ネット条件あり"
+        }
+        return "予約済み（${interval}分おき・$persisted・$network）"
     }
 
     /**
@@ -218,10 +261,17 @@ object UpdateBackgroundCheck {
         cancellation: UpdateHttpCancellation? = null
     ): UpdateInfo? = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
-        val info = UpdateFetcher.fetchCancellable(cancellation) ?: return@withContext null
+        val appContext = context.applicationContext ?: context
+        val info = UpdateFetcher.fetchCancellable(cancellation)
+        if (info == null) {
+            // v2.5.11: 通信・解析の失敗も診断に残す（以前は何も記録されず前回の結果のままだった）。
+            runCatching {
+                UpdateDiagnostics.recordBackgroundRun(appContext, UpdateBackgroundOutcome.FETCH_FAILED)
+            }
+            return@withContext null
+        }
         currentCoroutineContext().ensureActive()
         if (cancellation?.isCancelled == true) throw CancellationException("update check cancelled")
-        val appContext = context.applicationContext ?: context
         runCatching { applyResult(appContext, info) }.getOrNull()
     }
 
@@ -231,7 +281,21 @@ object UpdateBackgroundCheck {
         }
         UpdateRepository.applyBackgroundResult(appContext, available)
         if (available != null) {
-            UpdateNotification.notifyIfNew(appContext, available)
+            // v2.5.11: 通知を出せたか・出せなかった理由（OFF / 権限なし / 通知済み / 失敗）も残す。
+            val outcome = UpdateNotification.notifyIfNewDetailed(appContext, available)
+            UpdateDiagnostics.recordBackgroundRun(
+                appContext,
+                UpdateDiagnostics.fromNotifyOutcome(outcome),
+                available.versionName,
+                available.versionCode
+            )
+        } else {
+            UpdateDiagnostics.recordBackgroundRun(
+                appContext,
+                UpdateBackgroundOutcome.UP_TO_DATE,
+                info.versionName,
+                info.versionCode
+            )
         }
         return available
     }

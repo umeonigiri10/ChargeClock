@@ -1,5 +1,6 @@
 package com.umeonigiri.chargescreensaver
 
+import android.Manifest
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -10,8 +11,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -51,6 +54,7 @@ import com.umeonigiri.chargescreensaver.data.SettingsSync
 import com.umeonigiri.chargescreensaver.data.TrackTiming
 import com.umeonigiri.chargescreensaver.data.TrackTimingStore
 import com.umeonigiri.chargescreensaver.data.UpdateCheckScheduler
+import com.umeonigiri.chargescreensaver.data.UpdateNotification
 import com.umeonigiri.chargescreensaver.data.UpdateNotificationPolicy
 import com.umeonigiri.chargescreensaver.data.UpdateRepository
 import com.umeonigiri.chargescreensaver.data.WidgetId
@@ -143,6 +147,21 @@ class MainActivity : ComponentActivity() {
         handleUpdateNotificationIntent(intent)
 
         setContent {
+            // v2.5.11: 更新の通知は既定 ON だが、Android 13+ の POST_NOTIFICATIONS を
+            //   一度も求めていなかった（設定のスイッチを触らない限り未許可のまま、バックグラウンドの
+            //   通知が静かにスキップされていた）。アプリを開いたときに未許可なら許可を求める。
+            val updateNotifyPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { }
+            LaunchedEffect(Unit) {
+                if (UpdateNotification.isEnabled(this@MainActivity) &&
+                    !UpdateNotification.hasRuntimePermission(this@MainActivity)
+                ) {
+                    runCatching {
+                        updateNotifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            }
             // v2.5.5: 更新通知のタップで開いたときは、プレビューを閉じて設定トップの更新ダイアログへ進める。
             val openUpdateRequest by openUpdateRequests.collectAsState()
             // v1.4.8: 本番（DreamService）と疑似（プレビュー）で設定を分けて持つ

@@ -89,7 +89,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -640,11 +639,8 @@ internal fun ScreensaverWidgetCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                HorizontalDivider(
-                                    modifier = Modifier.fillMaxWidth(0.92f),
-                                    thickness = 1.dp,
-                                    color = subtleColor
-                                )
+                                // v2.5.11: 音楽カード上部のうっすら細い水平線（依頼「音楽カードの上の方に
+                                //   謎の横棒があるけどそれ消してほしい」）は削除した。
                                 Spacer(modifier = Modifier.height(12.dp))
                                 MediaSection(
                                     media = media,
@@ -685,11 +681,7 @@ internal fun ScreensaverWidgetCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                HorizontalDivider(
-                                    modifier = Modifier.fillMaxWidth(0.92f),
-                                    thickness = 1.dp,
-                                    color = subtleColor
-                                )
+                                // v2.5.11: 音楽カード上部の水平線は削除（仮の音楽カードも同じ）。
                                 Spacer(modifier = Modifier.height(12.dp))
                                 MediaSection(
                                     media = PreviewDummyMedia,
