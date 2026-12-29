@@ -8,7 +8,13 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      upload_artifact:
+        description: "Actions Artifact（アカウント全体 0.5GB の保存枠を消費）にも Debug APK をアップロードする"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,13 +64,21 @@ jobs:
           echo "apk_size=$(stat -c '%s' "$APK")" >> "$GITHUB_OUTPUT"
           {
             echo "### Development Debug APK (not a public release)"
-            echo "- Artifact: \`$(basename "$APK")\` ($(stat -c '%s' "$APK") bytes)"
+            echo "- APK: \\`$(basename "$APK")\\` ($(stat -c '%s' "$APK") bytes)"
+            echo "- Actions Artifact への保存: 手動実行で upload_artifact=true のときだけ実行（既定はアカウント全体 0.5GB の保存枠を消費しないようスキップ）"
             echo "- This build is for internal development checks only."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Artifact はリポジトリ内のコラボレーターだけが取得できる開発用の一時保存先です
       # （Release ではないため、公開ページや一般向けダウンロード経路は作られません）。
+      # v2.5.14: GitHub Actions の Artifact 保存枠（GitHub Free はアカウント全体で 0.5 GB）を
+      #   使い切っていると upload-artifact が
+      #   「Artifact storage quota has been hit. Unable to upload any new artifacts.」で失敗する。
+      #   通常の push では実行せず、手動実行（workflow_dispatch）で upload_artifact=true の
+      #   ときだけアップロードする（本家 charge-screensaver の Build Android APK と同じ方針）。
       - name: Upload development Debug APK artifact
+        if: ${{ inputs.upload_artifact == true }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: chargeclock-dev-debug-apk
