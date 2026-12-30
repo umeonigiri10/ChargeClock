@@ -399,9 +399,11 @@ private fun MediaOperationDiagnosticsCard() {
     val snapshot by MediaOperationDiagnostics.snapshot.collectAsState()
     val notifications by MediaOperationDiagnostics.notifications.collectAsState()
     val leftButtonLog by MediaOperationDiagnostics.leftButtonLog.collectAsState()
+    // v2.5.22: シャッフル・リピートの実状態（アイコン判定）が変わったときも診断を取り直す。
+    val playerModes by MediaSessionHolder.playerModes.collectAsState()
 
-    // 画面を開いたときと、曲・再生状態・ログが変わったあとに取り直す。
-    LaunchedEffect(media.packageName, media.isPlaying, log.size, leftButtonLog.size) {
+    // 画面を開いたときと、曲・再生状態・ログ・実状態が変わったあとに取り直す。
+    LaunchedEffect(media.packageName, media.isPlaying, log.size, leftButtonLog.size, playerModes) {
         runCatching { MediaSessionHolder.captureDiagnostics() }
     }
 

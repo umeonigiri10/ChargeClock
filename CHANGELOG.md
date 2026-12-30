@@ -3,6 +3,11 @@
 ChargeClock の主な変更履歴です。公開準備用のドラフトであり、日付・表現は公開前に整える必要があります。
 細かな内部変更・テストのみの変更は省略しています。完全な履歴は開発本家（Private）にあります。
 
+## v2.5.22
+
+- **プレーヤー左端のシャッフル／リピートの表示を、再生中アプリの「実状態」に同期するように修正**：実機診断（v2.5.21）で、Apple Music（`com.apple.android.music`）は `PlaybackState.customActions` の `icon` リソースIDをシャッフルの ON/OFF で差し替えることが分かりました（`0x7F0806F0` = ON / `0x7F0806EF` = OFF・本人確認で確定）。この値を手がかりに、`onPlaybackStateChanged` などセッションが更新されるたびに実状態（シャッフル ON/OFF・リピート OFF/ALL/ONE）を読み直して `StateFlow` で公開し、プレーヤーモード左端ボタンの色・アイコンへ即時反映します（Apple Music 本体・標準プレーヤー側からの切替にも追従）。判定はアイコンの**リソース名を最優先**で行い（`PackageManager.getResourcesForApplication(pkg).getResourceEntryName(resId)` を `runCatching` で解決し、`shuffle_on` / `shuffle_off` / `shuffle_active` / `shuffle_inactive` / `repeat_one` / `repeat_all` / `repeat_off` 等のトークンで判定）、リソース名で判定できないときだけ Apple Music の既知IDへフォールバックします（他アプリには適用しません）。実状態が取得できている間は ChargeClock 側の自前仮トグル（`mode=1`→`0`）で勝手に反転させず、送信後はセッション更新（＋300ms / 900ms / 2000ms の再読込）で実際のアイコン状態に追従します。実状態が不明な他アプリでは、従来どおり送信成功時に楽観更新する仮トグルへフォールバックします。設定「診断」の「メディア操作（シャッフル・リピート）診断」では、`PlaybackState.customActions` と通知（MediaStyle）アクションの各行に `icon=0x… (name=…)` を表示し、`シャッフル実状態判定: OFF（根拠: …）` / `リピート実状態判定: 不明` の判定行を追加します。
+- versionCode 213
+
 ## v2.5.21
 
 - **プレーヤー左端のシャッフル・リピートを、MediaStyle 通知の「シャッフル」「リピート」ボタンの `PendingIntent` を最優先で送るように修正**：v2.5.20 の実機確認で、Apple Music の `PlaybackState.customActions` トグル（`SHUFFLE` / `REPEAT`）は例外なしで「送信成功」と記録されるのに、本体を開くとシャッフルが反映されていませんでした。Android 標準のメディアプレーヤーがボタンを押したときと完全に同じ経路として、通知リスナーが控えている MediaStyle 通知のボタン `PendingIntent`（`title=シャッフル` / `title=リピート` 等）をまず `.send()` します。通知ボタンが無い、または `.send()` が例外を投げた場合のみ、従来の `PlaybackState.customActions` のトグル（Apple Music の `SHUFFLE` / `REPEAT`）→ `SET_SHUFFLE_MODE` / `SET_REPEAT_MODE`（compat）の順へフォールバックします。1タップにつき成功したルート1回で止めるので二重送信はありません。通知ボタンの判定は `title` の部分一致（「シャッフル」「Shuffle」「リピート」「Repeat」「繰り返し」等）に加え、`title` が空・独自表記のときは通知アクションの `icon` リソース名（`ic_media_shuffle` 等）でも拾います。Activity 種別の `PendingIntent` のときは Android 14 以降のバックグラウンド起動制限に対応するため `ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED` を渡します（Broadcast / Service はそのまま `send()`）。設定「診断」の「メディア操作（シャッフル・リピート）診断」には「通知 PendingIntent の控え（シャッフル・リピート）」を追加し、パッケージごとにシャッフル＝あり/なし・種別（Broadcast / Service / ForegroundService / Activity）・取得時刻を1行で表示します。customActions の一覧には `icon` のリソースIDも表示します。左端ボタンログの `ルート=notificationIntent` は従来どおり記録します。

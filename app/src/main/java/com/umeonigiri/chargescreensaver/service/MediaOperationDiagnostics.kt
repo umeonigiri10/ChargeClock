@@ -38,7 +38,9 @@ object MediaOperationDiagnostics {
         val name: String,
         val extrasKeys: List<String>,
         /** v2.5.21: `CustomAction.icon` のリソースID（0 は未設定）。ON/OFFでアイコンが差し替わるアプリの手がかり。 */
-        val iconId: Int = 0
+        val iconId: Int = 0,
+        /** v2.5.22: `CustomAction.icon` のリソース名（`getResourceEntryName` で解決。できなければ空）。 */
+        val iconName: String = ""
     )
 
     /**
@@ -57,7 +59,11 @@ object MediaOperationDiagnostics {
     /** 通知アクション 1件分。 */
     data class NotificationActionRow(
         val title: String,
-        val hasActionIntent: Boolean
+        val hasActionIntent: Boolean,
+        /** v2.5.22: 通知アクションの `icon` のリソースID（0 は未設定）。 */
+        val iconId: Int = 0,
+        /** v2.5.22: 通知アクションの `icon` のリソース名（解決できなければ空）。 */
+        val iconName: String = ""
     )
 
     /** MediaStyle 通知 1件分のアクション一覧。 */
@@ -80,7 +86,13 @@ object MediaOperationDiagnostics {
         val shuffleRepeatExtras: List<String>,
         val fromToken: Boolean,
         val isActive: Boolean,
-        val readError: String? = null
+        val readError: String? = null,
+        /** v2.5.22: customAction の icon から判定したシャッフルの実状態と根拠。 */
+        val shuffleVerdict: ShuffleActualState = ShuffleActualState.UNKNOWN,
+        val shuffleEvidence: String = "",
+        /** v2.5.22: customAction の icon から判定したリピートの実状態と根拠。 */
+        val repeatVerdict: RepeatActualState = RepeatActualState.UNKNOWN,
+        val repeatEvidence: String = ""
     )
 
     /** ある時点で取り直したスナップショット。 */
@@ -213,7 +225,9 @@ object MediaOperationDiagnostics {
             add("    ・[${index + 1}] action=${action.action.ifBlank { "（空）" }}")
             add("       name=${action.name.ifBlank { "（なし）" }}")
             if (action.iconId != 0) {
-                add("       icon=${hexActions(action.iconId.toLong())}")
+                // v2.5.22: リソースIDに加えて、解決できたアイコンリソース名を並べる。
+                val namePart = if (action.iconName.isNotBlank()) " (name=${action.iconName})" else ""
+                add("       icon=${MediaModeControl.iconIdHex(action.iconId)}$namePart")
             }
             add(
                 "       extras=" + if (action.extrasKeys.isEmpty()) {
@@ -223,6 +237,15 @@ object MediaOperationDiagnostics {
                 }
             )
         }
+        // v2.5.22: アイコンから判定した実状態と根拠を1行ずつ。
+        add(
+            "  シャッフル実状態判定: ${MediaModeControl.shuffleActualLabel(row.shuffleVerdict)}" +
+                if (row.shuffleEvidence.isNotBlank()) "（根拠: ${row.shuffleEvidence}）" else ""
+        )
+        add(
+            "  リピート実状態判定: ${MediaModeControl.repeatActualLabel(row.repeatVerdict)}" +
+                if (row.repeatEvidence.isNotBlank()) "（根拠: ${row.repeatEvidence}）" else ""
+        )
         add(
             "  MediaController.extras のキー: " +
                 if (row.controllerExtrasKeys.isEmpty()) "（なし）" else row.controllerExtrasKeys.joinToString(", ")
@@ -249,9 +272,16 @@ object MediaOperationDiagnostics {
             add("  ${row.packageName}: ${row.actions.size}件")
             if (row.actions.isEmpty()) add("    ・アクションなし")
             row.actions.forEachIndexed { index, action ->
+                // v2.5.22: 通知アクションも icon のリソースIDと解決できたリソース名を並べる。
+                val iconPart = if (action.iconId != 0) {
+                    " / icon=${MediaModeControl.iconIdHex(action.iconId)}" +
+                        if (action.iconName.isNotBlank()) " (name=${action.iconName})" else ""
+                } else {
+                    ""
+                }
                 add(
                     "    ・[${index + 1}] title=${action.title.ifBlank { "（タイトルなし）" }} / " +
-                        "actionIntent=${if (action.hasActionIntent) "あり" else "なし"}"
+                        "actionIntent=${if (action.hasActionIntent) "あり" else "なし"}$iconPart"
                 )
             }
         }

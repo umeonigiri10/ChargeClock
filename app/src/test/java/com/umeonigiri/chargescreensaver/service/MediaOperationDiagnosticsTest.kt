@@ -302,4 +302,102 @@ class MediaOperationDiagnosticsTest {
         MediaOperationDiagnostics.clearLeftButtonLog()
         assertTrue(MediaOperationDiagnostics.leftButtonLog.value.isEmpty())
     }
+
+    // ---- v2.5.22: リソース名と実状態判定の表示 ----
+
+    @Test
+    fun `v2522 customActionのiconにリソース名と実状態判定を出す`() {
+        val entries = listOf(
+            MediaModeControl.ModeActionEntry(
+                action = "com.apple.android.music.playback.action.SHUFFLE",
+                name = "シャッフル",
+                iconId = 0x7F0806EF,
+                iconName = "shuffle_off"
+            )
+        )
+        val shuffleVerdict = MediaModeControl.resolveShuffleState(entries, "com.apple.android.music")
+        val repeatVerdict = MediaModeControl.resolveRepeatState(entries, "com.apple.android.music")
+        assertEquals(ShuffleActualState.OFF, shuffleVerdict.state)
+        assertEquals("リソース名 shuffle_off", shuffleVerdict.evidence)
+        assertEquals(RepeatActualState.UNKNOWN, repeatVerdict.state)
+
+        val row = MediaOperationDiagnostics.SessionRow(
+            packageName = "com.apple.android.music",
+            stateCode = 3,
+            actions = 0L,
+            customActions = listOf(
+                MediaOperationDiagnostics.CustomActionRow(
+                    action = "com.apple.android.music.playback.action.SHUFFLE",
+                    name = "シャッフル",
+                    extrasKeys = emptyList(),
+                    iconId = 0x7F0806EF,
+                    iconName = "shuffle_off"
+                )
+            ),
+            controllerExtrasKeys = emptyList(),
+            playbackExtrasKeys = emptyList(),
+            shuffleRepeatExtras = emptyList(),
+            fromToken = false,
+            isActive = true,
+            shuffleVerdict = shuffleVerdict.state,
+            shuffleEvidence = shuffleVerdict.evidence,
+            repeatVerdict = repeatVerdict.state,
+            repeatEvidence = repeatVerdict.evidence
+        )
+        val text = MediaOperationDiagnostics.sessionReportLines(row).joinToString("\n")
+        assertTrue(text.contains("icon=0x7F0806EF (name=shuffle_off)"))
+        assertTrue(text.contains("シャッフル実状態判定: OFF（根拠: リソース名 shuffle_off）"))
+        assertTrue(text.contains("リピート実状態判定: 不明（根拠: 対象の customAction なし）"))
+
+        // 根拠が空なら括弧を付けず、名前が取れない icon は ID だけを出す。
+        val bare = row.copy(
+            customActions = listOf(
+                MediaOperationDiagnostics.CustomActionRow(
+                    action = "com.apple.android.music.playback.action.SHUFFLE",
+                    name = "シャッフル",
+                    extrasKeys = emptyList(),
+                    iconId = 0x7F0806F0
+                )
+            ),
+            shuffleVerdict = ShuffleActualState.ON,
+            shuffleEvidence = "",
+            repeatVerdict = RepeatActualState.UNKNOWN,
+            repeatEvidence = ""
+        )
+        val bareText = MediaOperationDiagnostics.sessionReportLines(bare).joinToString("\n")
+        assertTrue(bareText.contains("icon=0x7F0806F0\n"))
+        assertTrue(bareText.contains("シャッフル実状態判定: ON\n"))
+        assertTrue(bareText.contains("リピート実状態判定: 不明\n"))
+    }
+
+    @Test
+    fun `v2522 通知アクションのiconのリソースIDと名前を出す`() {
+        val report = MediaOperationDiagnostics.notificationReportLines(
+            listOf(
+                MediaOperationDiagnostics.NotificationRow(
+                    packageName = "com.apple.android.music",
+                    actions = listOf(
+                        MediaOperationDiagnostics.NotificationActionRow(
+                            title = "シャッフル",
+                            hasActionIntent = true,
+                            iconId = 0x7F0806E0,
+                            iconName = "ic_shuffle_on"
+                        ),
+                        MediaOperationDiagnostics.NotificationActionRow(
+                            title = "",
+                            hasActionIntent = true,
+                            iconId = 0x7F0806E1
+                        ),
+                        MediaOperationDiagnostics.NotificationActionRow(
+                            title = "一時停止",
+                            hasActionIntent = true
+                        )
+                    )
+                )
+            )
+        ).joinToString("\n")
+        assertTrue(report.contains("title=シャッフル / actionIntent=あり / icon=0x7F0806E0 (name=ic_shuffle_on)"))
+        assertTrue(report.contains("title=（タイトルなし） / actionIntent=あり / icon=0x7F0806E1"))
+        assertTrue(report.endsWith("title=一時停止 / actionIntent=あり"))
+    }
 }

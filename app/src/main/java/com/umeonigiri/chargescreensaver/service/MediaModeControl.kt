@@ -114,8 +114,15 @@ object MediaModeControl {
     /**
      * v2.5.20: PlaybackState.customActions の1件を、Android の型を持たない形に写したもの。
      * [action] が `CustomAction.action`、[name] が表示名（`CustomAction.name`）。
+     * v2.5.22: [iconId] が `CustomAction.icon` のリソースID、[iconName] がそのリソース名
+     * （`getResourceEntryName` で解決。解決できなければ空）。
      */
-    data class ModeActionEntry(val action: String, val name: String)
+    data class ModeActionEntry(
+        val action: String,
+        val name: String,
+        val iconId: Int = 0,
+        val iconName: String = ""
+    )
 
     /** 「シャッフル」「Shuffle」とみなす表示名（前後空白除去・小文字で比較）。 */
     private val SHUFFLE_NAMES = setOf("シャッフル", "shuffle")
@@ -277,7 +284,196 @@ object MediaModeControl {
      */
     fun modeKindFromButton(title: String, iconName: String): PlayerModeKind? =
         modeKindFromButtonTitle(title) ?: modeKindFromIconName(iconName)
+
+    // ---- v2.5.22: 実状態（customAction の icon）からの判定 --------------------------------
+
+    /**
+     * v2.5.22: Apple Music のパッケージ名。
+     * 実機診断（v2.5.21）で分かった既知アイコンIDのフォールバックは、このアプリにだけ当てる。
+     */
+    const val APPLE_MUSIC_PACKAGE = "com.apple.android.music"
+
+    /**
+     * v2.5.22: リソース名を解決できないときだけ使う Apple Music の既知アイコンID。
+     *
+     * 2026-12-30 の実機診断＋本人確認で確定した対応：
+     *  - [APPLE_KNOWN_SHUFFLE_ON_ICON_ID] = Apple Music 本体 ON（シャッフル中）
+     *  - [APPLE_KNOWN_SHUFFLE_OFF_ICON_ID] = Apple Music 本体 OFF
+     *
+     * アプリのアップデートでIDがズレる可能性があるため、**リソース名の判定を最優先**にし、
+     * リソース名が取れない・判別語に当たらないときの安全なフォールバックとしてだけ使う。
+     */
+    const val APPLE_KNOWN_SHUFFLE_ON_ICON_ID: Int = 0x7F0806F0
+    const val APPLE_KNOWN_SHUFFLE_OFF_ICON_ID: Int = 0x7F0806EF
+
+    /** リソース名をトークン（英数字の連なり）へ分ける。Android のリソース名は `a-z0-9_` のみ。 */
+    private fun iconNameTokens(iconName: String): List<String> =
+        iconName.trim().lowercase(Locale.US)
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.isNotEmpty() }
+
+    /** アイコン名の「オン」を表す語（トークン単位・例: shuffle_on / shuffle_active）。 */
+    private val ON_ICON_TOKENS = setOf(
+        "on", "active", "activated", "selected", "enabled", "true", "checked"
+    )
+
+    /** アイコン名の「オフ」を表す語（トークン単位・例: shuffle_off / shuffle_disabled）。 */
+    private val OFF_ICON_TOKENS = setOf(
+        "off", "inactive", "deactivated", "unselected", "disabled", "false", "unchecked", "normal", "none"
+    )
+
+    /** リピート「1曲」を表す語（トークン単位・例: repeat_one）。 */
+    private val REPEAT_ONE_TOKENS = setOf("one", "1", "single")
+
+    /** リピート「全曲（オン）」を表す語（トークン単位・例: repeat_all / repeat_on）。 */
+    private val REPEAT_ALL_TOKENS = setOf(
+        "all", "on", "active", "activated", "selected", "enabled", "true", "checked"
+    )
+
+    /**
+     * v2.5.22: シャッフルのアイコンリソース名から実状態（ON / OFF）を判定する。
+     *
+     * 例: `shuffle_on` → ON、`shuffle_off` → OFF、`ic_media_shuffle_active` → ON、
+     * `shuffle_disabled` → OFF。`shuffle` を含まない名前・状態を表す語が無い名前
+     * （`ic_shuffle` だけ等）・オンとオフの両方の語を含む名前は UNKNOWN。
+     */
+    fun shuffleStateFromIconName(iconName: String): ShuffleActualState {
+        val lower = iconName.trim().lowercase(Locale.US)
+        if (lower.isEmpty() || !lower.contains("shuffle")) return ShuffleActualState.UNKNOWN
+        val tokens = iconNameTokens(lower)
+        val on = tokens.any { it in ON_ICON_TOKENS }
+        val off = tokens.any { it in OFF_ICON_TOKENS }
+        return when {
+            on && !off -> ShuffleActualState.ON
+            off && !on -> ShuffleActualState.OFF
+            else -> ShuffleActualState.UNKNOWN
+        }
+    }
+
+    /**
+     * v2.5.22: リピートのアイコンリソース名から実状態（OFF / ALL / ONE）を判定する。
+     *
+     * 例: `repeat_off` → OFF、`repeat_all` → ALL、`repeat_one` → ONE、`loop_one` → ONE、
+     * `repeat_on` → ALL、`repeat_one_on` → ONE。`repeat` / `loop` を含まない名前・
+     * 状態を表す語が無い名前（`ic_repeat` だけ等）は UNKNOWN。
+     */
+    fun repeatStateFromIconName(iconName: String): RepeatActualState {
+        val lower = iconName.trim().lowercase(Locale.US)
+        if (lower.isEmpty() || (!lower.contains("repeat") && !lower.contains("loop"))) {
+            return RepeatActualState.UNKNOWN
+        }
+        val tokens = iconNameTokens(lower)
+        val off = tokens.any { it in OFF_ICON_TOKENS }
+        val one = tokens.any { it in REPEAT_ONE_TOKENS }
+        val all = tokens.any { it in REPEAT_ALL_TOKENS }
+        return when {
+            off -> RepeatActualState.OFF
+            one -> RepeatActualState.ONE
+            all -> RepeatActualState.ALL
+            else -> RepeatActualState.UNKNOWN
+        }
+    }
+
+    /** アイコンIDを診断表示用の16進数（`0x7F0806EF` 形式・大文字）にする。 */
+    fun iconIdHex(iconId: Int): String = "0x" + iconId.toLong().toString(16).uppercase(Locale.US)
+
+    /** v2.5.22: シャッフルの実状態判定の結果と根拠。 */
+    data class ShuffleVerdict(
+        val state: ShuffleActualState = ShuffleActualState.UNKNOWN,
+        val evidence: String = ""
+    )
+
+    /** v2.5.22: リピートの実状態判定の結果と根拠。 */
+    data class RepeatVerdict(
+        val state: RepeatActualState = RepeatActualState.UNKNOWN,
+        val evidence: String = ""
+    )
+
+    /** 判定できなかったときの根拠（どの customAction の icon を見たか）。 */
+    private fun unknownIconEvidence(entry: ModeActionEntry): String = buildList {
+        if (entry.iconId != 0) add("icon=${iconIdHex(entry.iconId)}")
+        if (entry.iconName.isNotBlank()) add("name=${entry.iconName}")
+    }.joinToString(", ").ifEmpty { "icon 未設定" }
+
+    /**
+     * v2.5.22: PlaybackState.customActions の一覧から、シャッフルの実状態を判定する。
+     *
+     * 1. シャッフル用の customAction の `icon` リソース名を最優先で判定する。
+     * 2. リソース名で判定できない・取れないときだけ、Apple Music の既知アイコンID
+     *    （[APPLE_KNOWN_SHUFFLE_ON_ICON_ID] / [APPLE_KNOWN_SHUFFLE_OFF_ICON_ID]）を見る。
+     * 3. どちらも当てはまらなければ UNKNOWN（他アプリは仮トグルへフォールバック）。
+     */
+    fun resolveShuffleState(
+        entries: List<ModeActionEntry>,
+        packageName: String = ""
+    ): ShuffleVerdict {
+        val index = findShuffleActionIndex(entries)
+            ?: return ShuffleVerdict(ShuffleActualState.UNKNOWN, "対象の customAction なし")
+        val entry = entries[index]
+        val fromName = shuffleStateFromIconName(entry.iconName)
+        if (fromName != ShuffleActualState.UNKNOWN) {
+            return ShuffleVerdict(fromName, "リソース名 ${entry.iconName}")
+        }
+        if (packageName.equals(APPLE_MUSIC_PACKAGE, ignoreCase = true)) {
+            when (entry.iconId) {
+                APPLE_KNOWN_SHUFFLE_ON_ICON_ID -> return ShuffleVerdict(
+                    ShuffleActualState.ON,
+                    "Apple Music 既知ID ${iconIdHex(entry.iconId)}（リソース名では判定できず）"
+                )
+                APPLE_KNOWN_SHUFFLE_OFF_ICON_ID -> return ShuffleVerdict(
+                    ShuffleActualState.OFF,
+                    "Apple Music 既知ID ${iconIdHex(entry.iconId)}（リソース名では判定できず）"
+                )
+            }
+        }
+        return ShuffleVerdict(
+            ShuffleActualState.UNKNOWN,
+            "判定できるアイコン名・既知IDではない（${unknownIconEvidence(entry)}）"
+        )
+    }
+
+    /**
+     * v2.5.22: PlaybackState.customActions の一覧から、リピートの実状態を判定する。
+     * シャッフルと同じくリソース名の判定を最優先する（リピートの既知IDは未確認のため持たない）。
+     */
+    fun resolveRepeatState(
+        entries: List<ModeActionEntry>,
+        packageName: String = ""
+    ): RepeatVerdict {
+        val index = findRepeatActionIndex(entries)
+            ?: return RepeatVerdict(RepeatActualState.UNKNOWN, "対象の customAction なし")
+        val entry = entries[index]
+        val fromName = repeatStateFromIconName(entry.iconName)
+        if (fromName != RepeatActualState.UNKNOWN) {
+            return RepeatVerdict(fromName, "リソース名 ${entry.iconName}")
+        }
+        return RepeatVerdict(
+            RepeatActualState.UNKNOWN,
+            "判定できるアイコン名ではない（${unknownIconEvidence(entry)}）"
+        )
+    }
+
+    /** 診断・ログ用のシャッフル実状態のラベル（ON / OFF / 不明）。 */
+    fun shuffleActualLabel(state: ShuffleActualState): String = when (state) {
+        ShuffleActualState.ON -> "ON"
+        ShuffleActualState.OFF -> "OFF"
+        ShuffleActualState.UNKNOWN -> "不明"
+    }
+
+    /** 診断・ログ用のリピート実状態のラベル（OFF / ALL / ONE / 不明）。 */
+    fun repeatActualLabel(state: RepeatActualState): String = when (state) {
+        RepeatActualState.ALL -> "ALL"
+        RepeatActualState.ONE -> "ONE"
+        RepeatActualState.OFF -> "OFF"
+        RepeatActualState.UNKNOWN -> "不明"
+    }
 }
+
+/** v2.5.22: リソース名・既知IDから判定したシャッフルの実状態。 */
+enum class ShuffleActualState { UNKNOWN, OFF, ON }
+
+/** v2.5.22: リソース名から判定したリピートの実状態。 */
+enum class RepeatActualState { UNKNOWN, OFF, ALL, ONE }
 
 /** v2.5.20: シャッフル・リピートの種類。 */
 enum class PlayerModeKind(val displayName: String) {
@@ -324,18 +520,33 @@ data class PlayerModePlan(
 }
 
 /**
- * v2.5.18: 再生中アプリのシャッフル・リピートの状態（画面表示用）。
+ * v2.5.18 → v2.5.22: 再生中アプリのシャッフル・リピートの状態（画面表示用）。
  *
- * Android 標準の `PlaybackState` にはシャッフル・リピートの値が載らないため、このアプリが
- * 最後に送った値をパッケージごとに覚えておく（[packageName] が変わったら初期値に戻して扱う）。
- * 対応を宣言していないアプリへ送ったときは更新しない（実際に切り替わったか分からないため）。
+ * v2.5.22 からは、再生中アプリの `PlaybackState.customActions` の `icon`（リソース名優先・
+ * Apple Music は既知IDも）から判定した**実状態**（[shuffleActual] / [repeatActual]）を持ち、
+ * 画面の左端ボタンの表示（[shuffleEnabled] / [repeatMode]）は実状態を優先する。
+ * 実状態が UNKNOWN のアプリでは、従来どおり最後に送った値（仮トグル）を表示する。
  */
 data class PlayerModeState(
     val packageName: String = "",
+    /** 画面表示用のシャッフル状態（実状態が分かればそれ、UNKNOWN なら仮トグル）。 */
     val shuffleEnabled: Boolean = false,
-    val repeatMode: Int = MediaModeControl.REPEAT_MODE_NONE
+    /** 画面表示用のリピート状態（実状態が分かればそれ、UNKNOWN なら仮トグル）。 */
+    val repeatMode: Int = MediaModeControl.REPEAT_MODE_NONE,
+    /** v2.5.22: 判定した実状態（UNKNOWN なら仮トグルに従う）。 */
+    val shuffleActual: ShuffleActualState = ShuffleActualState.UNKNOWN,
+    val repeatActual: RepeatActualState = RepeatActualState.UNKNOWN,
+    /** v2.5.22: 判定の根拠（診断・ログ用）。 */
+    val shuffleEvidence: String = "",
+    val repeatEvidence: String = ""
 ) {
     /** 表示中の曲のアプリ [pkg] に対する状態を取り出す（別のアプリなら初期値）。 */
     fun forPackage(pkg: String): PlayerModeState =
         if (pkg.isNotEmpty() && pkg == packageName) this else PlayerModeState(packageName = pkg)
+
+    /** v2.5.22: シャッフルの実状態が分かっているか。 */
+    val shuffleIsActual: Boolean get() = shuffleActual != ShuffleActualState.UNKNOWN
+
+    /** v2.5.22: リピートの実状態が分かっているか。 */
+    val repeatIsActual: Boolean get() = repeatActual != RepeatActualState.UNKNOWN
 }

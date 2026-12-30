@@ -116,6 +116,16 @@ object MediaSessionHolder {
     /** シークを送ってから位置を確かめるまでの待ち（診断ログ用・v1.3.6）。 */
     private const val SEEK_FIRST_MS = 800L
 
+    /**
+     * v2.5.22: シャッフル・リピートを送ったあと、実状態（customActions の icon）を読み直すまでの待ち。
+     * `onPlaybackStateChanged` のコールバックが遅い・来ないアプリでも、左端ボタンの表示が
+     * 実際のアイコンの状態に追従できるようにするための保険。
+     */
+    private val MODE_STATE_REFRESH_DELAYS_MS = longArrayOf(300L, 900L, 2000L)
+
+    /** v2.5.22: 送信後の実状態読み直し用。 */
+    private val modeStateRefreshRunnable = Runnable { updateFromController() }
+
     /** 送った操作が効いたかを確かめるための予約。 */
     private var pendingCommand: PendingCommand? = null
 
@@ -589,7 +599,9 @@ object MediaSessionHolder {
         seekReport = null
         mainHandler.removeCallbacks(verifyRunnable)
         mainHandler.removeCallbacks(seekReportRunnable)
+        mainHandler.removeCallbacks(modeStateRefreshRunnable)
         resetArtGrace()
+        _playerModes.value = PlayerModeState()
         _state.value = MediaInfoState(hasPermission = hasPermission, isActive = false)
     }
 
@@ -622,6 +634,10 @@ object MediaSessionHolder {
             artTracker.invalidate()
             cancelArtRetries()
             resetArtGrace()
+            // v2.5.22: セッションが消えたら、実状態の判定も持ち越さない。
+            if (_playerModes.value != PlayerModeState()) {
+                _playerModes.value = PlayerModeState()
+            }
             _state.value = _state.value.copy(
                 hasPermission = true,
                 isActive = false,
@@ -639,6 +655,13 @@ object MediaSessionHolder {
         // そのときに表示を消すと、曲名が一瞬消えて戻るので、直前の表示をそのまま維持する。
         if (metadata == null && playback == null && _state.value.isActive) {
             return
+        }
+
+        // v2.5.22: セッションの更新（曲切替・通知操作・Apple Music 本体や標準プレーヤーでの切替）の
+        //   たびに、customActions の icon からシャッフル・リピートの実状態を読み直して
+        //   左端ボタンの表示を同期する。
+        if (playback != null) {
+            updatePlayerModesFromPlayback(packageNameOf(controller), playback)
         }
 
         val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
@@ -1073,12 +1096,7 @@ object MediaSessionHolder {
         nextCompatMode: Int
     ): ModeSendOutcome {
         val customActions = runCatching { playback?.customActions }.getOrNull().orEmpty()
-        val entries = customActions.map { action ->
-            MediaModeControl.ModeActionEntry(
-                action = runCatching { action.action }.getOrNull().orEmpty(),
-                name = runCatching { action.name?.toString() }.getOrNull().orEmpty()
-            )
-        }
+        val entries = modeActionEntries(pkg, playback)
         val actions = runCatching { playback?.actions ?: 0L }.getOrDefault(0L)
         val notificationIntent = MediaNotificationActions.modeIntentFor(pkg, kind)
         val plan = MediaModeControl.planPlayerModeSend(
@@ -1177,78 +1195,194 @@ object MediaSessionHolder {
         }
 
     /**
-     * v2.5.18 → v2.5.21: 再生中アプリのシャッフルを切り替える。
+     * v2.5.22: 再生中アプリのシャッフルを切り替える。
      *
      * まず MediaStyle 通知の「シャッフル」ボタンの PendingIntent を送り、無い／失敗時だけ
      * PlaybackState.customActions の独自トグル（Apple Music の SHUFFLE）→ 従来の compat へ落とす。
-     * 状態を返さないアプリでも押すたびにトグルできるよう、画面のハイライトは
-     * 送信成功時に楽観更新する（オフ → オン）。
+     *
+     * v2.5.22: `PlaybackState.customActions` の `icon` から実状態（ON/OFF）が分かるときは、
+     * それを基準に次の値を決め、送信後は楽観的に反転させずにセッション更新（と短時間の
+     * 読み直し）で実際のアイコンの状態に追従させる。実状態が不明なアプリだけ、従来どおり
+     * 送信成功時に楽観更新する（仮トグル）。
      */
     fun toggleShuffle() {
         val state = _state.value
         val target = commandTargets(state).firstOrNull()
         val pkg = target?.let { packageOf(it) } ?: state.packageName
-        val prev = _playerModes.value
-        val sameSession = pkg.isNotEmpty() && prev.packageName == pkg
         if (target == null) {
             MediaControlLog.record("シャッフル → セッションなし")
             return
         }
-        val currentOn = sameSession && prev.shuffleEnabled
+        val playback = runCatching { target.playbackState }.getOrNull()
+        // 押した瞬間のセッションから実状態を読み直してから、次の値を決める。
+        updatePlayerModesFromPlayback(pkg, playback)
+        val prev = _playerModes.value
+        val actualKnown = prev.shuffleIsActual
+        val currentOn = prev.shuffleEnabled
         val nextOn = MediaModeControl.nextShuffleOn(currentOn)
         val nextMode = MediaModeControl.nextShuffleMode(currentOn)
-        val playback = runCatching { target.playbackState }.getOrNull()
         val outcome = dispatchPlayerMode(PlayerModeKind.SHUFFLE, target, playback, pkg, nextMode)
         val label = "シャッフル ${if (nextOn) "オン" else "オフ"}"
         val routeName = outcome.route?.logNameFor(PlayerModeKind.SHUFFLE)
+        val beforeText = if (actualKnown) {
+            "判定前の実状態=${MediaModeControl.shuffleActualLabel(prev.shuffleActual)}（${prev.shuffleEvidence.ifBlank { "根拠なし" }}）"
+        } else {
+            "実状態=不明（仮トグル）"
+        }
         MediaControlLog.record(
-            "$label → $pkg [ルート=${routeName ?: "なし"}] ${outcome.detail}"
+            "$label → $pkg [ルート=${routeName ?: "なし"}] ${outcome.detail}（$beforeText）"
         )
         MediaOperationDiagnostics.recordLeftButton(
-            "$label(mode=$nextMode) → $pkg / ルート=${routeName ?: "なし"} / 結果=${outcome.detail}"
+            "$label(mode=$nextMode) → $pkg / ルート=${routeName ?: "なし"} / 結果=${outcome.detail} / $beforeText"
         )
-        if (outcome.updateHighlight) {
-            _playerModes.value = PlayerModeState(
+        if (actualKnown) {
+            // 実状態が取得できている間は、画面の表示を勝手に反転させない（実状態と逆にしない）。
+            // セッションが更新されたら updateFromController → updatePlayerModesFromPlayback が
+            // 新しいアイコンを読み、表示が実状態に追従する。
+            scheduleModeStateRefresh()
+        } else if (outcome.updateHighlight) {
+            _playerModes.value = prev.copy(
                 packageName = pkg,
-                shuffleEnabled = nextOn,
-                repeatMode = if (sameSession) prev.repeatMode else MediaModeControl.REPEAT_MODE_NONE
+                shuffleEnabled = nextOn
             )
         }
     }
 
     /**
-     * v2.5.18 → v2.5.21: 再生中アプリのリピートを切り替える。
+     * v2.5.18 → v2.5.22: 再生中アプリのリピートを切り替える。
      * シャッフルと同じく通知の「リピート」ボタンの PendingIntent を最優先し、
      * 無い／失敗時だけ customActions のトグル（REPEAT）→ compat へ落とす。
+     * 実状態（OFF/ALL/ONE）が分かるときは表示を実状態に任せ、送信後は再読込で追従させる。
      */
     fun cycleRepeat() {
         val state = _state.value
         val target = commandTargets(state).firstOrNull()
         val pkg = target?.let { packageOf(it) } ?: state.packageName
-        val prev = _playerModes.value
-        val sameSession = pkg.isNotEmpty() && prev.packageName == pkg
         if (target == null) {
             MediaControlLog.record("リピート → セッションなし")
             return
         }
-        val currentMode = if (sameSession) prev.repeatMode else MediaModeControl.REPEAT_MODE_NONE
-        val nextMode = MediaModeControl.nextRepeatMode(currentMode)
         val playback = runCatching { target.playbackState }.getOrNull()
+        updatePlayerModesFromPlayback(pkg, playback)
+        val prev = _playerModes.value
+        val actualKnown = prev.repeatIsActual
+        val currentMode = prev.repeatMode
+        val nextMode = MediaModeControl.nextRepeatMode(currentMode)
         val outcome = dispatchPlayerMode(PlayerModeKind.REPEAT, target, playback, pkg, nextMode)
         val label = MediaModeControl.repeatLabel(nextMode)
         val routeName = outcome.route?.logNameFor(PlayerModeKind.REPEAT)
+        val beforeText = if (actualKnown) {
+            "判定前の実状態=${MediaModeControl.repeatActualLabel(prev.repeatActual)}（${prev.repeatEvidence.ifBlank { "根拠なし" }}）"
+        } else {
+            "実状態=不明（仮トグル）"
+        }
         MediaControlLog.record(
-            "$label → $pkg [ルート=${routeName ?: "なし"}] ${outcome.detail}"
+            "$label → $pkg [ルート=${routeName ?: "なし"}] ${outcome.detail}（$beforeText）"
         )
         MediaOperationDiagnostics.recordLeftButton(
-            "$label(mode=$nextMode) → $pkg / ルート=${routeName ?: "なし"} / 結果=${outcome.detail}"
+            "$label(mode=$nextMode) → $pkg / ルート=${routeName ?: "なし"} / 結果=${outcome.detail} / $beforeText"
         )
-        if (outcome.updateHighlight) {
-            _playerModes.value = PlayerModeState(
+        if (actualKnown) {
+            scheduleModeStateRefresh()
+        } else if (outcome.updateHighlight) {
+            _playerModes.value = prev.copy(
                 packageName = pkg,
-                shuffleEnabled = if (sameSession) prev.shuffleEnabled else false,
                 repeatMode = nextMode
             )
+        }
+    }
+
+    /**
+     * v2.5.22: PlaybackState.customActions を、アイコンID・解決したリソース名つきの一覧にする。
+     * リソース名は `PackageManager.getResourcesForApplication(pkg).getResourceEntryName(resId)`
+     * で解決し、取れない場合は空のまま（既知IDフォールバックは [MediaModeControl] 側で行う）。
+     */
+    private fun modeActionEntries(pkg: String, playback: PlaybackState?): List<MediaModeControl.ModeActionEntry> {
+        val customActions = runCatching { playback?.customActions }.getOrNull().orEmpty()
+        return customActions.map { action ->
+            val iconId = runCatching { action.icon }.getOrDefault(0)
+            MediaModeControl.ModeActionEntry(
+                action = runCatching { action.action }.getOrNull().orEmpty(),
+                name = runCatching { action.name?.toString() }.getOrNull().orEmpty(),
+                iconId = iconId,
+                iconName = resourceEntryName(pkg, iconId)
+            )
+        }
+    }
+
+    /** v2.5.22: アイコンリソース名の解決結果の控え（同じIDを何度もPackageManagerに聞かない）。 */
+    private val iconNameCache = HashMap<String, String>()
+
+    /**
+     * v2.5.22: リソースIDからアイコンのリソース名（例: `shuffle_on`）を解決する。
+     * 取れないとき（未インストール・リソースが隠れている・IDが0など）は空文字。
+     */
+    private fun resourceEntryName(pkg: String, resId: Int): String {
+        if (pkg.isEmpty() || resId == 0) return ""
+        val key = "$pkg#$resId"
+        iconNameCache[key]?.let { return it }
+        val context = appContext ?: return ""
+        val name = runCatching {
+            context.packageManager.getResourcesForApplication(pkg).getResourceEntryName(resId)
+        }.getOrNull().orEmpty()
+        if (name.isNotEmpty()) {
+            if (iconNameCache.size > 256) iconNameCache.clear()
+            iconNameCache[key] = name
+        }
+        return name
+    }
+
+    /**
+     * v2.5.22: セッションの PlaybackState から、シャッフル・リピートの実状態を判定して
+     * [playerModes] へ反映する。
+     *
+     *  - 実状態が分かった項目は、画面表示（`shuffleEnabled` / `repeatMode`）を実状態に合わせる。
+     *  - 分からない項目は、同じパッケージなら直前の表示（仮トグル）をそのまま残す。
+     *  - 別のパッケージに替わったときは、仮トグルも初期値（オフ・オフ）から始める。
+     */
+    private fun updatePlayerModesFromPlayback(pkg: String, playback: PlaybackState?) {
+        val prevRaw = _playerModes.value
+        val samePackage = pkg.isNotEmpty() && prevRaw.packageName == pkg
+        val prev = if (samePackage) prevRaw else PlayerModeState(packageName = pkg)
+        if (playback == null) {
+            val reset = prev.copy(
+                shuffleActual = ShuffleActualState.UNKNOWN,
+                repeatActual = RepeatActualState.UNKNOWN,
+                shuffleEvidence = "",
+                repeatEvidence = ""
+            )
+            if (reset != prevRaw) _playerModes.value = reset
+            return
+        }
+        val entries = modeActionEntries(pkg, playback)
+        val shuffleVerdict = MediaModeControl.resolveShuffleState(entries, pkg)
+        val repeatVerdict = MediaModeControl.resolveRepeatState(entries, pkg)
+        val next = prev.copy(
+            packageName = pkg,
+            shuffleActual = shuffleVerdict.state,
+            repeatActual = repeatVerdict.state,
+            shuffleEvidence = shuffleVerdict.evidence,
+            repeatEvidence = repeatVerdict.evidence,
+            shuffleEnabled = when (shuffleVerdict.state) {
+                ShuffleActualState.ON -> true
+                ShuffleActualState.OFF -> false
+                ShuffleActualState.UNKNOWN -> prev.shuffleEnabled
+            },
+            repeatMode = when (repeatVerdict.state) {
+                RepeatActualState.ALL -> MediaModeControl.REPEAT_MODE_ALL
+                RepeatActualState.ONE -> MediaModeControl.REPEAT_MODE_ONE
+                RepeatActualState.OFF -> MediaModeControl.REPEAT_MODE_NONE
+                RepeatActualState.UNKNOWN -> prev.repeatMode
+            }
+        )
+        if (next != prevRaw) _playerModes.value = next
+    }
+
+    /** v2.5.22: 送信後の実状態読み直しを予約する（コールバックが来なかったときの保険）。 */
+    private fun scheduleModeStateRefresh() {
+        mainHandler.removeCallbacks(modeStateRefreshRunnable)
+        for (delayMs in MODE_STATE_REFRESH_DELAYS_MS) {
+            mainHandler.postDelayed(modeStateRefreshRunnable, delayMs)
         }
     }
 
@@ -1722,15 +1856,22 @@ object MediaSessionHolder {
             val customActionsResult = runCatching {
                 playback?.customActions.orEmpty().map { action ->
                     val actionExtras = runCatching { action.extras }.getOrNull()
+                    val iconId = runCatching { action.icon }.getOrDefault(0)
                     MediaOperationDiagnostics.CustomActionRow(
                         action = runCatching { action.action }.getOrNull().orEmpty(),
                         name = runCatching { action.name?.toString() }.getOrNull().orEmpty(),
                         extrasKeys = bundleKeys(actionExtras),
                         // v2.5.21: ON/OFF でアイコンが差し替わるアプリの手がかりにリソースIDも控える。
-                        iconId = runCatching { action.icon }.getOrDefault(0)
+                        iconId = iconId,
+                        // v2.5.22: 解決したアイコンリソース名も控える（例: shuffle_on）。
+                        iconName = resourceEntryName(pkg, iconId)
                     )
                 }
             }
+            // v2.5.22: 実状態の判定結果と根拠（リソース名優先・Apple Music は既知IDも）。
+            val modeEntries = modeActionEntries(pkg, playback)
+            val shuffleVerdict = MediaModeControl.resolveShuffleState(modeEntries, pkg)
+            val repeatVerdict = MediaModeControl.resolveRepeatState(modeEntries, pkg)
             val errors = listOfNotNull(
                 playbackResult.exceptionOrNull()?.let { "playbackState: ${describeError(it)}" },
                 controllerExtrasResult.exceptionOrNull()?.let { "controller.extras: ${describeError(it)}" },
@@ -1753,7 +1894,11 @@ object MediaSessionHolder {
                 } else {
                     activePackage.isNotEmpty() && pkg == activePackage
                 },
-                readError = errors.takeIf { it.isNotEmpty() }?.joinToString(" / ")
+                readError = errors.takeIf { it.isNotEmpty() }?.joinToString(" / "),
+                shuffleVerdict = shuffleVerdict.state,
+                shuffleEvidence = shuffleVerdict.evidence,
+                repeatVerdict = repeatVerdict.state,
+                repeatEvidence = repeatVerdict.evidence
             )
         }
         MediaOperationDiagnostics.updateSnapshot(

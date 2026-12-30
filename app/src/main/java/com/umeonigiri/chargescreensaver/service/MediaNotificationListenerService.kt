@@ -279,21 +279,26 @@ class MediaNotificationListenerService : NotificationListenerService() {
         val packageName = sbn.packageName.orEmpty()
         // v2.5.19: シャッフル・リピート診断用に、MediaStyle 通知（MediaSession.Token 付き）の
         //   アクション一覧（title と actionIntent の有無）を控える。icon だけのボタンは title が空になる。
+        // v2.5.22: icon のリソースIDと、解決できたリソース名も控える（例: icon=0x7F0806E0 (name=ic_shuffle_on)）。
+        val iconNameOf: (Int) -> String? = { resId ->
+            runCatching {
+                packageManager.getResourcesForApplication(packageName).getResourceEntryName(resId)
+            }.getOrNull()
+        }
         if (token != null) {
             val actions = notification.actions.orEmpty().map { action ->
+                val iconResId = runCatching { action.icon }.getOrDefault(0)
                 MediaOperationDiagnostics.NotificationActionRow(
                     title = runCatching { action.title?.toString() }.getOrNull().orEmpty(),
-                    hasActionIntent = runCatching { action.actionIntent }.getOrNull() != null
+                    hasActionIntent = runCatching { action.actionIntent }.getOrNull() != null,
+                    iconId = iconResId,
+                    iconName = if (iconResId != 0) iconNameOf(iconResId).orEmpty() else ""
                 )
             }
             MediaOperationDiagnostics.rememberNotification(packageName, actions)
         }
         // v2.5.21: title が空・独自表記のボタンでも icon のリソース名（ic_media_shuffle 等）から拾えるように。
-        MediaNotificationActions.remember(packageName, notification) { resId ->
-            runCatching {
-                packageManager.getResourcesForApplication(packageName).getResourceEntryName(resId)
-            }.getOrNull()
-        }
+        MediaNotificationActions.remember(packageName, notification) { resId -> iconNameOf(resId) }
     }
 
     private fun notificationPreferences(): NotificationPreferences {

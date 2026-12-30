@@ -278,6 +278,147 @@ class MediaModeControlTest {
         )
     }
 
+    // ---- v2.5.22: 実状態（customAction の icon リソース名・Apple Music 既知ID）の判定 ----
+
+    @Test
+    fun `v2522 シャッフルの実状態をアイコンリソース名から判定する`() {
+        assertEquals(ShuffleActualState.ON, MediaModeControl.shuffleStateFromIconName("shuffle_on"))
+        assertEquals(ShuffleActualState.ON, MediaModeControl.shuffleStateFromIconName("ic_media_shuffle_active"))
+        assertEquals(ShuffleActualState.ON, MediaModeControl.shuffleStateFromIconName("ic_shuffle_selected"))
+        assertEquals(ShuffleActualState.ON, MediaModeControl.shuffleStateFromIconName("shuffle_enabled"))
+        assertEquals(ShuffleActualState.OFF, MediaModeControl.shuffleStateFromIconName("shuffle_off"))
+        assertEquals(ShuffleActualState.OFF, MediaModeControl.shuffleStateFromIconName("ic_shuffle_inactive"))
+        assertEquals(ShuffleActualState.OFF, MediaModeControl.shuffleStateFromIconName("shuffle_disabled"))
+        assertEquals(ShuffleActualState.OFF, MediaModeControl.shuffleStateFromIconName("shuffle_normal"))
+        assertEquals(ShuffleActualState.UNKNOWN, MediaModeControl.shuffleStateFromIconName("ic_media_shuffle"))
+        assertEquals(ShuffleActualState.UNKNOWN, MediaModeControl.shuffleStateFromIconName("shuffle_on_off"))
+        assertEquals(ShuffleActualState.UNKNOWN, MediaModeControl.shuffleStateFromIconName("ic_repeat_on"))
+        assertEquals(ShuffleActualState.UNKNOWN, MediaModeControl.shuffleStateFromIconName(""))
+    }
+
+    @Test
+    fun `v2522 リピートの実状態をアイコンリソース名から判定する`() {
+        assertEquals(RepeatActualState.OFF, MediaModeControl.repeatStateFromIconName("repeat_off"))
+        assertEquals(RepeatActualState.OFF, MediaModeControl.repeatStateFromIconName("ic_repeat_inactive"))
+        assertEquals(RepeatActualState.ALL, MediaModeControl.repeatStateFromIconName("repeat_all"))
+        assertEquals(RepeatActualState.ALL, MediaModeControl.repeatStateFromIconName("repeat_on"))
+        assertEquals(RepeatActualState.ALL, MediaModeControl.repeatStateFromIconName("ic_loop_all"))
+        assertEquals(RepeatActualState.ALL, MediaModeControl.repeatStateFromIconName("repeat_enabled"))
+        assertEquals(RepeatActualState.ONE, MediaModeControl.repeatStateFromIconName("repeat_one"))
+        assertEquals(RepeatActualState.ONE, MediaModeControl.repeatStateFromIconName("loop_one"))
+        assertEquals(RepeatActualState.ONE, MediaModeControl.repeatStateFromIconName("repeat_one_on"))
+        assertEquals(RepeatActualState.UNKNOWN, MediaModeControl.repeatStateFromIconName("ic_repeat"))
+        assertEquals(RepeatActualState.UNKNOWN, MediaModeControl.repeatStateFromIconName("ic_play_arrow"))
+        assertEquals(RepeatActualState.UNKNOWN, MediaModeControl.repeatStateFromIconName(""))
+    }
+
+    @Test
+    fun `v2522 Apple Musicの既知アイコンIDでシャッフルのONとOFFをフォールバック判定する`() {
+        // 2026-12-30 の実機診断＋本人確認で確定した対応（0x7F0806F0 = ON / 0x7F0806EF = OFF）。
+        assertEquals(0x7F0806F0, MediaModeControl.APPLE_KNOWN_SHUFFLE_ON_ICON_ID)
+        assertEquals(0x7F0806EF, MediaModeControl.APPLE_KNOWN_SHUFFLE_OFF_ICON_ID)
+        assertEquals("0x7F0806F0", MediaModeControl.iconIdHex(MediaModeControl.APPLE_KNOWN_SHUFFLE_ON_ICON_ID))
+        assertEquals("0x7F0806EF", MediaModeControl.iconIdHex(MediaModeControl.APPLE_KNOWN_SHUFFLE_OFF_ICON_ID))
+        assertEquals("ON", MediaModeControl.shuffleActualLabel(ShuffleActualState.ON))
+        assertEquals("OFF", MediaModeControl.shuffleActualLabel(ShuffleActualState.OFF))
+        assertEquals("不明", MediaModeControl.shuffleActualLabel(ShuffleActualState.UNKNOWN))
+        assertEquals("ALL", MediaModeControl.repeatActualLabel(RepeatActualState.ALL))
+        assertEquals("ONE", MediaModeControl.repeatActualLabel(RepeatActualState.ONE))
+        assertEquals("OFF", MediaModeControl.repeatActualLabel(RepeatActualState.OFF))
+        assertEquals("不明", MediaModeControl.repeatActualLabel(RepeatActualState.UNKNOWN))
+
+        fun appleShuffleEntry(iconId: Int, iconName: String = "") = listOf(
+            MediaModeControl.ModeActionEntry(
+                "com.apple.android.music.playback.action.SHUFFLE",
+                "シャッフル",
+                iconId,
+                iconName
+            )
+        )
+        val on = MediaModeControl.resolveShuffleState(appleShuffleEntry(0x7F0806F0), "com.apple.android.music")
+        assertEquals(ShuffleActualState.ON, on.state)
+        assertTrue(on.evidence.contains("既知ID 0x7F0806F0"))
+        val off = MediaModeControl.resolveShuffleState(appleShuffleEntry(0x7F0806EF), "com.apple.android.music")
+        assertEquals(ShuffleActualState.OFF, off.state)
+        assertTrue(off.evidence.contains("既知ID 0x7F0806EF"))
+
+        // リソース名の判定を最優先する（名前で判定できれば既知IDと違っていても名に従う）。
+        val byName = MediaModeControl.resolveShuffleState(
+            appleShuffleEntry(0x7F0806EF, "shuffle_on"),
+            "com.apple.android.music"
+        )
+        assertEquals(ShuffleActualState.ON, byName.state)
+        assertTrue(byName.evidence.contains("リソース名 shuffle_on"))
+
+        // 未知の名前でも Apple Music なら既知IDへフォールバックする。
+        val fallback = MediaModeControl.resolveShuffleState(
+            appleShuffleEntry(0x7F0806F0, "abc_ic_x"),
+            "com.apple.android.music"
+        )
+        assertEquals(ShuffleActualState.ON, fallback.state)
+        assertTrue(fallback.evidence.contains("既知ID"))
+
+        // 既知IDのフォールバックは Apple Music だけ。他アプリや別IDは不明。
+        assertEquals(
+            ShuffleActualState.UNKNOWN,
+            MediaModeControl.resolveShuffleState(appleShuffleEntry(0x7F0806F0), "com.spotify.music").state
+        )
+        val unknownId = MediaModeControl.resolveShuffleState(
+            appleShuffleEntry(0x12345678),
+            "com.apple.android.music"
+        )
+        assertEquals(ShuffleActualState.UNKNOWN, unknownId.state)
+        assertTrue(unknownId.evidence.contains("icon=0x12345678"))
+        // customAction 自体が無ければ不明。
+        assertEquals(
+            ShuffleActualState.UNKNOWN,
+            MediaModeControl.resolveShuffleState(emptyList(), "com.apple.android.music").state
+        )
+
+        // リピートはリソース名で判定できれば状態が出る。未知の名前は不明（既知IDは持たない）。
+        fun appleRepeatEntry(iconId: Int, iconName: String) = listOf(
+            MediaModeControl.ModeActionEntry(
+                "com.apple.android.music.playback.action.REPEAT",
+                "リピート",
+                iconId,
+                iconName
+            )
+        )
+        val repeatUnknown = MediaModeControl.resolveRepeatState(
+            appleRepeatEntry(0x7F0806F1, ""),
+            "com.apple.android.music"
+        )
+        assertEquals(RepeatActualState.UNKNOWN, repeatUnknown.state)
+        val repeatAll = MediaModeControl.resolveRepeatState(
+            appleRepeatEntry(0x7F0806F1, "repeat_all"),
+            "com.apple.android.music"
+        )
+        assertEquals(RepeatActualState.ALL, repeatAll.state)
+        assertTrue(repeatAll.evidence.contains("リソース名 repeat_all"))
+    }
+
+    @Test
+    fun `v2522 実状態を持つPlayerModeStateはパッケージが一致するときだけそのまま返す`() {
+        val state = PlayerModeState(
+            packageName = "com.apple.android.music",
+            shuffleEnabled = true,
+            repeatMode = MediaModeControl.REPEAT_MODE_ONE,
+            shuffleActual = ShuffleActualState.ON,
+            repeatActual = RepeatActualState.ONE,
+            shuffleEvidence = "リソース名 shuffle_on",
+            repeatEvidence = "リソース名 repeat_one"
+        )
+        assertTrue(state.shuffleIsActual)
+        assertTrue(state.repeatIsActual)
+        assertEquals(ShuffleActualState.ON, state.forPackage("com.apple.android.music").shuffleActual)
+        assertEquals("リソース名 shuffle_on", state.forPackage("com.apple.android.music").shuffleEvidence)
+        val other = state.forPackage("com.spotify.music")
+        assertFalse(other.shuffleIsActual)
+        assertFalse(other.repeatIsActual)
+        assertEquals(ShuffleActualState.UNKNOWN, other.shuffleActual)
+        assertEquals("", other.shuffleEvidence)
+    }
+
     @Test
     fun `compatルートのアクション名とextrasキーは既存の定数`() {
         assertEquals(
