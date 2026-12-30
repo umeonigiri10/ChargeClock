@@ -62,6 +62,7 @@ import com.umeonigiri.chargescreensaver.lyrics.LyricsCacheFiles
 import com.umeonigiri.chargescreensaver.lyrics.LyricsDiagnostics
 import com.umeonigiri.chargescreensaver.service.MediaControlDiagnostics
 import com.umeonigiri.chargescreensaver.service.MediaControlLog
+import com.umeonigiri.chargescreensaver.service.MediaNotificationActions
 import com.umeonigiri.chargescreensaver.service.MediaOperationDiagnostics
 import com.umeonigiri.chargescreensaver.service.MediaSessionHolder
 import com.umeonigiri.chargescreensaver.service.describeMediaActions
@@ -443,6 +444,14 @@ private fun MediaOperationDiagnosticsCard() {
             modifier = Modifier.padding(vertical = 4.dp)
         )
         DiagnosticsDivider()
+        // v2.5.21: 通知の PendingIntent の控え状態（シャッフル／リピート＝あり・なし／種別／取得時刻）。
+        DiagnosticSectionLines(
+            lines = MediaOperationDiagnostics.notificationIntentReportLines(
+                MediaNotificationActions.modeIntentStatuses()
+            ),
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+        DiagnosticsDivider()
         DiagnosticSectionLines(
             lines = MediaOperationDiagnostics.leftButtonLogReportLines(leftButtonLog),
             modifier = Modifier.padding(vertical = 4.dp)
@@ -460,7 +469,7 @@ private fun MediaOperationDiagnosticsCard() {
                         clipboard.setPrimaryClip(
                             ClipData.newPlainText(
                                 "ChargeClock Dev メディア操作診断",
-                                MediaOperationDiagnostics.report()
+                                MediaOperationDiagnostics.report(MediaNotificationActions.modeIntentStatuses())
                             )
                         )
                         true

@@ -36,7 +36,22 @@ object MediaOperationDiagnostics {
     data class CustomActionRow(
         val action: String,
         val name: String,
-        val extrasKeys: List<String>
+        val extrasKeys: List<String>,
+        /** v2.5.21: `CustomAction.icon` のリソースID（0 は未設定）。ON/OFFでアイコンが差し替わるアプリの手がかり。 */
+        val iconId: Int = 0
+    )
+
+    /**
+     * v2.5.21: 通知（MediaStyle）から控えているシャッフル／リピートの `PendingIntent` の状態。
+     * [shuffleKind] / [repeatKind] は控えがあれば種別（Broadcast / Service / ForegroundService /
+     * Activity / 不明）、無ければ null。取得時刻は控えた PendingIntent を最初に覚えた時刻（epoch ms）。
+     */
+    data class ModeIntentStatus(
+        val packageName: String,
+        val shuffleKind: String? = null,
+        val repeatKind: String? = null,
+        val shuffleCapturedAtMs: Long = 0L,
+        val repeatCapturedAtMs: Long = 0L
     )
 
     /** 通知アクション 1件分。 */
@@ -197,6 +212,9 @@ object MediaOperationDiagnostics {
         row.customActions.forEachIndexed { index, action ->
             add("    ・[${index + 1}] action=${action.action.ifBlank { "（空）" }}")
             add("       name=${action.name.ifBlank { "（なし）" }}")
+            if (action.iconId != 0) {
+                add("       icon=${hexActions(action.iconId.toLong())}")
+            }
             add(
                 "       extras=" + if (action.extrasKeys.isEmpty()) {
                     "（なし）"
@@ -239,6 +257,33 @@ object MediaOperationDiagnostics {
         }
     }
 
+    /** v2.5.21: 診断の取得時刻（HH:mm:ss）に使う形。0 以下なら「時刻不明」。 */
+    fun formatCapturedTime(epochMs: Long): String {
+        if (epochMs <= 0L) return "時刻不明"
+        return runCatching {
+            java.time.Instant.ofEpochMilli(epochMs)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+        }.getOrDefault("時刻不明")
+    }
+
+    /**
+     * v2.5.21: 通知の `PendingIntent` の控え状態の行（テキスト表示用）。
+     * 1パッケージを1行（シャッフル＝あり/なし・種別・取得時刻／リピート＝あり/なし・種別・取得時刻）。
+     */
+    fun notificationIntentReportLines(rows: List<ModeIntentStatus>): List<String> = buildList {
+        add("■ 通知 PendingIntent の控え（シャッフル・リピート）: ${rows.size}パッケージ")
+        if (rows.isEmpty()) {
+            add("  なし（MediaStyle通知に「シャッフル」/「リピート」ボタンが届くと控えます）")
+        }
+        rows.forEach { row ->
+            fun side(kind: String?, atMs: Long): String =
+                if (kind == null) "なし" else "あり($kind・${formatCapturedTime(atMs)})"
+            add("  ${row.packageName}: シャッフル=${side(row.shuffleKind, row.shuffleCapturedAtMs)} / " +
+                "リピート=${side(row.repeatKind, row.repeatCapturedAtMs)}")
+        }
+    }
+
     /** 左端ボタンのログの行（テキスト表示用）。 */
     fun leftButtonLogReportLines(entries: List<String>): List<String> = buildList {
         add("■ プレーヤー左端ボタンの直近ログ: ${entries.size}件")
@@ -253,7 +298,8 @@ object MediaOperationDiagnostics {
     fun formatReport(
         snapshot: Snapshot,
         notifications: List<NotificationRow>,
-        leftButtonLog: List<String>
+        leftButtonLog: List<String>,
+        notificationIntents: List<ModeIntentStatus> = emptyList()
     ): String = buildString {
         appendLine("== ChargeClock Dev メディア操作（シャッフル・リピート）診断 ==")
         appendLine("取得時刻: ${snapshot.capturedAtText.ifBlank { "不明" }}")
@@ -269,13 +315,16 @@ object MediaOperationDiagnostics {
         appendLine()
         notificationReportLines(notifications).forEach { appendLine(it) }
         appendLine()
+        notificationIntentReportLines(notificationIntents).forEach { appendLine(it) }
+        appendLine()
         leftButtonLogReportLines(leftButtonLog).forEach { appendLine(it) }
     }.trimEnd()
 
     /** いまのスナップショット・通知・ログから、コピー用のテキストを組み立てる。 */
-    fun report(): String = formatReport(
+    fun report(notificationIntents: List<ModeIntentStatus> = emptyList()): String = formatReport(
         snapshot = _snapshot.value,
         notifications = _notifications.value,
-        leftButtonLog = _leftButtonLog.value
+        leftButtonLog = _leftButtonLog.value,
+        notificationIntents = notificationIntents
     )
 }

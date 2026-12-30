@@ -1,5 +1,6 @@
 package com.umeonigiri.chargescreensaver.service
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.ComponentName
@@ -1052,14 +1053,16 @@ object MediaSessionHolder {
     }
 
     /**
-     * v2.5.20: シャッフル／リピートを、アプリが公開している手段の優先順で1回だけ送る。
+     * v2.5.20 → v2.5.21: シャッフル／リピートを、アプリが公開している手段の優先順で1回だけ送る。
      *
      * 優先順位（[MediaModeControl.planPlayerModeSend]）：
-     *  1. `PlaybackState.customActions` のトグル用アクション（Apple Music の SHUFFLE / REPEAT）を
-     *     `sendCustomAction(customAction, null)` で送る（引数なしトグル）。
-     *  2. 無ければ従来の SET_SHUFFLE_MODE / SET_REPEAT_MODE（compat）。
-     *  3. 対応ビットも無く MediaStyle 通知に該当ボタンがあれば、その PendingIntent を送る。
-     *  選んだルートが例外になったときだけ次のルート（通知ボタン → compat）へ進み、
+     *  1. MediaStyle 通知の「シャッフル」/「リピート」ボタンの `PendingIntent` をそのまま送る
+     *     （Android 標準のメディアプレーヤーがボタンを押したときと完全に同じ経路）。
+     *     v2.5.20 の実機確認で customActions のトグルは例外なしで「成功」と記録されるのに
+     *     Apple Music に反映されなかったため、v2.5.21 では通知ボタンを最優先にした。
+     *  2. 通知ボタンが無い、または送信が例外になったときだけ `PlaybackState.customActions` の
+     *     トグル用アクション（Apple Music の SHUFFLE / REPEAT）を `sendCustomAction(action, null)`。
+     *  3. 最後の受け皿として従来の SET_SHUFFLE_MODE / SET_REPEAT_MODE（compat）。
      *  成功した時点で止めるので二重送信にはならない。
      */
     private fun dispatchPlayerMode(
@@ -1085,7 +1088,7 @@ object MediaSessionHolder {
             hasNotificationButton = notificationIntent != null
         )
         val failures = ArrayList<String>()
-        for (route in listOfNotNull(plan.route, plan.fallbackRoute).distinct()) {
+        for (route in plan.routesInOrder) {
             when (route) {
                 PlayerModeRoute.CUSTOM_ACTION_TOGGLE -> {
                     val index = plan.customActionIndex ?: continue
@@ -1105,12 +1108,13 @@ object MediaSessionHolder {
 
                 PlayerModeRoute.NOTIFICATION_INTENT -> {
                     val intent = notificationIntent ?: continue
-                    val result = runCatching { intent.send() }
+                    val intentKind = MediaNotificationActions.modeIntentKind(pkg, kind).ifEmpty { "種別不明" }
+                    val result = sendModeNotificationIntent(intent, isActivityIntent = intentKind == "Activity")
                     val error = result.exceptionOrNull()
                     if (error == null) {
                         return ModeSendOutcome(
                             route = route,
-                            detail = "送信成功（通知の「${kind.displayName}」ボタンを押下）",
+                            detail = "送信成功（通知の「${kind.displayName}」ボタンを押下・$intentKind）",
                             updateHighlight = true
                         )
                     }
@@ -1149,11 +1153,36 @@ object MediaSessionHolder {
     }
 
     /**
-     * v2.5.18 → v2.5.20: 再生中アプリのシャッフルを切り替える。
+     * v2.5.21: 通知ボタンの `PendingIntent` を送る。
      *
-     * Apple Music のように PlaybackState.customActions に独自のトグル（SHUFFLE）を
-     * 公開しているアプリでは、それを引数なしで送る。状態を返さないアプリでも押すたびに
-     * トグルできるよう、画面のハイライトは送信成功時に楽観更新する（オフ → オン）。
+     * Android 14（API 34）以降のバックグラウンドからの PendingIntent 送信制限では、
+     * Activity の PendingIntent は `ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED` を
+     * 付けないと起動が抑えられることがあるため、Activity のときだけ options を渡す。
+     * Broadcast / Service の PendingIntent は通常どおり `send()` でよい。
+     */
+    private fun sendModeNotificationIntent(intent: PendingIntent, isActivityIntent: Boolean): Result<Unit> =
+        runCatching {
+            val context = appContext
+            if (isActivityIntent && context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val options = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                    .toBundle()
+                intent.send(context, 0, null, null, null, null, options)
+            } else {
+                intent.send()
+            }
+            Unit
+        }
+
+    /**
+     * v2.5.18 → v2.5.21: 再生中アプリのシャッフルを切り替える。
+     *
+     * まず MediaStyle 通知の「シャッフル」ボタンの PendingIntent を送り、無い／失敗時だけ
+     * PlaybackState.customActions の独自トグル（Apple Music の SHUFFLE）→ 従来の compat へ落とす。
+     * 状態を返さないアプリでも押すたびにトグルできるよう、画面のハイライトは
+     * 送信成功時に楽観更新する（オフ → オン）。
      */
     fun toggleShuffle() {
         val state = _state.value
@@ -1188,8 +1217,9 @@ object MediaSessionHolder {
     }
 
     /**
-     * v2.5.18 → v2.5.20: 再生中アプリのリピートを切り替える。
-     * シャッフルと同じく customActions のトグル（REPEAT）を優先し、無ければ compat へ。
+     * v2.5.18 → v2.5.21: 再生中アプリのリピートを切り替える。
+     * シャッフルと同じく通知の「リピート」ボタンの PendingIntent を最優先し、
+     * 無い／失敗時だけ customActions のトグル（REPEAT）→ compat へ落とす。
      */
     fun cycleRepeat() {
         val state = _state.value
@@ -1695,7 +1725,9 @@ object MediaSessionHolder {
                     MediaOperationDiagnostics.CustomActionRow(
                         action = runCatching { action.action }.getOrNull().orEmpty(),
                         name = runCatching { action.name?.toString() }.getOrNull().orEmpty(),
-                        extrasKeys = bundleKeys(actionExtras)
+                        extrasKeys = bundleKeys(actionExtras),
+                        // v2.5.21: ON/OFF でアイコンが差し替わるアプリの手がかりにリソースIDも控える。
+                        iconId = runCatching { action.icon }.getOrDefault(0)
                     )
                 }
             }

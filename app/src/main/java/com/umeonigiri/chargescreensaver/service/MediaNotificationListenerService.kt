@@ -288,7 +288,12 @@ class MediaNotificationListenerService : NotificationListenerService() {
             }
             MediaOperationDiagnostics.rememberNotification(packageName, actions)
         }
-        MediaNotificationActions.remember(packageName, notification)
+        // v2.5.21: title が空・独自表記のボタンでも icon のリソース名（ic_media_shuffle 等）から拾えるように。
+        MediaNotificationActions.remember(packageName, notification) { resId ->
+            runCatching {
+                packageManager.getResourcesForApplication(packageName).getResourceEntryName(resId)
+            }.getOrNull()
+        }
     }
 
     private fun notificationPreferences(): NotificationPreferences {
@@ -547,7 +552,12 @@ object MediaNotificationActions {
         val pause: PendingIntent?,
         // v2.5.20: シャッフル・リピートのボタン（Apple Music の MediaStyle 通知など）。
         val shuffle: PendingIntent? = null,
-        val repeat: PendingIntent? = null
+        val repeat: PendingIntent? = null,
+        // v2.5.21: 診断用の控え状態（種別と取得時刻）。
+        val shuffleKind: String? = null,
+        val repeatKind: String? = null,
+        val shuffleCapturedAtMs: Long = 0L,
+        val repeatCapturedAtMs: Long = 0L
     )
 
     private val byPackage = LinkedHashMap<String, Buttons>()
@@ -558,14 +568,19 @@ object MediaNotificationActions {
     /** 再生のボタンとみなす題名。 */
     private val playTitles = setOf("play", "resume", "再生", "再開", "playback")
 
-    /** v2.5.20: シャッフルのボタンとみなす題名（完全一致・小文字）。 */
-    private val shuffleTitles = setOf("shuffle", "シャッフル")
-
-    /** v2.5.20: リピートのボタンとみなす題名（完全一致・小文字）。 */
-    private val repeatTitles = setOf("repeat", "リピート")
-
-    /** 通知からボタンを控える。どのボタンも見つからなければ何もしない。 */
-    fun remember(packageName: String, notification: Notification) {
+    /**
+     * 通知からボタンを控える。どのボタンも見つからなければ何もしない。
+     *
+     * v2.5.21: シャッフル・リピートは title の部分一致（「シャッフル」「Shuffle」「リピート」
+     * 「Repeat」「繰り返し」等・[MediaModeControl.modeKindFromButtonTitle]）で判定し、
+     * title が空や独自の言葉でも [iconNameOf] が返すアイコンリソース名
+     * （例: `ic_media_shuffle`）で拾う。アイコン名の解決は呼び出し側（通知リスナー）が行う。
+     */
+    fun remember(
+        packageName: String,
+        notification: Notification,
+        iconNameOf: (Int) -> String? = { null }
+    ) {
         if (packageName.isEmpty()) return
         var play: PendingIntent? = null
         var pause: PendingIntent? = null
@@ -573,28 +588,115 @@ object MediaNotificationActions {
         var repeat: PendingIntent? = null
         for (action in notification.actions.orEmpty()) {
             val title = action.title?.toString()?.trim()?.lowercase().orEmpty()
-            when {
-                title in pauseTitles -> pause = action.actionIntent
-                title in playTitles -> play = action.actionIntent
-                title in shuffleTitles -> shuffle = action.actionIntent
-                title in repeatTitles -> repeat = action.actionIntent
+            val actionIntent = action.actionIntent
+            if (title in pauseTitles) {
+                pause = actionIntent
+                continue
+            }
+            if (title in playTitles) {
+                play = actionIntent
+                continue
+            }
+            val iconResId = runCatching { action.icon }.getOrDefault(0)
+            val iconName = if (iconResId != 0) {
+                runCatching { iconNameOf(iconResId) }.getOrNull().orEmpty()
+            } else {
+                ""
+            }
+            when (MediaModeControl.modeKindFromButton(title, iconName)) {
+                PlayerModeKind.SHUFFLE -> shuffle = actionIntent
+                PlayerModeKind.REPEAT -> repeat = actionIntent
+                null -> Unit
             }
         }
         // v2.5.20: 同じ通知の更新で一部のボタンが欠けても、直前に控えたボタンは残す。
         val previous = byPackage[packageName]
+        val nowMs = System.currentTimeMillis()
         play = play ?: previous?.play
         pause = pause ?: previous?.pause
+        // v2.5.21: 同じ PendingIntent を控え直したときは取得時刻を保ち、新しくなったときだけ更新する。
+        val shuffleKind = if (shuffle != null) {
+            if (previous?.shuffle === shuffle) previous.shuffleKind ?: pendingIntentKind(shuffle) else pendingIntentKind(shuffle)
+        } else {
+            previous?.shuffleKind
+        }
+        val repeatKind = if (repeat != null) {
+            if (previous?.repeat === repeat) previous.repeatKind ?: pendingIntentKind(repeat) else pendingIntentKind(repeat)
+        } else {
+            previous?.repeatKind
+        }
+        val shuffleCapturedAtMs = if (shuffle != null) {
+            if (previous?.shuffle === shuffle && previous.shuffleCapturedAtMs > 0L) previous.shuffleCapturedAtMs else nowMs
+        } else {
+            previous?.shuffleCapturedAtMs ?: 0L
+        }
+        val repeatCapturedAtMs = if (repeat != null) {
+            if (previous?.repeat === repeat && previous.repeatCapturedAtMs > 0L) previous.repeatCapturedAtMs else nowMs
+        } else {
+            previous?.repeatCapturedAtMs ?: 0L
+        }
         shuffle = shuffle ?: previous?.shuffle
         repeat = repeat ?: previous?.repeat
         if (play == null && pause == null && shuffle == null && repeat == null) return
         byPackage.remove(packageName)
-        byPackage[packageName] = Buttons(play = play, pause = pause, shuffle = shuffle, repeat = repeat)
+        byPackage[packageName] = Buttons(
+            play = play,
+            pause = pause,
+            shuffle = shuffle,
+            repeat = repeat,
+            shuffleKind = shuffleKind,
+            repeatKind = repeatKind,
+            shuffleCapturedAtMs = shuffleCapturedAtMs,
+            repeatCapturedAtMs = repeatCapturedAtMs
+        )
         while (byPackage.size > MAX_PACKAGES) {
             val oldest = byPackage.keys.firstOrNull()
             if (oldest == null) break
             byPackage.remove(oldest)
         }
     }
+
+    /**
+     * v2.5.21: PendingIntent の種別（Broadcast / Service / ForegroundService / Activity）。
+     * `isBroadcast()` 等の種別メソッドは API 35 以降の公開 API。古い OS では「不明」とする。
+     */
+    private fun pendingIntentKind(intent: PendingIntent): String {
+        if (Build.VERSION.SDK_INT < 35) return "不明"
+        return runCatching {
+            when {
+                intent.isBroadcast -> "Broadcast"
+                intent.isForegroundService -> "ForegroundService"
+                intent.isService -> "Service"
+                intent.isActivity -> "Activity"
+                else -> "不明"
+            }
+        }.getOrDefault("不明")
+    }
+
+    /** v2.5.21: 診断用に、控えているシャッフル／リピートの PendingIntent の状態を返す。 */
+    fun modeIntentStatuses(): List<MediaOperationDiagnostics.ModeIntentStatus> =
+        byPackage.map { (packageName, buttons) ->
+            MediaOperationDiagnostics.ModeIntentStatus(
+                packageName = packageName,
+                shuffleKind = if (buttons.shuffle != null) buttons.shuffleKind ?: "不明" else null,
+                repeatKind = if (buttons.repeat != null) buttons.repeatKind ?: "不明" else null,
+                shuffleCapturedAtMs = buttons.shuffleCapturedAtMs,
+                repeatCapturedAtMs = buttons.repeatCapturedAtMs
+            )
+        }
+
+    /** v2.5.21: そのアプリのシャッフル／リピートの PendingIntent の種別（無ければ空）。 */
+    fun modeIntentKind(packageName: String, kind: PlayerModeKind): String {
+        val buttons = byPackage[packageName] ?: return ""
+        return when (kind) {
+            PlayerModeKind.SHUFFLE -> if (buttons.shuffle != null) buttons.shuffleKind ?: "不明" else ""
+            PlayerModeKind.REPEAT -> if (buttons.repeat != null) buttons.repeatKind ?: "不明" else ""
+        }
+    }
+
+    /** v2.5.21: そのボタンが Activity の PendingIntent か（バックグラウンド起動のオプションが要る）。 */
+    fun isActivityModeIntent(packageName: String, kind: PlayerModeKind): Boolean =
+        modeIntentKind(packageName, kind) == "Activity"
 
     /**
      * v2.5.20: そのアプリのシャッフル／リピートボタンの PendingIntent。控えていなければ null。

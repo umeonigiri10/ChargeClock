@@ -149,17 +149,44 @@ class MediaModeControlTest {
     }
 
     @Test
-    fun `Apple MusicはcustomActionトグルを優先し、次のフォールバックを持つ`() {
+    fun `v2521 通知ボタンがあればApple Musicでも通知PendingIntentが最優先で次にcustomActionとcompat`() {
         val plan = MediaModeControl.planPlayerModeSend(
             kind = PlayerModeKind.SHUFFLE,
             entries = appleActions,
             actions = PlaybackBITS_PLAY_PAUSE_SKIP,
             hasNotificationButton = true
         )
-        assertEquals(PlayerModeRoute.CUSTOM_ACTION_TOGGLE, plan.route)
+        assertEquals(PlayerModeRoute.NOTIFICATION_INTENT, plan.route)
         assertEquals(1, plan.customActionIndex)
-        assertEquals(PlayerModeRoute.NOTIFICATION_INTENT, plan.fallbackRoute)
+        assertEquals(
+            listOf(
+                PlayerModeRoute.NOTIFICATION_INTENT,
+                PlayerModeRoute.CUSTOM_ACTION_TOGGLE,
+                PlayerModeRoute.COMPAT_SET_MODE
+            ),
+            plan.routesInOrder
+        )
 
+        val repeatPlan = MediaModeControl.planPlayerModeSend(
+            kind = PlayerModeKind.REPEAT,
+            entries = appleActions,
+            actions = PlaybackBITS_PLAY_PAUSE_SKIP,
+            hasNotificationButton = true
+        )
+        assertEquals(PlayerModeRoute.NOTIFICATION_INTENT, repeatPlan.route)
+        assertEquals(2, repeatPlan.customActionIndex)
+        assertEquals(
+            listOf(
+                PlayerModeRoute.NOTIFICATION_INTENT,
+                PlayerModeRoute.CUSTOM_ACTION_TOGGLE,
+                PlayerModeRoute.COMPAT_SET_MODE
+            ),
+            repeatPlan.routesInOrder
+        )
+    }
+
+    @Test
+    fun `v2521 通知ボタンが無ければcustomActionトグルが先頭でフォールバックはcompat`() {
         val repeatPlan = MediaModeControl.planPlayerModeSend(
             kind = PlayerModeKind.REPEAT,
             entries = appleActions,
@@ -168,49 +195,87 @@ class MediaModeControlTest {
         )
         assertEquals(PlayerModeRoute.CUSTOM_ACTION_TOGGLE, repeatPlan.route)
         assertEquals(2, repeatPlan.customActionIndex)
-        assertEquals(PlayerModeRoute.COMPAT_SET_MODE, repeatPlan.fallbackRoute)
+        assertEquals(
+            listOf(PlayerModeRoute.CUSTOM_ACTION_TOGGLE, PlayerModeRoute.COMPAT_SET_MODE),
+            repeatPlan.routesInOrder
+        )
     }
 
     @Test
-    fun `customActionsが無い非Apple Musicは対応ビットがあれば従来のcompatを送る`() {
+    fun `v2521 customActionsが無いアプリは通知ボタンがあれば通知Intentだけが先頭で次にcompat`() {
         val plan = MediaModeControl.planPlayerModeSend(
+            kind = PlayerModeKind.SHUFFLE,
+            entries = emptyList(),
+            actions = 1L shl 21,
+            hasNotificationButton = true
+        )
+        assertEquals(PlayerModeRoute.NOTIFICATION_INTENT, plan.route)
+        assertEquals(null, plan.customActionIndex)
+        assertEquals(
+            listOf(PlayerModeRoute.NOTIFICATION_INTENT, PlayerModeRoute.COMPAT_SET_MODE),
+            plan.routesInOrder
+        )
+    }
+
+    @Test
+    fun `v2521 通知ボタンもcustomActionsも無ければ対応ビットの有無にかかわらず従来のcompat`() {
+        val shuffle = MediaModeControl.planPlayerModeSend(
             kind = PlayerModeKind.SHUFFLE,
             entries = emptyList(),
             actions = 1L shl 21,
             hasNotificationButton = false
         )
-        assertEquals(PlayerModeRoute.COMPAT_SET_MODE, plan.route)
-        assertEquals(null, plan.fallbackRoute)
+        assertEquals(PlayerModeRoute.COMPAT_SET_MODE, shuffle.route)
+        assertEquals(listOf(PlayerModeRoute.COMPAT_SET_MODE), shuffle.routesInOrder)
 
-        val repeatPlan = MediaModeControl.planPlayerModeSend(
+        val repeatUnsupported = MediaModeControl.planPlayerModeSend(
             kind = PlayerModeKind.REPEAT,
-            entries = emptyList(),
-            actions = 1L shl 18,
-            hasNotificationButton = true
-        )
-        assertEquals(PlayerModeRoute.COMPAT_SET_MODE, repeatPlan.route)
-        assertEquals(PlayerModeRoute.NOTIFICATION_INTENT, repeatPlan.fallbackRoute)
-    }
-
-    @Test
-    fun `対応ビットもcustomActionsも無ければ、通知ボタンがあれば通知Intent、無ければ従来のcompat`() {
-        val withButton = MediaModeControl.planPlayerModeSend(
-            kind = PlayerModeKind.REPEAT,
-            entries = emptyList(),
-            actions = PlaybackBITS_PLAY_PAUSE_SKIP,
-            hasNotificationButton = true
-        )
-        assertEquals(PlayerModeRoute.NOTIFICATION_INTENT, withButton.route)
-        assertEquals(PlayerModeRoute.COMPAT_SET_MODE, withButton.fallbackRoute)
-
-        val withoutButton = MediaModeControl.planPlayerModeSend(
-            kind = PlayerModeKind.SHUFFLE,
             entries = emptyList(),
             actions = PlaybackBITS_PLAY_PAUSE_SKIP,
             hasNotificationButton = false
         )
-        assertEquals(PlayerModeRoute.COMPAT_SET_MODE, withoutButton.route)
-        assertEquals(null, withoutButton.fallbackRoute)
+        assertEquals(PlayerModeRoute.COMPAT_SET_MODE, repeatUnsupported.route)
+        assertTrue(repeatUnsupported.fallbackRoutes.isEmpty())
+    }
+
+    // ---- v2.5.21: 通知ボタンの title / icon 名からの判定 ----
+
+    @Test
+    fun `v2521 通知ボタンのtitleからシャッフルとリピートを判定する`() {
+        assertEquals(PlayerModeKind.SHUFFLE, MediaModeControl.modeKindFromButtonTitle("シャッフル"))
+        assertEquals(PlayerModeKind.SHUFFLE, MediaModeControl.modeKindFromButtonTitle("Shuffle"))
+        assertEquals(PlayerModeKind.SHUFFLE, MediaModeControl.modeKindFromButtonTitle(" シャッフル再生 "))
+        assertEquals(PlayerModeKind.REPEAT, MediaModeControl.modeKindFromButtonTitle("リピート"))
+        assertEquals(PlayerModeKind.REPEAT, MediaModeControl.modeKindFromButtonTitle("Repeat"))
+        assertEquals(PlayerModeKind.REPEAT, MediaModeControl.modeKindFromButtonTitle("Repeat all"))
+        assertEquals(PlayerModeKind.REPEAT, MediaModeControl.modeKindFromButtonTitle("繰り返し"))
+        assertEquals(null, MediaModeControl.modeKindFromButtonTitle("一時停止"))
+        assertEquals(null, MediaModeControl.modeKindFromButtonTitle("再生"))
+        assertEquals(null, MediaModeControl.modeKindFromButtonTitle(""))
+    }
+
+    @Test
+    fun `v2521 titleが無ければiconリソース名で判定しtitleを優先する`() {
+        assertEquals(PlayerModeKind.SHUFFLE, MediaModeControl.modeKindFromIconName("ic_media_shuffle"))
+        assertEquals(PlayerModeKind.SHUFFLE, MediaModeControl.modeKindFromIconName("shuffle_on"))
+        assertEquals(PlayerModeKind.REPEAT, MediaModeControl.modeKindFromIconName("ic_repeat"))
+        assertEquals(PlayerModeKind.REPEAT, MediaModeControl.modeKindFromIconName("ic_loop_all"))
+        assertEquals(null, MediaModeControl.modeKindFromIconName("ic_play_arrow"))
+        assertEquals(null, MediaModeControl.modeKindFromIconName(""))
+        // title で判定できれば icon 名を見ない
+        assertEquals(
+            PlayerModeKind.REPEAT,
+            MediaModeControl.modeKindFromButton("リピート", "ic_media_shuffle")
+        )
+        assertEquals(
+            PlayerModeKind.SHUFFLE,
+            MediaModeControl.modeKindFromButton("", "ic_media_shuffle")
+        )
+        // title が独自の言葉（シャッフルとも再生・一時停止とも一致しない）でも icon 名で拾う
+        assertEquals(
+            PlayerModeKind.SHUFFLE,
+            MediaModeControl.modeKindFromButton("曲を混ぜる", "ic_media_shuffle")
+        )
     }
 
     @Test

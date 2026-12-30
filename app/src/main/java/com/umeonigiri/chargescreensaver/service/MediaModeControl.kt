@@ -186,18 +186,22 @@ object MediaModeControl {
     }
 
     /**
-     * v2.5.20: 1回のタップで送るルートの計画。
+     * v2.5.20 → v2.5.21: 1回のタップで送るルートの計画。
+     *
+     * v2.5.20 の実機確認で、Apple Music の `customActions` トグル（`SHUFFLE` / `REPEAT`）は
+     * 例外なく「送信成功」と記録されるのに実際にはシャッフルが切り替わらなかった。
+     * そこで v2.5.21 は、Android 標準のメディアプレーヤーがボタンを押したときと完全に同じ
+     * 経路である **MediaStyle 通知の `PendingIntent`** を最優先にする。
      *
      * 優先順位：
-     *  1. `PlaybackState.customActions` に一致するトグル用カスタムアクションがあれば
-     *     [PlayerModeRoute.CUSTOM_ACTION_TOGGLE]（Apple Music はこれ）。
-     *  2. 無ければ、`PlaybackState.actions` に対応ビットを宣言していれば
-     *     [PlayerModeRoute.COMPAT_SET_MODE]（従来の SET_SHUFFLE_MODE / SET_REPEAT_MODE）。
-     *  3. 対応ビットも無く、MediaStyle 通知に該当タイトルのボタンがあれば
-     *     [PlayerModeRoute.NOTIFICATION_INTENT]（通知ボタンの PendingIntent）。
-     *  4. どれも無ければ従来どおり [PlayerModeRoute.COMPAT_SET_MODE] を送る（非対応の可能性をログ）。
+     *  1. MediaStyle 通知に該当タイトル（シャッフル / リピート）のボタンがあれば
+     *     [PlayerModeRoute.NOTIFICATION_INTENT]（通知ボタンの PendingIntent をそのまま送る）。
+     *  2. 通知ボタンが無い・送信が例外になったときは、`PlaybackState.customActions` に一致する
+     *     トグル用カスタムアクションがあれば [PlayerModeRoute.CUSTOM_ACTION_TOGGLE]。
+     *  3. 最後の受け皿として従来の [PlayerModeRoute.COMPAT_SET_MODE]
+     *     （SET_SHUFFLE_MODE / SET_REPEAT_MODE。対応ビットの有無はログに出す）。
      *
-     * [fallbackRoute] は、選んだルートの送信が例外になったときだけ試す次のルート
+     * [PlayerModePlan.fallbackRoutes] は、前のルートの送信が例外になったときだけ順に試す
      * （1回のタップで成功した時点で止めるので、二重送信にはならない）。
      */
     fun planPlayerModeSend(
@@ -210,33 +214,69 @@ object MediaModeControl {
             PlayerModeKind.SHUFFLE -> findShuffleActionIndex(entries)
             PlayerModeKind.REPEAT -> findRepeatActionIndex(entries)
         }
+        val toggleFallback = if (index != null) {
+            listOf(PlayerModeRoute.CUSTOM_ACTION_TOGGLE)
+        } else {
+            emptyList()
+        }
+        if (hasNotificationButton) {
+            // v2.5.21: 通知ボタンの PendingIntent が最優先。例外時だけ customAction → compat へ。
+            return PlayerModePlan(
+                route = PlayerModeRoute.NOTIFICATION_INTENT,
+                customActionIndex = index,
+                fallbackRoutes = toggleFallback + PlayerModeRoute.COMPAT_SET_MODE
+            )
+        }
         if (index != null) {
             return PlayerModePlan(
                 route = PlayerModeRoute.CUSTOM_ACTION_TOGGLE,
                 customActionIndex = index,
-                fallbackRoute = if (hasNotificationButton) {
-                    PlayerModeRoute.NOTIFICATION_INTENT
-                } else {
-                    PlayerModeRoute.COMPAT_SET_MODE
-                }
+                fallbackRoutes = listOf(PlayerModeRoute.COMPAT_SET_MODE)
             )
         }
-        val compatSupported = when (kind) {
-            PlayerModeKind.SHUFFLE -> supportsShuffle(actions)
-            PlayerModeKind.REPEAT -> supportsRepeat(actions)
-        }
-        return when {
-            compatSupported -> PlayerModePlan(
-                route = PlayerModeRoute.COMPAT_SET_MODE,
-                fallbackRoute = if (hasNotificationButton) PlayerModeRoute.NOTIFICATION_INTENT else null
-            )
-            hasNotificationButton -> PlayerModePlan(
-                route = PlayerModeRoute.NOTIFICATION_INTENT,
-                fallbackRoute = PlayerModeRoute.COMPAT_SET_MODE
-            )
-            else -> PlayerModePlan(route = PlayerModeRoute.COMPAT_SET_MODE)
-        }
+        // 通知ボタンも customActions も無ければ、従来どおり compat を1回送る（非対応の可能性はログへ）。
+        return PlayerModePlan(route = PlayerModeRoute.COMPAT_SET_MODE)
     }
+
+    // ---- v2.5.21: 通知ボタン（title / icon 名）からのシャッフル・リピート判定 ----------------
+
+    /** 通知ボタンの title に含まれていればシャッフルとみなす言葉（小文字比較）。 */
+    private val SHUFFLE_TITLE_KEYWORDS = listOf("シャッフル", "shuffle")
+
+    /** 通知ボタンの title に含まれていればリピートとみなす言葉（小文字比較）。 */
+    private val REPEAT_TITLE_KEYWORDS = listOf("リピート", "repeat", "繰り返し")
+
+    /**
+     * v2.5.21: 通知アクションの `title` からシャッフル／リピートのボタンかを判定する。
+     * 「シャッフル」「シャッフルする」「Shuffle」のような表記ゆれを拾うため部分一致にする
+     * （メディア通知のボタンに shuffle / repeat を含む別の操作は無い）。
+     */
+    fun modeKindFromButtonTitle(title: String): PlayerModeKind? {
+        val t = title.trim().lowercase(Locale.US)
+        if (t.isEmpty()) return null
+        if (SHUFFLE_TITLE_KEYWORDS.any { t.contains(it) }) return PlayerModeKind.SHUFFLE
+        if (REPEAT_TITLE_KEYWORDS.any { t.contains(it) }) return PlayerModeKind.REPEAT
+        return null
+    }
+
+    /**
+     * v2.5.21: title が空・独自の言葉のとき、通知アクションの icon リソース名
+     * （例: `ic_media_shuffle` / `ic_repeat_on`）からシャッフル／リピートを判定する。
+     */
+    fun modeKindFromIconName(iconName: String): PlayerModeKind? {
+        val n = iconName.trim().lowercase(Locale.US)
+        if (n.isEmpty()) return null
+        if (n.contains("shuffle")) return PlayerModeKind.SHUFFLE
+        if (n.contains("repeat") || n.contains("loop")) return PlayerModeKind.REPEAT
+        return null
+    }
+
+    /**
+     * v2.5.21: 通知アクション1件がシャッフル／リピートのボタンかを、title を優先して判定する。
+     * title で判定できたときは icon 名を見ない（別の操作へ誤爆するのを避ける）。
+     */
+    fun modeKindFromButton(title: String, iconName: String): PlayerModeKind? =
+        modeKindFromButtonTitle(title) ?: modeKindFromIconName(iconName)
 }
 
 /** v2.5.20: シャッフル・リピートの種類。 */
@@ -270,13 +310,18 @@ enum class PlayerModeRoute {
     }
 }
 
-/** v2.5.20: [MediaModeControl.planPlayerModeSend] の結果。 */
+/** v2.5.20 → v2.5.21: [MediaModeControl.planPlayerModeSend] の結果。 */
 data class PlayerModePlan(
     val route: PlayerModeRoute,
     /** [PlayerModeRoute.CUSTOM_ACTION_TOGGLE] のとき、送る customActions の位置。 */
     val customActionIndex: Int? = null,
-    val fallbackRoute: PlayerModeRoute? = null
-)
+    /** 前のルートが例外になったときだけ順に試すフォールバック（先頭から順）。 */
+    val fallbackRoutes: List<PlayerModeRoute> = emptyList()
+) {
+    /** 実際に試す順番（先頭が第1優先・重複なし）。 */
+    val routesInOrder: List<PlayerModeRoute>
+        get() = (listOf(route) + fallbackRoutes).distinct()
+}
 
 /**
  * v2.5.18: 再生中アプリのシャッフル・リピートの状態（画面表示用）。

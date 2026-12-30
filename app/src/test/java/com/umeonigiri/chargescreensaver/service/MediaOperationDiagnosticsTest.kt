@@ -180,6 +180,84 @@ class MediaOperationDiagnosticsTest {
     }
 
     @Test
+    fun `v2521 通知PendingIntentの控え状態をありなしと種別と取得時刻で出す`() {
+        val emptyLines = MediaOperationDiagnostics.notificationIntentReportLines(emptyList())
+        assertEquals("■ 通知 PendingIntent の控え（シャッフル・リピート）: 0パッケージ", emptyLines[0])
+        assertTrue(emptyLines[1].contains("なし"))
+
+        val at = 1_800_000_000_000L
+        val rows = listOf(
+            MediaOperationDiagnostics.ModeIntentStatus(
+                packageName = "com.apple.android.music",
+                shuffleKind = "Service",
+                repeatKind = null,
+                shuffleCapturedAtMs = at
+            ),
+            MediaOperationDiagnostics.ModeIntentStatus(
+                packageName = "com.spotify.music",
+                shuffleKind = "Broadcast",
+                repeatKind = "Activity",
+                shuffleCapturedAtMs = at,
+                repeatCapturedAtMs = at
+            )
+        )
+        val lines = MediaOperationDiagnostics.notificationIntentReportLines(rows)
+        assertEquals("■ 通知 PendingIntent の控え（シャッフル・リピート）: 2パッケージ", lines[0])
+        val time = MediaOperationDiagnostics.formatCapturedTime(at)
+        assertEquals(8, time.length)
+        assertTrue(lines[1].startsWith("  com.apple.android.music: シャッフル=あり(Service・"))
+        assertTrue(lines[1].contains("リピート=なし"))
+        assertTrue(lines[2].contains("シャッフル=あり(Broadcast・$time)"))
+        assertTrue(lines[2].contains("リピート=あり(Activity・$time)"))
+        assertEquals("時刻不明", MediaOperationDiagnostics.formatCapturedTime(0L))
+    }
+
+    @Test
+    fun `v2521 コピー用テキストに通知PendingIntentの控えとcustomActionのiconが出る`() {
+        val snapshot = MediaOperationDiagnostics.Snapshot(
+            capturedAtText = "2026-12-30 19:40:00",
+            activePackage = "com.apple.android.music",
+            sessions = listOf(
+                MediaOperationDiagnostics.SessionRow(
+                    packageName = "com.apple.android.music",
+                    stateCode = 3,
+                    actions = 0L,
+                    customActions = listOf(
+                        MediaOperationDiagnostics.CustomActionRow(
+                            action = "com.apple.android.music.playback.action.SHUFFLE",
+                            name = "シャッフル",
+                            extrasKeys = emptyList(),
+                            iconId = 0x7F0A0123
+                        )
+                    ),
+                    controllerExtrasKeys = emptyList(),
+                    playbackExtrasKeys = emptyList(),
+                    shuffleRepeatExtras = emptyList(),
+                    fromToken = false,
+                    isActive = true
+                )
+            )
+        )
+        val intents = listOf(
+            MediaOperationDiagnostics.ModeIntentStatus(
+                packageName = "com.apple.android.music",
+                shuffleKind = "Service",
+                repeatKind = "Service",
+                shuffleCapturedAtMs = 1_800_000_000_000L,
+                repeatCapturedAtMs = 1_800_000_000_000L
+            )
+        )
+        val report = MediaOperationDiagnostics.formatReport(snapshot, emptyList(), emptyList(), intents)
+        assertTrue(report.contains("icon=0x7F0A0123"))
+        assertTrue(report.contains("■ 通知 PendingIntent の控え（シャッフル・リピート）: 1パッケージ"))
+        assertTrue(report.contains("シャッフル=あり(Service・"))
+        assertTrue(report.contains("リピート=あり(Service・"))
+        // 既定では空の控えとして同じ見出しを出す
+        val without = MediaOperationDiagnostics.formatReport(snapshot, emptyList(), emptyList())
+        assertTrue(without.contains("■ 通知 PendingIntent の控え（シャッフル・リピート）: 0パッケージ"))
+    }
+
+    @Test
     fun `通知アクションは同じパッケージを上書きし最大4件だけ残す`() {
         MediaOperationDiagnostics.clearNotifications()
         for (index in 0 until 5) {
