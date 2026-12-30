@@ -52,14 +52,80 @@ class PlayerSwipeTest {
     }
 
     @Test
-    fun `送り出す距離はv2_5_17で控えめになった`() {
+    fun `v2_5_23_送り出しはジャケット全体が画面の外へ抜けきる距離まで動かす`() {
         val size = 800f
-        assertEquals(-size * PlayerSwipe.FLY_OUT_FRACTION, PlayerSwipe.flyOutPx(size, TrackDirection.NEXT), 0.01f)
-        assertEquals(size * PlayerSwipe.FLY_OUT_FRACTION, PlayerSwipe.flyOutPx(size, TrackDirection.PREVIOUS), 0.01f)
-        // 表示上の送り出し距離 = flyOutPx × FOLLOW。以前（1.12辺）より狭く、0.5辺以上は動く。
-        val visual = abs(PlayerSwipe.flyOutPx(size, TrackDirection.NEXT)) * PlayerSwipe.FOLLOW
-        assertTrue("以前より狭い: $visual", visual < size * 1.0f)
-        assertTrue("小さすぎない: $visual", visual > size * 0.5f)
+        // 横画面の左ペイン想定: 中心から画面端まで 520px（一辺 800 のジャケット）。
+        val edge = 520f
+        val next = PlayerSwipe.flyOutPx(size, TrackDirection.NEXT, edge)
+        val prev = PlayerSwipe.flyOutPx(size, TrackDirection.PREVIOUS, edge)
+        assertTrue("次へは左（負）: $next", next < 0f)
+        assertTrue("前へは右（正）: $prev", prev > 0f)
+        // 表示上の移動 = flyOutPx × FOLLOW。傾きで外へはみ出す半幅＋余白まで含めて画面端の外へ。
+        val halfExtent = PlayerSwipe.rotatedHalfExtentPx(size)
+        val margin = size * PlayerSwipe.FLY_OUT_MARGIN_FRACTION
+        val visualNext = abs(next) * PlayerSwipe.FOLLOW
+        val visualPrev = abs(prev) * PlayerSwipe.FOLLOW
+        assertTrue("左へ抜けきる: $visualNext", visualNext >= edge + halfExtent + margin - 0.01f)
+        assertTrue("右へ抜けきる: $visualPrev", visualPrev >= edge + halfExtent + margin - 0.01f)
+        assertEquals(visualNext, visualPrev, 0.01f)
+        // ジャケットの右端（左へ抜けるときの最後の一点）は画面の外（余白 0 未満）にある。
+        assertTrue("画面外へ出ている", edge - visualNext + halfExtent <= 0f)
+        // 以前（v2.5.22）の 0.81 辺では画面端に 4 割近く残っていたことの確認。
+        val oldVisual = size * 1.12f * PlayerSwipe.FOLLOW
+        assertTrue("旧距離では残る: ${edge - oldVisual + halfExtent}", edge - oldVisual + halfExtent > 0f)
+    }
+
+    @Test
+    fun `v2_5_23_画面端までの距離が分からないときは一辺基準の保険で画面外へ出す`() {
+        val size = 800f
+        val next = PlayerSwipe.flyOutPx(size, TrackDirection.NEXT)
+        assertTrue("左（負）: $next", next < 0f)
+        val visual = abs(next) * PlayerSwipe.FOLLOW
+        // 一辺の 1.12 倍の距離 ＋ 傾きの半幅 ＋ 余白 → 以前（0.81 辺）より十分遠い。
+        assertTrue("以前より遠い: $visual", visual > size * 1.12f)
+        assertEquals(
+            -PlayerSwipe.flyOutTranslationPx(size, size * PlayerSwipe.FLY_OUT_FRACTION) / PlayerSwipe.FOLLOW,
+            next,
+            0.01f
+        )
+        // おかしな入力でも落ちない
+        assertEquals(
+            -PlayerSwipe.flyOutTranslationPx(size, size * PlayerSwipe.FLY_OUT_FRACTION) / PlayerSwipe.FOLLOW,
+            PlayerSwipe.flyOutPx(size, TrackDirection.NEXT, Float.NaN),
+            0.01f
+        )
+        assertTrue("一辺0でも有限", PlayerSwipe.flyOutPx(0f, TrackDirection.NEXT, 100f).isFinite())
+    }
+
+    @Test
+    fun `v2_5_23_傾きで外へはみ出す半幅は一辺の約1_13倍の半分`() {
+        assertEquals(400f * 1.12944f, PlayerSwipe.rotatedHalfExtentPx(800f), 0.1f)
+        assertEquals(0f, PlayerSwipe.rotatedHalfExtentPx(0f), 0.001f)
+        assertEquals(0f, PlayerSwipe.rotatedHalfExtentPx(Float.NaN), 0.001f)
+        assertEquals(
+            PlayerSwipe.rotatedHalfExtentPx(800f) + 800f * PlayerSwipe.FLY_OUT_MARGIN_FRACTION,
+            PlayerSwipe.flyOutTranslationPx(800f, 0f),
+            0.01f
+        )
+    }
+
+    @Test
+    fun `v2_5_23_送り出しの時間は距離に比例して下限と上限に収まる`() {
+        val size = 800f
+        // 1辺ぶんの表示移動で基準の 235ms。
+        val oneSideDrag = size / PlayerSwipe.FOLLOW
+        assertEquals(235, PlayerSwipe.flyOutDurationMs(oneSideDrag, size))
+        // 短い距離は下限 140ms、長い距離は上限 420ms。
+        assertTrue(PlayerSwipe.flyOutDurationMs(1f, size) >= PlayerSwipe.FLY_OUT_MIN_MS)
+        assertEquals(PlayerSwipe.FLY_OUT_MIN_MS, PlayerSwipe.flyOutDurationMs(1f, size))
+        assertEquals(PlayerSwipe.FLY_OUT_MAX_MS, PlayerSwipe.flyOutDurationMs(size * 8f, size))
+        // 距離が増えるほど長くなる（上限までは単調）。
+        val near = PlayerSwipe.flyOutDurationMs(size * 1.0f, size)
+        val far = PlayerSwipe.flyOutDurationMs(size * 2.0f, size)
+        assertTrue("$near → $far", far > near)
+        // おかしな値でも落ちない
+        assertEquals(PlayerSwipe.FLY_OUT_MIN_MS, PlayerSwipe.flyOutDurationMs(Float.NaN, size))
+        assertEquals(PlayerSwipe.FLY_OUT_MIN_MS, PlayerSwipe.flyOutDurationMs(size, 0f))
     }
 
     @Test

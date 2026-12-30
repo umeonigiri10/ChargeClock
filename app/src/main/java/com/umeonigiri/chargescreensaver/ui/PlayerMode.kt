@@ -566,16 +566,21 @@ internal fun PlayerMode(
         val epochAtStart = artDrag.reportEpoch
         artDrag.endHolding()
         val startRatio = artDrag.ratio.floatValue
+        // v2.5.23: 暗転の立ち上げも、ぼかし・ドラッグ中の暗転と同じ進行カーブ（PlayerGlass）で
+        //   進める。比（ratio）を直接 0 へ動かすと、5乗カーブのせいで暗転が解ける瞬間が
+        //   1フレームほどで急に明るくなるため、進み具合（1 → 0）をアニメーションして
+        //   比へ逆算（ratioForProgress）して書き戻す。暗転（0.18倍）から新曲色へなめらかに立ち上がる。
+        val startProgress = PlayerGlass.progressOfRatio(startRatio)
         ambientScope.launch {
             animate(
-                initialValue = startRatio,
+                initialValue = startProgress,
                 targetValue = 0f,
                 animationSpec = tween(
                     durationMillis = PlayerAmbient.RELEASE_FADE_MS.motionMillis(),
                     easing = FastOutSlowInEasing
                 )
             ) { value, _ ->
-                artDrag.writeRelease(epochAtStart, value)
+                artDrag.writeRelease(epochAtStart, PlayerGlass.ratioForProgress(value))
             }
         }
     }

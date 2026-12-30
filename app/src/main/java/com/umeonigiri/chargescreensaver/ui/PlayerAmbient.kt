@@ -21,6 +21,11 @@ import kotlin.math.abs
  * 暗転（薄くして黒く落とす）は仕様。v2.5.17 では、送り出したあと暗転を解くタイミングを
  * 「新曲のアンビエント色が揃ってから」に変えた（[AmbientDragFade.holding] を参照）。
  *
+ * v2.5.23: 依頼「背景が黒になるのもそれに合わせて」。暗転の進み方はぼかし
+ * （[PlayerGlass.progressOfRatio] — 同じ遊び [DEAD_ZONE]・同じ累乗 [CURVE_POWER]）を
+ * そのまま参照する。以前は独自の smoothstep（遊び 6%）で、ぼかしより先に背景が黒くなっていた。
+ * 送り出し時のいちばん薄い濃さ [DRAG_MIN_FADE] は従来どおり。
+ *
  * Android の型を持たない計算だけを置き、ユニットテストで確かめられるようにしている。
  */
 internal object PlayerAmbient {
@@ -31,8 +36,10 @@ internal object PlayerAmbient {
     /**
      * 触りはじめの遊び（しきい値に対する割合）。
      * 指がわずかに触れただけで薄くなり始めないよう、このぶんは濃さを変えない。
+     *
+     * v2.5.23: ぼかし（[PlayerGlass.DEAD_ZONE]）と共通にした（旧 0.06 → 0.15）。
      */
-    const val DRAG_DEAD_ZONE = 0.06f
+    const val DRAG_DEAD_ZONE = PlayerGlass.DEAD_ZONE
 
     /**
      * v2.5.9 / v2.5.17: 曲を送り出し、新曲のアンビエント色が揃ったあと、
@@ -62,17 +69,16 @@ internal object PlayerAmbient {
     /**
      * スライド量 [ratio]（しきい値を1とする。負は逆方向）に対するアンビエントの倍率（0..1）。
      *
-     * 薄れ方は smoothstep で、動かしはじめはゆっくり、しきい値へ近づくほど大きく薄くなる。
+     * v2.5.23: ぼかしと同じ進行カーブ（[PlayerGlass.progressOfRatio]）で進めるので、
+     * 指を少し動かした程度・半分くらいまでは背景もほぼそのまま明るく、
+     * しきい値の終盤でぼけと一緒にじわっと暗くなる。
      * しきい値を超えた（＝送り出す）あとは [DRAG_MIN_FADE] のまま。
      */
     fun dragFade(ratio: Float): Float {
         // NaN は「触っていない」、無限大は「思いきり動かした」として扱う。
         val r = if (ratio.isNaN()) 0f else abs(ratio)
-        val span = 1f - DRAG_DEAD_ZONE
-        if (span <= 0f) return DRAG_MIN_FADE
-        val t = ((r - DRAG_DEAD_ZONE) / span).coerceIn(0f, 1f)
-        val eased = t * t * (3f - 2f * t)
-        return 1f - (1f - DRAG_MIN_FADE) * eased
+        val p = PlayerGlass.progressOfRatio(r)
+        return 1f - (1f - DRAG_MIN_FADE) * p
     }
 
     /**

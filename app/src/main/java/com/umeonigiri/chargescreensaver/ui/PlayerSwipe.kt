@@ -1,7 +1,9 @@
 package com.umeonigiri.chargescreensaver.ui
 
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * 曲送り・曲戻しの向き（v1.8.4）。
@@ -72,11 +74,25 @@ internal object PlayerSwipe {
     /** ジャケットの幅1つぶん動かしたときの傾き（度）。 */
     const val ROTATION_PER_WIDTH = 7f
 
-    /** 送り出す距離（ジャケットの一辺に対する割合）。画面の外まで抜ける。 */
+    /**
+     * v2.5.23: 画面端までの距離を測れなかったときの保険。ジャケットの中心から退場側の
+     * 画面端まで「一辺のこの割合ぶん」離れているものとして送り出し距離を計算する。
+     * （v2.5.17 まではこの値がそのまま送り出しの drag 距離だったが、FOLLOW 0.72 が掛かって
+     * 表示上は 0.81 辺しか動かず、画面の端に前のジャケットが残っていた）
+     */
     const val FLY_OUT_FRACTION = 1.12f
 
-    /** 送り出しにかける時間（ms・0.75倍速にする前の値）。 */
-    const val FLY_OUT_MS = 190
+    /**
+     * v2.5.23: 送り出しで画面端の外まで余裕を持たせる距離（ジャケットの一辺に対する割合）。
+     */
+    const val FLY_OUT_MARGIN_FRACTION = 0.05f
+
+    /** 送り出しの基準の速さ（ms / ジャケット一辺ぶんの表示上の移動・0.75倍速にする前の値）。 */
+    const val FLY_OUT_MS_PER_SIDE = 235f
+
+    /** 送り出しにかける時間の下限・上限（ms・0.75倍速にする前の値）。 */
+    const val FLY_OUT_MIN_MS = 140
+    const val FLY_OUT_MAX_MS = 420
 
     /** しきい値未満で離したときに中央へ戻るバネ。 */
     const val RETURN_DAMPING = 0.62f
@@ -142,10 +158,60 @@ internal object PlayerSwipe {
         }
     }
 
-    /** 送り出すときの横位置（px・符号つき）。 */
-    fun flyOutPx(sizePx: Float, direction: TrackDirection): Float {
+    /**
+     * v2.5.23: 傾いた（[MAX_ROTATION_DEG]）ジャケットの、横方向のはみ出しを含めた半幅（px）。
+     */
+    fun rotatedHalfExtentPx(sizePx: Float): Float {
+        val half = (if (sizePx.isFinite() && sizePx > 0f) sizePx else 0f) / 2f
+        val rad = Math.toRadians(MAX_ROTATION_DEG.toDouble())
+        return (half * (cos(rad) + sin(rad))).toFloat()
+    }
+
+    /**
+     * v2.5.23: 送り出しでジャケット全体が画面の外へ抜けきるのに必要な「表示上の移動量」（px）。
+     *
+     * ジャケットの中心から退場側の画面端までの距離 [centerToEdgePx] に、傾きで外へはみ出す
+     * 四隅のぶん [rotatedHalfExtentPx] と余白 [FLY_OUT_MARGIN_FRACTION] を足す。
+     */
+    fun flyOutTranslationPx(sizePx: Float, centerToEdgePx: Float): Float {
         val size = if (sizePx.isFinite() && sizePx > 0f) sizePx else 0f
-        return direction.sign * size * FLY_OUT_FRACTION
+        val edge = if (centerToEdgePx.isFinite()) centerToEdgePx.coerceAtLeast(0f) else 0f
+        return edge + rotatedHalfExtentPx(size) + size * FLY_OUT_MARGIN_FRACTION
+    }
+
+    /**
+     * v2.5.23: 送り出しの drag 目標値（px・符号つき）。
+     *
+     * v2.5.17 で追従倍率を [FOLLOW] 0.72 に下げたとき、送り出しの目標値（旧 1.12辺）を
+     * そのままにしたため表示上は 0.81 辺しか動かず、曲が切り替わる瞬間に前のジャケットの
+     * 右側 4 割ほどが画面の端に残っていた（そのあと AnimatedContent の exit でぼけた残像が
+     * 一瞬残る原因）。ここでは表示上の移動量から [FOLLOW] を割り戻して目標値を出す。
+     *
+     * [centerToEdgePx]（ジャケットの中心から退場側の画面端までの距離）が分からないときは、
+     * 一辺の [FLY_OUT_FRACTION] ぶん離れているものとして計算する。
+     */
+    fun flyOutPx(sizePx: Float, direction: TrackDirection, centerToEdgePx: Float = Float.NaN): Float {
+        val size = if (sizePx.isFinite() && sizePx > 0f) sizePx else 0f
+        val edge = if (centerToEdgePx.isFinite() && centerToEdgePx >= 0f) {
+            centerToEdgePx
+        } else {
+            size * FLY_OUT_FRACTION
+        }
+        val translation = flyOutTranslationPx(size, edge)
+        return direction.sign * (translation / FOLLOW)
+    }
+
+    /**
+     * v2.5.23: 送り出しにかける時間（ms・0.75倍速にする前の値）。
+     * 動く距離に比例させて、遠くへ抜けるときも急に弾けないようにする（下限・上限あり）。
+     */
+    fun flyOutDurationMs(flyOutDragPx: Float, sizePx: Float): Int {
+        val size = if (sizePx.isFinite() && sizePx > 0f) sizePx else 0f
+        if (size <= 0f || !flyOutDragPx.isFinite()) return FLY_OUT_MIN_MS
+        val travel = abs(dragTranslationPx(flyOutDragPx))
+        val ms = travel / size * FLY_OUT_MS_PER_SIDE
+        if (ms.isNaN()) return FLY_OUT_MIN_MS
+        return ms.roundToInt().coerceIn(FLY_OUT_MIN_MS, FLY_OUT_MAX_MS)
     }
 
     /** 入ってくるジャケットの横位置（px・符号つき）。 */

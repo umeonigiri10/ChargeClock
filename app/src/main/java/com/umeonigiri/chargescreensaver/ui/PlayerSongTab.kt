@@ -100,6 +100,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
@@ -117,9 +118,12 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -713,6 +717,10 @@ internal fun PlayerArtCard(
     //   アンビエントの薄さを二度と書かない（一度暗くなってから前のアンビエントが残る不具合の原因）。
     //   pointerInput のコルーチンがコンポーズ時の古いラムダを掴むため、値は stable な holder で持つ。
     val dragCommitted = remember { mutableStateOf(false) }
+    // v2.5.23: 曲送りを確定したとき、前のジャケットが画面の外へ抜けきる距離を計算するために、
+    //   このジャケットの位置（root 座標）と画面幅を読む。グラフィックスの移動前のレイアウト位置。
+    val rootView = LocalView.current
+    var artBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     // v1.9.1: 指の移動量を、曲送りのしきい値を1とした比にして親へ伝える。
     //   背景のアンビエントはこれを描画のときに読んで薄くなる（再コンポーズはしない）。
     val reportDrag: () -> Unit = {
@@ -766,6 +774,7 @@ internal fun PlayerArtCard(
         modifier = Modifier
             // v2.1.15: 縦が詰まっても縦横比が潰れないよう、必ず正方形に収める。
             .squareArtwork(size)
+            .onGloballyPositioned { artBoundsInRoot = it.boundsInRoot() }
             .graphicsLayer {
                 // 指の移動にそのまま追従し、向きに合わせて軽く傾き、少し縮む。
                 val dragScale = PlayerSwipe.dragScale(dragX, thresholdPx)
@@ -811,11 +820,35 @@ internal fun PlayerArtCard(
                             is SwipeRelease.Commit -> scope.launch {
                                 // しきい値を超えたら、急に戻さずそのままスワイプ方向へ送り出す。
                                 //   送り出した所で曲を切り替え、新しいジャケットが反対側から入る。
+                                // v2.5.23: 送り出しは、前のジャケットが画面の外へ完全に抜けきる距離まで動かす。
+                                //   表示上の移動 = dragX × FOLLOW なので、ジャケットの中心から退場側の
+                                //   画面端までの距離 ＋ 傾きではみ出す四隅 ＋ 余白 から目標値を出す。
+                                //   v2.5.17 の FOLLOW 0.72 で表示上の移動が 0.81 辺しかなく、切り替わる瞬間に
+                                //   前のジャケットの 4 割ほどが画面の端に残って、そのあと AnimatedContent の
+                                //   exit で薄くぼけた残像が一瞬見えていた。
+                                val sizeNow = latestSizePx.value
+                                val boundsNow = artBoundsInRoot
+                                val rootWidth = rootView.width.toFloat()
+                                val centerToEdgePx = if (boundsNow.width > 0f && rootWidth > 0f) {
+                                    when (decision.direction) {
+                                        TrackDirection.NEXT -> boundsNow.center.x
+                                        TrackDirection.PREVIOUS -> rootWidth - boundsNow.center.x
+                                    }
+                                } else {
+                                    Float.NaN
+                                }
+                                val flyOutTarget = PlayerSwipe.flyOutPx(
+                                    sizeNow,
+                                    decision.direction,
+                                    centerToEdgePx
+                                )
                                 animate(
                                     initialValue = dragX,
-                                    targetValue = PlayerSwipe.flyOutPx(latestSizePx.value, decision.direction),
+                                    targetValue = flyOutTarget,
                                     animationSpec = tween(
-                                        durationMillis = PlayerSwipe.FLY_OUT_MS.motionMillis(),
+                                        durationMillis = PlayerSwipe
+                                            .flyOutDurationMs(flyOutTarget, sizeNow)
+                                            .motionMillis(),
                                         easing = FastOutSlowInEasing
                                     )
                                 ) { value, _ ->
