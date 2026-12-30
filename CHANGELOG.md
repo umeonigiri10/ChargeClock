@@ -3,6 +3,11 @@
 ChargeClock の主な変更履歴です。公開準備用のドラフトであり、日付・表現は公開前に整える必要があります。
 細かな内部変更・テストのみの変更は省略しています。完全な履歴は開発本家（Private）にあります。
 
+## v2.5.20
+
+- **プレーヤー左端のシャッフル・リピートを、再生中アプリが公開している独自アクション優先で送るように修正**：実機診断で Apple Music（`com.apple.android.music`）は `PlaybackState.customActions` に `com.apple.android.music.playback.action.SHUFFLE`（表示名「シャッフル」）と `com.apple.android.music.playback.action.REPEAT`（表示名「リピート」）を公開していること、MediaStyle 通知にも「シャッフル」「リピート」ボタンがあることが分かりました。従来の `android.support.v4.media.session.action.SET_SHUFFLE_MODE` / `SET_REPEAT_MODE` は Apple Music では反応しませんでした。送信ルートは ①`PlaybackState.customActions` のトグル用アクション（Apple Music の SHUFFLE / REPEAT を最優先、次に action 名に SHUFFLE / REPEAT を含む引数なしのトグル系や表示名「シャッフル」/「Shuffle」・「リピート」/「Repeat」）→ ②従来の compat（`SET_SHUFFLE_MODE` / `SET_REPEAT_MODE`、対応ビットあり）→ ③MediaStyle 通知の該当ボタンの `PendingIntent`（対応ビットも customActions も無い場合・送信が例外になった場合の安全なフォールバック）→ ④どれも無ければ従来の compat、の優先順です。標準の `SET_SHUFFLE_MODE` / `SET_REPEAT_MODE` など引数付きの設定系アクションは、名前が同じでもトグルとして誤爆しないよう除外しています。1回のタップで送るルートは1つだけ（成功した時点で止めるので二重送信なし）。Apple Music は現在値を返さないため押すたびに引数なしのトグルを送り、画面のハイライトは送信成功時に楽観更新（オフ → オン、リピートは オフ → 全曲 → 1曲 → オフ）します。どのルートで送ったか（`customAction` / `notificationIntent` / `compatSetShuffleMode` / `compatSetRepeatMode`）を既存の `MediaControlLog` と左端ボタン診断ログに明記します。左端ボタンの割り当てや v2.5.18 の各機能（ぼかし4乗カーブ・影0dp・歌詞標準0.0秒）はそのままです。
+- versionCode 211
+
 ## v2.5.19
 
 - **設定「診断」に「メディア操作（シャッフル・リピート）診断」カードを追加**：再生中アプリ（現在のアクティブ `MediaController`）のパッケージ名・再生状態（`state`）・`PlaybackState.actions` のビット（16進数＋`ACTION_SET_SHUFFLE_MODE` / `ACTION_SET_SHUFFLE_MODE_ENABLED` / `ACTION_SET_REPEAT_MODE` / `ACTION_SEEK_TO` / `ACTION_SKIP_TO_NEXT` / `ACTION_SKIP_TO_PREVIOUS` などの名前）、`PlaybackState.customActions` の全一覧（`action`・`name`・`extras` のキー）、生の `android.media.session.MediaController` と `PlaybackState` の `extras` キー（名前に `shuffle` / `repeat` を含むものは値も短く表示）、MediaStyle 通知のアクション一覧（`title`・`actionIntent` の有無）、プレーヤー左端ボタンの直近ログ（送ったカスタムアクション名・送る値・宛先・対応ビットの有無・結果・例外クラス名とメッセージ）を表示します。「内容をコピー」ボタンで表示内容をテキストとしてクリップボードへコピーできます。診断とログの可視化のみで、シャッフル・リピートの送信方法や v2.5.18 の各機能は変えていません。

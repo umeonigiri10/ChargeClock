@@ -1032,22 +1032,128 @@ object MediaSessionHolder {
         sendSkip(MediaCommand.PREVIOUS)
     }
 
-    // ---- シャッフル・リピート（v2.5.18） ---------------------------------------
+    // ---- シャッフル・リピート（v2.5.18 → v2.5.20） -----------------------------
 
     private val _playerModes = MutableStateFlow(PlayerModeState())
 
     /** v2.5.18: 最後に送ったシャッフル・リピートの状態（画面のボタンのハイライト用）。 */
     val playerModes: StateFlow<PlayerModeState> = _playerModes.asStateFlow()
 
+    /** v2.5.20: シャッフル・リピートを1回のタップで送った結果。 */
+    private data class ModeSendOutcome(
+        /** 成功したルート。全ルート失敗なら null。 */
+        val route: PlayerModeRoute?,
+        /** 診断ログ用の説明（成功時は送った内容、失敗時は試した内容と理由）。 */
+        val detail: String,
+        /** 画面のハイライトを楽観更新してよいか（送信成功かつ実際に切り替わった見込み）。 */
+        val updateHighlight: Boolean
+    ) {
+        val sent: Boolean get() = route != null
+    }
+
     /**
-     * v2.5.18: 再生中アプリのシャッフルを切り替える（オフ ⇄ オン）。
+     * v2.5.20: シャッフル／リピートを、アプリが公開している手段の優先順で1回だけ送る。
      *
-     * Android 標準の `MediaController` にシャッフルの公開メソッドが無いため、
-     * MediaSessionCompat / media3 が公式クライアントとのあいだで使うカスタムアクション
-     * （[MediaModeControl.CUSTOM_ACTION_SET_SHUFFLE_MODE]）を送る。セッションが
-     * `PlaybackState.actions` にシャッフル対応のビットを宣言しているときだけ、送った値を
-     * 画面の状態（[playerModes]）へ反映する。対応していないアプリでも例外は投げず、
-     * 何も起きない（ログに「非対応の可能性」と残す）。
+     * 優先順位（[MediaModeControl.planPlayerModeSend]）：
+     *  1. `PlaybackState.customActions` のトグル用アクション（Apple Music の SHUFFLE / REPEAT）を
+     *     `sendCustomAction(customAction, null)` で送る（引数なしトグル）。
+     *  2. 無ければ従来の SET_SHUFFLE_MODE / SET_REPEAT_MODE（compat）。
+     *  3. 対応ビットも無く MediaStyle 通知に該当ボタンがあれば、その PendingIntent を送る。
+     *  選んだルートが例外になったときだけ次のルート（通知ボタン → compat）へ進み、
+     *  成功した時点で止めるので二重送信にはならない。
+     */
+    private fun dispatchPlayerMode(
+        kind: PlayerModeKind,
+        target: MediaController,
+        playback: PlaybackState?,
+        pkg: String,
+        nextCompatMode: Int
+    ): ModeSendOutcome {
+        val customActions = runCatching { playback?.customActions }.getOrNull().orEmpty()
+        val entries = customActions.map { action ->
+            MediaModeControl.ModeActionEntry(
+                action = runCatching { action.action }.getOrNull().orEmpty(),
+                name = runCatching { action.name?.toString() }.getOrNull().orEmpty()
+            )
+        }
+        val actions = runCatching { playback?.actions ?: 0L }.getOrDefault(0L)
+        val notificationIntent = MediaNotificationActions.modeIntentFor(pkg, kind)
+        val plan = MediaModeControl.planPlayerModeSend(
+            kind = kind,
+            entries = entries,
+            actions = actions,
+            hasNotificationButton = notificationIntent != null
+        )
+        val failures = ArrayList<String>()
+        for (route in listOfNotNull(plan.route, plan.fallbackRoute).distinct()) {
+            when (route) {
+                PlayerModeRoute.CUSTOM_ACTION_TOGGLE -> {
+                    val index = plan.customActionIndex ?: continue
+                    val action = customActions.getOrNull(index) ?: continue
+                    val actionName = entries.getOrNull(index)?.action.orEmpty()
+                    val result = runCatching { target.transportControls.sendCustomAction(action, null) }
+                    val error = result.exceptionOrNull()
+                    if (error == null) {
+                        return ModeSendOutcome(
+                            route = route,
+                            detail = "送信成功（customAction $actionName をトグル送信）",
+                            updateHighlight = true
+                        )
+                    }
+                    failures += "customAction 失敗(${error.javaClass.simpleName}: ${error.message ?: "メッセージなし"})"
+                }
+
+                PlayerModeRoute.NOTIFICATION_INTENT -> {
+                    val intent = notificationIntent ?: continue
+                    val result = runCatching { intent.send() }
+                    val error = result.exceptionOrNull()
+                    if (error == null) {
+                        return ModeSendOutcome(
+                            route = route,
+                            detail = "送信成功（通知の「${kind.displayName}」ボタンを押下）",
+                            updateHighlight = true
+                        )
+                    }
+                    failures += "notificationIntent 失敗(${error.javaClass.simpleName}: ${error.message ?: "メッセージなし"})"
+                }
+
+                PlayerModeRoute.COMPAT_SET_MODE -> {
+                    val actionName = MediaModeControl.compatActionName(kind)
+                    val argKey = MediaModeControl.compatArgumentKey(kind)
+                    val extras = Bundle().apply { putInt(argKey, nextCompatMode) }
+                    val result = runCatching {
+                        target.transportControls.sendCustomAction(actionName, extras)
+                    }
+                    val error = result.exceptionOrNull()
+                    val supported = when (kind) {
+                        PlayerModeKind.SHUFFLE -> MediaModeControl.supportsShuffle(actions)
+                        PlayerModeKind.REPEAT -> MediaModeControl.supportsRepeat(actions)
+                    }
+                    if (error == null) {
+                        val note = if (supported) "対応ビットあり" else "非対応の可能性（対応ビットなし）"
+                        return ModeSendOutcome(
+                            route = route,
+                            detail = "送信成功（$actionName・$note）",
+                            updateHighlight = supported
+                        )
+                    }
+                    failures += "compatSet 失敗(${error.javaClass.simpleName}: ${error.message ?: "メッセージなし"})"
+                }
+            }
+        }
+        return ModeSendOutcome(
+            route = null,
+            detail = "送れず（" + failures.joinToString(" → ").ifEmpty { "送る手段なし" } + "）",
+            updateHighlight = false
+        )
+    }
+
+    /**
+     * v2.5.18 → v2.5.20: 再生中アプリのシャッフルを切り替える。
+     *
+     * Apple Music のように PlaybackState.customActions に独自のトグル（SHUFFLE）を
+     * 公開しているアプリでは、それを引数なしで送る。状態を返さないアプリでも押すたびに
+     * トグルできるよう、画面のハイライトは送信成功時に楽観更新する（オフ → オン）。
      */
     fun toggleShuffle() {
         val state = _state.value
@@ -1062,39 +1168,17 @@ object MediaSessionHolder {
         val currentOn = sameSession && prev.shuffleEnabled
         val nextOn = MediaModeControl.nextShuffleOn(currentOn)
         val nextMode = MediaModeControl.nextShuffleMode(currentOn)
-        val actions = runCatching { target.playbackState?.actions ?: 0L }.getOrDefault(0L)
-        val supported = MediaModeControl.supportsShuffle(actions)
-        val extras = Bundle().apply {
-            putInt(MediaModeControl.ARGUMENT_SHUFFLE_MODE, nextMode)
-        }
-        val result = runCatching {
-            target.transportControls.sendCustomAction(
-                MediaModeControl.CUSTOM_ACTION_SET_SHUFFLE_MODE,
-                extras
-            )
-        }
-        val error = result.exceptionOrNull()
-        val sent = result.isSuccess
-        // v2.5.19: 診断用に、送ったカスタムアクション名・成否・例外メッセージを残す。
-        val outcome = when {
-            error != null -> "例外 ${error.javaClass.simpleName}: ${error.message ?: "（メッセージなし）"}"
-            supported -> "送信成功（対応ビットあり）"
-            else -> "送信成功・非対応の可能性（対応ビットなし）"
-        }
+        val playback = runCatching { target.playbackState }.getOrNull()
+        val outcome = dispatchPlayerMode(PlayerModeKind.SHUFFLE, target, playback, pkg, nextMode)
+        val label = "シャッフル ${if (nextOn) "オン" else "オフ"}"
+        val routeName = outcome.route?.logNameFor(PlayerModeKind.SHUFFLE)
         MediaControlLog.record(
-            "シャッフル ${if (nextOn) "オン" else "オフ"} → ${packageOf(target)} (" +
-                when {
-                    !sent -> "送れず: ${error?.javaClass?.simpleName ?: "不明"}"
-                    supported -> "送信"
-                    else -> "送信・非対応の可能性"
-                } + ")"
+            "$label → $pkg [ルート=${routeName ?: "なし"}] ${outcome.detail}"
         )
         MediaOperationDiagnostics.recordLeftButton(
-            "シャッフル ${if (nextOn) "オン" else "オフ"}(mode=$nextMode) → ${packageOf(target)} / " +
-                "action=${MediaModeControl.CUSTOM_ACTION_SET_SHUFFLE_MODE} / " +
-                "extras=${extras.keySet().sorted()} / 対応ビット=${if (supported) "あり" else "なし"} / 結果=$outcome"
+            "$label(mode=$nextMode) → $pkg / ルート=${routeName ?: "なし"} / 結果=${outcome.detail}"
         )
-        if (sent && supported) {
+        if (outcome.updateHighlight) {
             _playerModes.value = PlayerModeState(
                 packageName = pkg,
                 shuffleEnabled = nextOn,
@@ -1104,10 +1188,8 @@ object MediaSessionHolder {
     }
 
     /**
-     * v2.5.18: 再生中アプリのリピートを切り替える（オフ → 全曲 → 1曲 → オフ）。
-     *
-     * シャッフルと同じく [MediaModeControl.CUSTOM_ACTION_SET_REPEAT_MODE] を送る。
-     * 対応を宣言していないアプリでは何も起きず、例外も投げない。
+     * v2.5.18 → v2.5.20: 再生中アプリのリピートを切り替える。
+     * シャッフルと同じく customActions のトグル（REPEAT）を優先し、無ければ compat へ。
      */
     fun cycleRepeat() {
         val state = _state.value
@@ -1121,39 +1203,17 @@ object MediaSessionHolder {
         }
         val currentMode = if (sameSession) prev.repeatMode else MediaModeControl.REPEAT_MODE_NONE
         val nextMode = MediaModeControl.nextRepeatMode(currentMode)
-        val actions = runCatching { target.playbackState?.actions ?: 0L }.getOrDefault(0L)
-        val supported = MediaModeControl.supportsRepeat(actions)
-        val extras = Bundle().apply {
-            putInt(MediaModeControl.ARGUMENT_REPEAT_MODE, nextMode)
-        }
-        val result = runCatching {
-            target.transportControls.sendCustomAction(
-                MediaModeControl.CUSTOM_ACTION_SET_REPEAT_MODE,
-                extras
-            )
-        }
-        val error = result.exceptionOrNull()
-        val sent = result.isSuccess
-        // v2.5.19: 診断用に、送ったカスタムアクション名・成否・例外メッセージを残す。
-        val outcome = when {
-            error != null -> "例外 ${error.javaClass.simpleName}: ${error.message ?: "（メッセージなし）"}"
-            supported -> "送信成功（対応ビットあり）"
-            else -> "送信成功・非対応の可能性（対応ビットなし）"
-        }
+        val playback = runCatching { target.playbackState }.getOrNull()
+        val outcome = dispatchPlayerMode(PlayerModeKind.REPEAT, target, playback, pkg, nextMode)
+        val label = MediaModeControl.repeatLabel(nextMode)
+        val routeName = outcome.route?.logNameFor(PlayerModeKind.REPEAT)
         MediaControlLog.record(
-            "${MediaModeControl.repeatLabel(nextMode)} → ${packageOf(target)} (" +
-                when {
-                    !sent -> "送れず: ${error?.javaClass?.simpleName ?: "不明"}"
-                    supported -> "送信"
-                    else -> "送信・非対応の可能性"
-                } + ")"
+            "$label → $pkg [ルート=${routeName ?: "なし"}] ${outcome.detail}"
         )
         MediaOperationDiagnostics.recordLeftButton(
-            "${MediaModeControl.repeatLabel(nextMode)}(mode=$nextMode) → ${packageOf(target)} / " +
-                "action=${MediaModeControl.CUSTOM_ACTION_SET_REPEAT_MODE} / " +
-                "extras=${extras.keySet().sorted()} / 対応ビット=${if (supported) "あり" else "なし"} / 結果=$outcome"
+            "$label(mode=$nextMode) → $pkg / ルート=${routeName ?: "なし"} / 結果=${outcome.detail}"
         )
-        if (sent && supported) {
+        if (outcome.updateHighlight) {
             _playerModes.value = PlayerModeState(
                 packageName = pkg,
                 shuffleEnabled = if (sameSession) prev.shuffleEnabled else false,

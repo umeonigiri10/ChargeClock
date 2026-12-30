@@ -542,7 +542,13 @@ object MediaNotificationActions {
 
     private const val MAX_PACKAGES = 4
 
-    private data class Buttons(val play: PendingIntent?, val pause: PendingIntent?)
+    private data class Buttons(
+        val play: PendingIntent?,
+        val pause: PendingIntent?,
+        // v2.5.20: シャッフル・リピートのボタン（Apple Music の MediaStyle 通知など）。
+        val shuffle: PendingIntent? = null,
+        val repeat: PendingIntent? = null
+    )
 
     private val byPackage = LinkedHashMap<String, Buttons>()
 
@@ -552,25 +558,54 @@ object MediaNotificationActions {
     /** 再生のボタンとみなす題名。 */
     private val playTitles = setOf("play", "resume", "再生", "再開", "playback")
 
-    /** 通知からボタンを控える。どちらのボタンも見つからなければ何もしない。 */
+    /** v2.5.20: シャッフルのボタンとみなす題名（完全一致・小文字）。 */
+    private val shuffleTitles = setOf("shuffle", "シャッフル")
+
+    /** v2.5.20: リピートのボタンとみなす題名（完全一致・小文字）。 */
+    private val repeatTitles = setOf("repeat", "リピート")
+
+    /** 通知からボタンを控える。どのボタンも見つからなければ何もしない。 */
     fun remember(packageName: String, notification: Notification) {
         if (packageName.isEmpty()) return
         var play: PendingIntent? = null
         var pause: PendingIntent? = null
+        var shuffle: PendingIntent? = null
+        var repeat: PendingIntent? = null
         for (action in notification.actions.orEmpty()) {
             val title = action.title?.toString()?.trim()?.lowercase().orEmpty()
             when {
                 title in pauseTitles -> pause = action.actionIntent
                 title in playTitles -> play = action.actionIntent
+                title in shuffleTitles -> shuffle = action.actionIntent
+                title in repeatTitles -> repeat = action.actionIntent
             }
         }
-        if (play == null && pause == null) return
+        // v2.5.20: 同じ通知の更新で一部のボタンが欠けても、直前に控えたボタンは残す。
+        val previous = byPackage[packageName]
+        play = play ?: previous?.play
+        pause = pause ?: previous?.pause
+        shuffle = shuffle ?: previous?.shuffle
+        repeat = repeat ?: previous?.repeat
+        if (play == null && pause == null && shuffle == null && repeat == null) return
         byPackage.remove(packageName)
-        byPackage[packageName] = Buttons(play = play, pause = pause)
+        byPackage[packageName] = Buttons(play = play, pause = pause, shuffle = shuffle, repeat = repeat)
         while (byPackage.size > MAX_PACKAGES) {
             val oldest = byPackage.keys.firstOrNull()
             if (oldest == null) break
             byPackage.remove(oldest)
+        }
+    }
+
+    /**
+     * v2.5.20: そのアプリのシャッフル／リピートボタンの PendingIntent。控えていなければ null。
+     * カスタムアクション送信が失敗したときの安全なフォールバックに使う。
+     */
+    fun modeIntentFor(packageName: String, kind: PlayerModeKind): PendingIntent? {
+        if (packageName.isEmpty()) return null
+        val buttons = byPackage[packageName] ?: return null
+        return when (kind) {
+            PlayerModeKind.SHUFFLE -> buttons.shuffle
+            PlayerModeKind.REPEAT -> buttons.repeat
         }
     }
 
@@ -597,11 +632,13 @@ object MediaNotificationActions {
         }
     }
 
-    /** 診断パネル用の一覧（どのアプリのどのボタンを控えたか・v1.3.4）。 */
+    /** 診断パネル用の一覧（どのアプリのどのボタンを控えたか・v1.3.4／v2.5.20 でシャッフル・リピートも）。 */
     fun summaries(): List<String> = byPackage.map { (packageName, buttons) ->
         val names = buildList {
             if (buttons.play != null) add("再生")
             if (buttons.pause != null) add("一時停止")
+            if (buttons.shuffle != null) add("シャッフル")
+            if (buttons.repeat != null) add("リピート")
         }
         "$packageName: " + if (names.isEmpty()) "ボタンなし" else names.joinToString("/")
     }

@@ -1,5 +1,7 @@
 package com.umeonigiri.chargescreensaver.service
 
+import java.util.Locale
+
 /**
  * v2.5.18: シャッフル・リピートの切り替えを、Android の型を持たない計算としてまとめたもの。
  *
@@ -88,7 +90,193 @@ object MediaModeControl {
         REPEAT_MODE_ONE -> "リピート（1曲）"
         else -> "リピート（オフ）"
     }
+
+    // ---- v2.5.20: customActions 優先（Apple Music の独自トグル） -----------------
+
+    /** Apple Music が PlaybackState.customActions に公開しているシャッフルのアクション名。 */
+    const val APPLE_ACTION_SHUFFLE = "com.apple.android.music.playback.action.SHUFFLE"
+
+    /** Apple Music が PlaybackState.customActions に公開しているリピートのアクション名。 */
+    const val APPLE_ACTION_REPEAT = "com.apple.android.music.playback.action.REPEAT"
+
+    /** compat ルートでシャッフルに使うカスタムアクション名。 */
+    fun compatActionName(kind: PlayerModeKind): String = when (kind) {
+        PlayerModeKind.SHUFFLE -> CUSTOM_ACTION_SET_SHUFFLE_MODE
+        PlayerModeKind.REPEAT -> CUSTOM_ACTION_SET_REPEAT_MODE
+    }
+
+    /** compat ルートで値を渡す extras のキー。 */
+    fun compatArgumentKey(kind: PlayerModeKind): String = when (kind) {
+        PlayerModeKind.SHUFFLE -> ARGUMENT_SHUFFLE_MODE
+        PlayerModeKind.REPEAT -> ARGUMENT_REPEAT_MODE
+    }
+
+    /**
+     * v2.5.20: PlaybackState.customActions の1件を、Android の型を持たない形に写したもの。
+     * [action] が `CustomAction.action`、[name] が表示名（`CustomAction.name`）。
+     */
+    data class ModeActionEntry(val action: String, val name: String)
+
+    /** 「シャッフル」「Shuffle」とみなす表示名（前後空白除去・小文字で比較）。 */
+    private val SHUFFLE_NAMES = setOf("シャッフル", "shuffle")
+
+    /** 「リピート」「Repeat」とみなす表示名（前後空白除去・小文字で比較）。 */
+    private val REPEAT_NAMES = setOf("リピート", "repeat")
+
+    /**
+     * 引数で値を設定する型（標準の SET_*_MODE・取得系・調整系）のアクション名か。
+     * これらはトグルとして送ると引数が足りず効かないため、customActions の一致から外す。
+     */
+    private fun isNonToggleModeAction(actionLower: String): Boolean =
+        actionLower.contains("set_shuffle") ||
+            actionLower.contains("set_repeat") ||
+            actionLower.contains("shuffle_mode") ||
+            actionLower.contains("repeat_mode") ||
+            actionLower.contains("shuffle_enabled") ||
+            actionLower.contains("repeat_enabled") ||
+            actionLower.contains("adjust_") ||
+            actionLower.contains("query") ||
+            actionLower.startsWith("get_") ||
+            actionLower.contains(".get_") ||
+            actionLower.contains(".query")
+
+    /**
+     * 1件が「トグル用のシャッフル（またはリピート）」のカスタムアクションか。
+     *
+     *  - `action` 名にキーワード（shuffle / repeat）を含み、引数付きの設定系でない
+     *  - または `action` が空／無関係でも、表示名が「シャッフル」/「Shuffle」（リピートも同様）に完全一致
+     *
+     * 表示名の一致は、`action` が引数付きの設定系（SET_SHUFFLE_MODE 等）のときは使わない
+     * （同じ名前でも引数なしで送ると誤爆するため）。
+     */
+    private fun isToggleCandidate(entry: ModeActionEntry, keyword: String, names: Set<String>): Boolean {
+        val action = entry.action.trim().lowercase(Locale.US)
+        val name = entry.name.trim().lowercase(Locale.US)
+        if (action.isNotEmpty()) {
+            if (isNonToggleModeAction(action)) return false
+            if (action.contains(keyword)) return true
+        }
+        return name in names
+    }
+
+    /**
+     * v2.5.20: シャッフルのトグル用カスタムアクションの位置を返す（無ければ null）。
+     * Apple Music の [APPLE_ACTION_SHUFFLE] を最優先し、次に汎用の判定へ回す。
+     */
+    fun findShuffleActionIndex(entries: List<ModeActionEntry>): Int? {
+        val apple = entries.indexOfFirst {
+            it.action.trim().equals(APPLE_ACTION_SHUFFLE, ignoreCase = true)
+        }
+        if (apple >= 0) return apple
+        return entries.indexOfFirst { isToggleCandidate(it, "shuffle", SHUFFLE_NAMES) }
+            .takeIf { it >= 0 }
+    }
+
+    /**
+     * v2.5.20: リピートのトグル用カスタムアクションの位置を返す（無ければ null）。
+     * Apple Music の [APPLE_ACTION_REPEAT] を最優先し、次に汎用の判定へ回す。
+     */
+    fun findRepeatActionIndex(entries: List<ModeActionEntry>): Int? {
+        val apple = entries.indexOfFirst {
+            it.action.trim().equals(APPLE_ACTION_REPEAT, ignoreCase = true)
+        }
+        if (apple >= 0) return apple
+        return entries.indexOfFirst { isToggleCandidate(it, "repeat", REPEAT_NAMES) }
+            .takeIf { it >= 0 }
+    }
+
+    /**
+     * v2.5.20: 1回のタップで送るルートの計画。
+     *
+     * 優先順位：
+     *  1. `PlaybackState.customActions` に一致するトグル用カスタムアクションがあれば
+     *     [PlayerModeRoute.CUSTOM_ACTION_TOGGLE]（Apple Music はこれ）。
+     *  2. 無ければ、`PlaybackState.actions` に対応ビットを宣言していれば
+     *     [PlayerModeRoute.COMPAT_SET_MODE]（従来の SET_SHUFFLE_MODE / SET_REPEAT_MODE）。
+     *  3. 対応ビットも無く、MediaStyle 通知に該当タイトルのボタンがあれば
+     *     [PlayerModeRoute.NOTIFICATION_INTENT]（通知ボタンの PendingIntent）。
+     *  4. どれも無ければ従来どおり [PlayerModeRoute.COMPAT_SET_MODE] を送る（非対応の可能性をログ）。
+     *
+     * [fallbackRoute] は、選んだルートの送信が例外になったときだけ試す次のルート
+     * （1回のタップで成功した時点で止めるので、二重送信にはならない）。
+     */
+    fun planPlayerModeSend(
+        kind: PlayerModeKind,
+        entries: List<ModeActionEntry>,
+        actions: Long,
+        hasNotificationButton: Boolean
+    ): PlayerModePlan {
+        val index = when (kind) {
+            PlayerModeKind.SHUFFLE -> findShuffleActionIndex(entries)
+            PlayerModeKind.REPEAT -> findRepeatActionIndex(entries)
+        }
+        if (index != null) {
+            return PlayerModePlan(
+                route = PlayerModeRoute.CUSTOM_ACTION_TOGGLE,
+                customActionIndex = index,
+                fallbackRoute = if (hasNotificationButton) {
+                    PlayerModeRoute.NOTIFICATION_INTENT
+                } else {
+                    PlayerModeRoute.COMPAT_SET_MODE
+                }
+            )
+        }
+        val compatSupported = when (kind) {
+            PlayerModeKind.SHUFFLE -> supportsShuffle(actions)
+            PlayerModeKind.REPEAT -> supportsRepeat(actions)
+        }
+        return when {
+            compatSupported -> PlayerModePlan(
+                route = PlayerModeRoute.COMPAT_SET_MODE,
+                fallbackRoute = if (hasNotificationButton) PlayerModeRoute.NOTIFICATION_INTENT else null
+            )
+            hasNotificationButton -> PlayerModePlan(
+                route = PlayerModeRoute.NOTIFICATION_INTENT,
+                fallbackRoute = PlayerModeRoute.COMPAT_SET_MODE
+            )
+            else -> PlayerModePlan(route = PlayerModeRoute.COMPAT_SET_MODE)
+        }
+    }
 }
+
+/** v2.5.20: シャッフル・リピートの種類。 */
+enum class PlayerModeKind(val displayName: String) {
+    SHUFFLE("シャッフル"),
+    REPEAT("リピート")
+}
+
+/**
+ * v2.5.20: シャッフル・リピートを送るルート。
+ * [logNameFor] の名前を診断ログ（MediaControlLog・左端ボタンログ）にそのまま記録する。
+ */
+enum class PlayerModeRoute {
+    /** PlaybackState.customActions のトグル用アクションを引数なしで送る（Apple Music など）。 */
+    CUSTOM_ACTION_TOGGLE,
+
+    /** MediaStyle 通知の「シャッフル」「リピート」ボタンの PendingIntent を押す。 */
+    NOTIFICATION_INTENT,
+
+    /** 従来の android.support.v4.media.session.action.SET_SHUFFLE_MODE / SET_REPEAT_MODE。 */
+    COMPAT_SET_MODE;
+
+    /** 診断ログに書くルート名（customAction / notificationIntent / compatSetShuffleMode・compatSetRepeatMode）。 */
+    fun logNameFor(kind: PlayerModeKind): String = when (this) {
+        CUSTOM_ACTION_TOGGLE -> "customAction"
+        NOTIFICATION_INTENT -> "notificationIntent"
+        COMPAT_SET_MODE -> when (kind) {
+            PlayerModeKind.SHUFFLE -> "compatSetShuffleMode"
+            PlayerModeKind.REPEAT -> "compatSetRepeatMode"
+        }
+    }
+}
+
+/** v2.5.20: [MediaModeControl.planPlayerModeSend] の結果。 */
+data class PlayerModePlan(
+    val route: PlayerModeRoute,
+    /** [PlayerModeRoute.CUSTOM_ACTION_TOGGLE] のとき、送る customActions の位置。 */
+    val customActionIndex: Int? = null,
+    val fallbackRoute: PlayerModeRoute? = null
+)
 
 /**
  * v2.5.18: 再生中アプリのシャッフル・リピートの状態（画面表示用）。
