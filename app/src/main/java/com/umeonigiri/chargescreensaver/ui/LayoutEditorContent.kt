@@ -1128,21 +1128,8 @@ internal fun LayoutEditorContent(
                                 updateConfig { it.copy(stackEnabled = v) }
                             }
                             SettingsGroupDivider()
-                            // v2.5.24: 依頼「『縦方向→横方向』のカードは何をするのか全然説明がないから
-                            //   混乱すると思う」→ 見出しと短い説明を添える。
-                            Text(
-                                text = "配置・表示をコピー",
-                                color = colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(top = 6.dp)
-                            )
-                            Text(
-                                text = "押した向きのカードの配置・サイズ・表示を、もう一方の向きへコピーします",
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp
-                            )
+                            // v2.5.25: 依頼「配置表示をコピーの部分説明いらない」→ v2.5.24 で足した
+                            //   見出し「配置・表示をコピー」と説明文を削って、すっきりしたボタン2つに戻す。
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1151,12 +1138,12 @@ internal fun LayoutEditorContent(
                                 SlotPillButton(text = "縦画面 → 横画面", onClick = {
                                     haptics.click()
                                     updateConfig { it.copyOrientationSettings(fromLandscape = false) }
-                                    feedback = "縦画面のカード配置・サイズ・表示を横画面へコピーしました"
+                                    feedback = "コピーしました"
                                 })
                                 SlotPillButton(text = "横画面 → 縦画面", onClick = {
                                     haptics.click()
                                     updateConfig { it.copyOrientationSettings(fromLandscape = true) }
-                                    feedback = "横画面のカード配置・サイズ・表示を縦画面へコピーしました"
+                                    feedback = "コピーしました"
                                 })
                             }
                             // v2.5.10: このカードからも、いま編集中のレイアウトをそのまま
