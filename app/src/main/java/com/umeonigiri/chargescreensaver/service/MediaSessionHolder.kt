@@ -43,6 +43,9 @@ import com.umeonigiri.chargescreensaver.notifications.SenderIconLoader
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -1064,19 +1067,32 @@ object MediaSessionHolder {
         val extras = Bundle().apply {
             putInt(MediaModeControl.ARGUMENT_SHUFFLE_MODE, nextMode)
         }
-        val sent = runCatching {
+        val result = runCatching {
             target.transportControls.sendCustomAction(
                 MediaModeControl.CUSTOM_ACTION_SET_SHUFFLE_MODE,
                 extras
             )
-        }.isSuccess
+        }
+        val error = result.exceptionOrNull()
+        val sent = result.isSuccess
+        // v2.5.19: 診断用に、送ったカスタムアクション名・成否・例外メッセージを残す。
+        val outcome = when {
+            error != null -> "例外 ${error.javaClass.simpleName}: ${error.message ?: "（メッセージなし）"}"
+            supported -> "送信成功（対応ビットあり）"
+            else -> "送信成功・非対応の可能性（対応ビットなし）"
+        }
         MediaControlLog.record(
             "シャッフル ${if (nextOn) "オン" else "オフ"} → ${packageOf(target)} (" +
                 when {
-                    !sent -> "送れず"
+                    !sent -> "送れず: ${error?.javaClass?.simpleName ?: "不明"}"
                     supported -> "送信"
                     else -> "送信・非対応の可能性"
                 } + ")"
+        )
+        MediaOperationDiagnostics.recordLeftButton(
+            "シャッフル ${if (nextOn) "オン" else "オフ"}(mode=$nextMode) → ${packageOf(target)} / " +
+                "action=${MediaModeControl.CUSTOM_ACTION_SET_SHUFFLE_MODE} / " +
+                "extras=${extras.keySet().sorted()} / 対応ビット=${if (supported) "あり" else "なし"} / 結果=$outcome"
         )
         if (sent && supported) {
             _playerModes.value = PlayerModeState(
@@ -1110,19 +1126,32 @@ object MediaSessionHolder {
         val extras = Bundle().apply {
             putInt(MediaModeControl.ARGUMENT_REPEAT_MODE, nextMode)
         }
-        val sent = runCatching {
+        val result = runCatching {
             target.transportControls.sendCustomAction(
                 MediaModeControl.CUSTOM_ACTION_SET_REPEAT_MODE,
                 extras
             )
-        }.isSuccess
+        }
+        val error = result.exceptionOrNull()
+        val sent = result.isSuccess
+        // v2.5.19: 診断用に、送ったカスタムアクション名・成否・例外メッセージを残す。
+        val outcome = when {
+            error != null -> "例外 ${error.javaClass.simpleName}: ${error.message ?: "（メッセージなし）"}"
+            supported -> "送信成功（対応ビットあり）"
+            else -> "送信成功・非対応の可能性（対応ビットなし）"
+        }
         MediaControlLog.record(
             "${MediaModeControl.repeatLabel(nextMode)} → ${packageOf(target)} (" +
                 when {
-                    !sent -> "送れず"
+                    !sent -> "送れず: ${error?.javaClass?.simpleName ?: "不明"}"
                     supported -> "送信"
                     else -> "送信・非対応の可能性"
                 } + ")"
+        )
+        MediaOperationDiagnostics.recordLeftButton(
+            "${MediaModeControl.repeatLabel(nextMode)}(mode=$nextMode) → ${packageOf(target)} / " +
+                "action=${MediaModeControl.CUSTOM_ACTION_SET_REPEAT_MODE} / " +
+                "extras=${extras.keySet().sorted()} / 対応ビット=${if (supported) "あり" else "なし"} / 結果=$outcome"
         )
         if (sent && supported) {
             _playerModes.value = PlayerModeState(
@@ -1563,7 +1592,8 @@ object MediaSessionHolder {
      * 次に「効かない」と言われたときに、どのセッションを見ていたかが一発で分かるようにする。
      */
     fun captureDiagnostics() {
-        val rows = allControllers().map { controller ->
+        val controllers = allControllers()
+        val rows = controllers.map { controller ->
             val playback = runCatching { controller.playbackState }.getOrNull()
             MediaControlDiagnostics.SessionRow(
                 packageName = packageOf(controller),
@@ -1574,6 +1604,99 @@ object MediaSessionHolder {
             )
         }
         MediaControlDiagnostics.update(rows, MediaNotificationActions.summaries())
+        // v2.5.19: シャッフル・リピート診断用のスナップショットも取り直す。
+        captureOperationDiagnostics(controllers)
+    }
+
+    /**
+     * v2.5.19: 「メディア操作（シャッフル・リピート）診断」用に、生の `MediaController` から
+     * 見えている playbackState・customActions・extras を控える。
+     *
+     * 読めない項目があっても止めず、読めなかったものは読めなかったという事実を残す。
+     */
+    private fun captureOperationDiagnostics(controllers: List<MediaController>) {
+        val state = _state.value
+        val active = activeController
+        val activePackage = packageNameOf(active).ifBlank { state.packageName }
+        val nowText = runCatching {
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.JAPAN).format(Date())
+        }.getOrDefault("")
+        val sessionRows = controllers.map { controller ->
+            val pkg = packageOf(controller)
+            val playbackResult = runCatching { controller.playbackState }
+            val playback = playbackResult.getOrNull()
+            val controllerExtrasResult = runCatching { controller.extras }
+            val controllerExtras = controllerExtrasResult.getOrNull()
+            val playbackExtrasResult = runCatching { playback?.extras }
+            val playbackExtras = playbackExtrasResult.getOrNull()
+            val customActionsResult = runCatching {
+                playback?.customActions.orEmpty().map { action ->
+                    val actionExtras = runCatching { action.extras }.getOrNull()
+                    MediaOperationDiagnostics.CustomActionRow(
+                        action = runCatching { action.action }.getOrNull().orEmpty(),
+                        name = runCatching { action.name?.toString() }.getOrNull().orEmpty(),
+                        extrasKeys = bundleKeys(actionExtras)
+                    )
+                }
+            }
+            val errors = listOfNotNull(
+                playbackResult.exceptionOrNull()?.let { "playbackState: ${describeError(it)}" },
+                controllerExtrasResult.exceptionOrNull()?.let { "controller.extras: ${describeError(it)}" },
+                playbackExtrasResult.exceptionOrNull()?.let { "playbackState.extras: ${describeError(it)}" },
+                customActionsResult.exceptionOrNull()?.let { "customActions: ${describeError(it)}" }
+            )
+            MediaOperationDiagnostics.SessionRow(
+                packageName = pkg,
+                stateCode = playback?.state ?: -1,
+                actions = playback?.actions ?: 0L,
+                customActions = customActionsResult.getOrDefault(emptyList()),
+                controllerExtrasKeys = bundleKeys(controllerExtras),
+                playbackExtrasKeys = bundleKeys(playbackExtras),
+                shuffleRepeatExtras =
+                    shuffleRepeatExtras(controllerExtras, "controller.extras") +
+                        shuffleRepeatExtras(playbackExtras, "PlaybackState.extras"),
+                fromToken = tokenControllers.values.any { it === controller },
+                isActive = if (active != null) {
+                    controller === active
+                } else {
+                    activePackage.isNotEmpty() && pkg == activePackage
+                },
+                readError = errors.takeIf { it.isNotEmpty() }?.joinToString(" / ")
+            )
+        }
+        MediaOperationDiagnostics.updateSnapshot(
+            MediaOperationDiagnostics.Snapshot(
+                capturedAtText = nowText,
+                activePackage = activePackage,
+                sessions = sessionRows
+            )
+        )
+    }
+
+    private fun describeError(error: Throwable): String =
+        "${error.javaClass.simpleName}: ${error.message ?: "（メッセージなし）"}"
+
+    /** Bundle のキーを読めるだけ読む（読めなければ空）。 */
+    private fun bundleKeys(extras: Bundle?): List<String> =
+        runCatching { extras?.keySet()?.sorted().orEmpty() }.getOrDefault(emptyList())
+
+    /**
+     * extras の中で名前に shuffle / repeat を含むキーを、"label.key = 値" の形で短く並べる。
+     * 値は長すぎるものを切り、読めないものはその旨を出す。
+     */
+    @Suppress("DEPRECATION") // API 37 で Bundle.get は非推奨だが、型の分からない値を短く見せるだけなので使う。
+    private fun shuffleRepeatExtras(extras: Bundle?, label: String): List<String> {
+        if (extras == null) return emptyList()
+        val keys = bundleKeys(extras).filter { key ->
+            val lower = key.lowercase(Locale.US)
+            lower.contains("shuffle") || lower.contains("repeat")
+        }
+        return keys.map { key ->
+            val value = runCatching { extras.get(key)?.toString() ?: "null" }
+                .getOrElse { "（読めず: ${it.javaClass.simpleName}）" }
+            val short = if (value.length > 120) value.take(120) + "…" else value
+            "$label.$key = $short"
+        }
     }
 
     private fun candidateOf(controller: MediaController, index: Int): MediaSessionCandidate {

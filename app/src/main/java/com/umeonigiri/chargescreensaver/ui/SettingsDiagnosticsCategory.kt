@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -60,6 +62,7 @@ import com.umeonigiri.chargescreensaver.lyrics.LyricsCacheFiles
 import com.umeonigiri.chargescreensaver.lyrics.LyricsDiagnostics
 import com.umeonigiri.chargescreensaver.service.MediaControlDiagnostics
 import com.umeonigiri.chargescreensaver.service.MediaControlLog
+import com.umeonigiri.chargescreensaver.service.MediaOperationDiagnostics
 import com.umeonigiri.chargescreensaver.service.MediaSessionHolder
 import com.umeonigiri.chargescreensaver.service.describeMediaActions
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +106,11 @@ internal fun DiagnosticsCategory(
 
     Spacer(modifier = Modifier.height(16.dp))
     MediaDiagnosticsCard()
+
+    // v2.5.19: シャッフル・リピートが効くかの切り分け用（PlaybackState の対応アクション・
+    //   customActions・extras・通知アクション・左端ボタンの押下ログ）。
+    Spacer(modifier = Modifier.height(16.dp))
+    MediaOperationDiagnosticsCard()
 
     Spacer(modifier = Modifier.height(16.dp))
     LyricsDiagnosticsCard()
@@ -369,6 +377,126 @@ private fun MediaDiagnosticsCard() {
             ) {
                 Text("記録を消す", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
+        }
+    }
+}
+
+/**
+ * v2.5.19: メディア操作（シャッフル・リピート）診断。
+ *
+ * プレーヤー左端のシャッフル・リピートが効かないときに、再生中アプリが
+ * `PlaybackState` でどんな対応アクション・カスタムアクションを公開しているかを確かめる。
+ *「内容をコピー」で画面の内容をそのままテキストとして貼り付けられる。
+ */
+@Composable
+private fun MediaOperationDiagnosticsCard() {
+    val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val haptics = currentSettingHaptics()
+    val media by MediaSessionHolder.state.collectAsState()
+    val log by MediaControlLog.entries.collectAsState()
+    val snapshot by MediaOperationDiagnostics.snapshot.collectAsState()
+    val notifications by MediaOperationDiagnostics.notifications.collectAsState()
+    val leftButtonLog by MediaOperationDiagnostics.leftButtonLog.collectAsState()
+
+    // 画面を開いたときと、曲・再生状態・ログが変わったあとに取り直す。
+    LaunchedEffect(media.packageName, media.isPlaying, log.size, leftButtonLog.size) {
+        runCatching { MediaSessionHolder.captureDiagnostics() }
+    }
+
+    SettingsGroupCard(title = "メディア操作（シャッフル・リピート）診断") {
+        Text(
+            text = "再生中アプリ: ${snapshot.activePackage.ifBlank { "なし" }}",
+            color = colorScheme.onSurface,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 18.sp
+        )
+        if (snapshot.capturedAtText.isNotBlank()) {
+            Text(
+                text = "取得: ${snapshot.capturedAtText}",
+                color = colorScheme.onSurfaceVariant,
+                fontSize = 10.sp,
+                lineHeight = 14.sp
+            )
+        }
+        DiagnosticsDivider()
+        if (snapshot.sessions.isEmpty()) {
+            Text(
+                text = "■ セッション: なし（再生中のアプリが見つかりません）",
+                color = colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(vertical = 6.dp)
+            )
+        } else {
+            snapshot.sessions.forEach { row ->
+                DiagnosticSectionLines(
+                    lines = MediaOperationDiagnostics.sessionReportLines(row),
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+            }
+        }
+        DiagnosticsDivider()
+        DiagnosticSectionLines(
+            lines = MediaOperationDiagnostics.notificationReportLines(notifications),
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+        DiagnosticsDivider()
+        DiagnosticSectionLines(
+            lines = MediaOperationDiagnostics.leftButtonLogReportLines(leftButtonLog),
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+        DiagnosticsDivider()
+        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            FilledTonalButton(
+                onClick = {
+                    haptics.click()
+                    // 押した瞬間の状態で取り直してから、テキストにしてクリップボードへ入れる。
+                    runCatching { MediaSessionHolder.captureDiagnostics() }
+                    val copied = runCatching {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            ?: return@runCatching false
+                        clipboard.setPrimaryClip(
+                            ClipData.newPlainText(
+                                "ChargeClock Dev メディア操作診断",
+                                MediaOperationDiagnostics.report()
+                            )
+                        )
+                        true
+                    }.getOrDefault(false)
+                    Toast.makeText(
+                        context,
+                        if (copied) "診断内容をコピーしました" else "コピーできませんでした",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Text("内容をコピー", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** 診断カードの中の、見出し1行＋等幅の詳細行を並べる。 */
+@Composable
+private fun DiagnosticSectionLines(lines: List<String>, modifier: Modifier = Modifier) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(modifier = modifier) {
+        lines.forEachIndexed { index, line ->
+            val heading = index == 0
+            Text(
+                text = line,
+                color = if (heading) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+                fontSize = if (heading) 12.sp else 11.sp,
+                fontWeight = if (heading) FontWeight.SemiBold else FontWeight.Normal,
+                fontFamily = if (heading) FontFamily.Default else FontFamily.Monospace,
+                lineHeight = 16.sp
+            )
         }
     }
 }

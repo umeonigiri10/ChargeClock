@@ -276,7 +276,19 @@ class MediaNotificationListenerService : NotificationListenerService() {
             }
         }.getOrNull()
         MediaSessionHolder.rememberMediaToken(token)
-        MediaNotificationActions.remember(sbn.packageName, notification)
+        val packageName = sbn.packageName.orEmpty()
+        // v2.5.19: シャッフル・リピート診断用に、MediaStyle 通知（MediaSession.Token 付き）の
+        //   アクション一覧（title と actionIntent の有無）を控える。icon だけのボタンは title が空になる。
+        if (token != null) {
+            val actions = notification.actions.orEmpty().map { action ->
+                MediaOperationDiagnostics.NotificationActionRow(
+                    title = runCatching { action.title?.toString() }.getOrNull().orEmpty(),
+                    hasActionIntent = runCatching { action.actionIntent }.getOrNull() != null
+                )
+            }
+            MediaOperationDiagnostics.rememberNotification(packageName, actions)
+        }
+        MediaNotificationActions.remember(packageName, notification)
     }
 
     private fun notificationPreferences(): NotificationPreferences {

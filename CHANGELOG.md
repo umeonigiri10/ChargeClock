@@ -3,6 +3,11 @@
 ChargeClock の主な変更履歴です。公開準備用のドラフトであり、日付・表現は公開前に整える必要があります。
 細かな内部変更・テストのみの変更は省略しています。完全な履歴は開発本家（Private）にあります。
 
+## v2.5.19
+
+- **設定「診断」に「メディア操作（シャッフル・リピート）診断」カードを追加**：再生中アプリ（現在のアクティブ `MediaController`）のパッケージ名・再生状態（`state`）・`PlaybackState.actions` のビット（16進数＋`ACTION_SET_SHUFFLE_MODE` / `ACTION_SET_SHUFFLE_MODE_ENABLED` / `ACTION_SET_REPEAT_MODE` / `ACTION_SEEK_TO` / `ACTION_SKIP_TO_NEXT` / `ACTION_SKIP_TO_PREVIOUS` などの名前）、`PlaybackState.customActions` の全一覧（`action`・`name`・`extras` のキー）、生の `android.media.session.MediaController` と `PlaybackState` の `extras` キー（名前に `shuffle` / `repeat` を含むものは値も短く表示）、MediaStyle 通知のアクション一覧（`title`・`actionIntent` の有無）、プレーヤー左端ボタンの直近ログ（送ったカスタムアクション名・送る値・宛先・対応ビットの有無・結果・例外クラス名とメッセージ）を表示します。「内容をコピー」ボタンで表示内容をテキストとしてクリップボードへコピーできます。診断とログの可視化のみで、シャッフル・リピートの送信方法や v2.5.18 の各機能は変えていません。
+- versionCode 210
+
 ## v2.5.18
 
 - **ジャケット横スライドの「すりガラス風」のぼかしをさらにゆっくりに**：曇り始めるまでの遊びをしきい値の 5%→8% に広げ、カーブを 3乗から 4乗へ変更しました。最大のぼかし 14dp・霞み 0.20・しきい値（56dp）で最大になる点・送り出しで曇ったまま飛ぶ仕様は変えていません（同じスライド量での曇りは、しきい値の半分で 0.11→0.04、8割で 0.49→0.38、9割で 0.72→0.63）。

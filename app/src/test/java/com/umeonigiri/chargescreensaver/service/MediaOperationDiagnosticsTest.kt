@@ -1,0 +1,227 @@
+package com.umeonigiri.chargescreensaver.service
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * v2.5.19: 設定「診断」の「メディア操作（シャッフル・リピート）診断」。
+ *
+ * 再生中アプリの `PlaybackState.actions` / `customActions` / extras の読み取りと、
+ * 画面・「内容をコピー」に使うテキストの組み立てを確かめる。
+ */
+class MediaOperationDiagnosticsTest {
+
+    @After
+    fun tearDown() {
+        MediaOperationDiagnostics.clearNotifications()
+        MediaOperationDiagnostics.clearLeftButtonLog()
+        MediaOperationDiagnostics.updateSnapshot(MediaOperationDiagnostics.Snapshot())
+    }
+
+    @Test
+    fun `対応ビットを16進数と名前で解釈する`() {
+        val actions = (1L shl 1) or (1L shl 2) or (1L shl 4) or (1L shl 5) or (1L shl 8) or
+            (1L shl 18) or (1L shl 19) or (1L shl 21)
+        val names = MediaOperationDiagnostics.actionFlagNames(actions)
+        assertEquals(
+            listOf(
+                "ACTION_PAUSE",
+                "ACTION_PLAY",
+                "ACTION_SKIP_TO_PREVIOUS",
+                "ACTION_SKIP_TO_NEXT",
+                "ACTION_SEEK_TO",
+                "ACTION_SET_REPEAT_MODE",
+                "ACTION_SET_SHUFFLE_MODE_ENABLED",
+                "ACTION_SET_SHUFFLE_MODE"
+            ),
+            names
+        )
+        assertTrue(names.contains("ACTION_SEEK_TO"))
+        assertTrue(names.contains("ACTION_SKIP_TO_NEXT"))
+        assertTrue(names.contains("ACTION_SKIP_TO_PREVIOUS"))
+        assertEquals("0x2C0136", MediaOperationDiagnostics.hexActions(actions))
+        assertEquals(0L, MediaOperationDiagnostics.unknownActionBits(actions))
+
+        // 知らないビットだけが「未定義ビット」として残る
+        assertEquals(1L shl 30, MediaOperationDiagnostics.unknownActionBits((1L shl 30) or (1L shl 21)))
+        assertEquals(0L, MediaOperationDiagnostics.unknownActionBits(0L))
+        assertEquals("0xAB", MediaOperationDiagnostics.hexActions(0xABL))
+        assertTrue(MediaOperationDiagnostics.actionFlagNames(0L).isEmpty())
+    }
+
+    @Test
+    fun `再生状態は定数名つきで分かる`() {
+        assertEquals("STATE_PLAYING（再生中）", MediaOperationDiagnostics.stateName(3))
+        assertEquals("STATE_PAUSED（一時停止）", MediaOperationDiagnostics.stateName(2))
+        assertEquals("STATE_BUFFERING（読み込み中）", MediaOperationDiagnostics.stateName(6))
+        assertEquals("STATE_SKIPPING_TO_NEXT（次へ移動中）", MediaOperationDiagnostics.stateName(10))
+        assertEquals("読めず", MediaOperationDiagnostics.stateName(-1))
+        assertTrue(MediaOperationDiagnostics.stateName(99).contains("99"))
+    }
+
+    @Test
+    fun `1セッションの表示行にcustomActionsとextrasとビットが入る`() {
+        val row = MediaOperationDiagnostics.SessionRow(
+            packageName = "com.apple.android.music",
+            stateCode = 3,
+            actions = (1L shl 21) or (1L shl 18) or (1L shl 8),
+            customActions = listOf(
+                MediaOperationDiagnostics.CustomActionRow(
+                    action = "android.support.v4.media.session.action.SET_SHUFFLE_MODE",
+                    name = "シャッフル",
+                    extrasKeys = listOf("android.support.v4.media.session.action.ARGUMENT_SHUFFLE_MODE")
+                )
+            ),
+            controllerExtrasKeys = listOf("android.media.session.BASE", "shuffle_enabled"),
+            playbackExtrasKeys = listOf("playback_key"),
+            shuffleRepeatExtras = listOf("controller.extras.shuffle_enabled = true"),
+            fromToken = false,
+            isActive = true
+        )
+        val text = MediaOperationDiagnostics.sessionReportLines(row).joinToString("\n")
+        assertTrue(text.contains("■ セッション: com.apple.android.music [アクティブ]"))
+        assertFalse(text.contains("[通知由来]"))
+        assertTrue(text.contains("状態: STATE_PLAYING（再生中）"))
+        assertTrue(text.contains("actions: 0x240100"))
+        assertTrue(text.contains("ビット: ACTION_SEEK_TO・ACTION_SET_REPEAT_MODE・ACTION_SET_SHUFFLE_MODE"))
+        assertTrue(text.contains("customActions: 1件"))
+        assertTrue(text.contains("action=android.support.v4.media.session.action.SET_SHUFFLE_MODE"))
+        assertTrue(text.contains("name=シャッフル"))
+        assertTrue(text.contains("extras=android.support.v4.media.session.action.ARGUMENT_SHUFFLE_MODE"))
+        assertTrue(text.contains("MediaController.extras のキー: android.media.session.BASE, shuffle_enabled"))
+        assertTrue(text.contains("PlaybackState.extras のキー: playback_key"))
+        assertTrue(text.contains("controller.extras.shuffle_enabled = true"))
+    }
+
+    @Test
+    fun `customActionsやextrasが空でも落ちずにその旨を出す`() {
+        val row = MediaOperationDiagnostics.SessionRow(
+            packageName = "com.example.player",
+            stateCode = 2,
+            actions = 0L,
+            customActions = emptyList(),
+            controllerExtrasKeys = emptyList(),
+            playbackExtrasKeys = emptyList(),
+            shuffleRepeatExtras = emptyList(),
+            fromToken = true,
+            isActive = false,
+            readError = "SecurityException: denied"
+        )
+        val text = MediaOperationDiagnostics.sessionReportLines(row).joinToString("\n")
+        assertTrue(text.contains("[通知由来]"))
+        assertFalse(text.contains("[アクティブ]"))
+        assertTrue(text.contains("読み取りエラー: SecurityException: denied"))
+        assertTrue(text.contains("ビット: 該当なし"))
+        assertTrue(text.contains("customActions: 0件"))
+        assertTrue(text.contains("・なし"))
+        assertTrue(text.contains("MediaController.extras のキー: （なし）"))
+        assertTrue(text.contains("PlaybackState.extras のキー: （なし）"))
+        assertTrue(text.contains("shuffle/repeat を含む extras: なし"))
+    }
+
+    @Test
+    fun `コピー用テキストに全セクションと例外メッセージが入る`() {
+        val snapshot = MediaOperationDiagnostics.Snapshot(
+            capturedAtText = "2026-12-30 09:30:00",
+            activePackage = "com.apple.android.music",
+            sessions = listOf(
+                MediaOperationDiagnostics.SessionRow(
+                    packageName = "com.apple.android.music",
+                    stateCode = 3,
+                    actions = 1L shl 21,
+                    customActions = emptyList(),
+                    controllerExtrasKeys = listOf("shuffle_enabled"),
+                    playbackExtrasKeys = emptyList(),
+                    shuffleRepeatExtras = listOf("controller.extras.shuffle_enabled = true"),
+                    fromToken = false,
+                    isActive = true
+                )
+            )
+        )
+        val notifications = listOf(
+            MediaOperationDiagnostics.NotificationRow(
+                packageName = "com.apple.android.music",
+                actions = listOf(
+                    MediaOperationDiagnostics.NotificationActionRow(title = "一時停止", hasActionIntent = true),
+                    MediaOperationDiagnostics.NotificationActionRow(title = "", hasActionIntent = false)
+                )
+            )
+        )
+        val log = listOf(
+            "シャッフル オン(mode=1) → com.apple.android.music / " +
+                "action=android.support.v4.media.session.action.SET_SHUFFLE_MODE / 結果=例外 SecurityException: denied"
+        )
+        val report = MediaOperationDiagnostics.formatReport(snapshot, notifications, log)
+        assertTrue(report.startsWith("== ChargeClock Dev メディア操作（シャッフル・リピート）診断 =="))
+        assertTrue(report.contains("取得時刻: 2026-12-30 09:30:00"))
+        assertTrue(report.contains("再生中アプリ: com.apple.android.music"))
+        assertTrue(report.contains("■ セッション: com.apple.android.music [アクティブ]"))
+        assertTrue(report.contains("■ 通知（MediaStyle）のアクション: 1パッケージ"))
+        assertTrue(report.contains("title=一時停止 / actionIntent=あり"))
+        assertTrue(report.contains("title=（タイトルなし） / actionIntent=なし"))
+        assertTrue(report.contains("■ プレーヤー左端ボタンの直近ログ: 1件"))
+        assertTrue(report.contains("例外 SecurityException: denied"))
+    }
+
+    @Test
+    fun `空のときはなしと表示する`() {
+        val report = MediaOperationDiagnostics.formatReport(
+            MediaOperationDiagnostics.Snapshot(),
+            emptyList(),
+            emptyList()
+        )
+        assertTrue(report.contains("再生中アプリ: なし"))
+        assertTrue(report.contains("セッション: なし"))
+        assertTrue(report.contains("まだ記録がありません"))
+        assertTrue(report.contains("まだ押されていません"))
+    }
+
+    @Test
+    fun `通知アクションは同じパッケージを上書きし最大4件だけ残す`() {
+        MediaOperationDiagnostics.clearNotifications()
+        for (index in 0 until 5) {
+            MediaOperationDiagnostics.rememberNotification(
+                packageName = "pkg$index",
+                actions = listOf(MediaOperationDiagnostics.NotificationActionRow("再生", true))
+            )
+        }
+        var rows = MediaOperationDiagnostics.notifications.value
+        assertEquals(4, rows.size)
+        assertEquals(listOf("pkg1", "pkg2", "pkg3", "pkg4"), rows.map { it.packageName })
+
+        MediaOperationDiagnostics.rememberNotification(
+            packageName = "pkg3",
+            actions = listOf(
+                MediaOperationDiagnostics.NotificationActionRow("次へ", true),
+                MediaOperationDiagnostics.NotificationActionRow("シャッフル", false)
+            )
+        )
+        rows = MediaOperationDiagnostics.notifications.value
+        assertEquals(4, rows.size)
+        assertEquals(listOf("pkg1", "pkg2", "pkg4", "pkg3"), rows.map { it.packageName })
+        assertEquals(2, rows.last().actions.size)
+        assertEquals("次へ", rows.last().actions.first().title)
+
+        // 空のパッケージ名は無視する
+        MediaOperationDiagnostics.rememberNotification("", emptyList())
+        assertEquals(4, MediaOperationDiagnostics.notifications.value.size)
+    }
+
+    @Test
+    fun `左端ボタンのログは新しい順で最大12件`() {
+        MediaOperationDiagnostics.clearLeftButtonLog()
+        for (index in 0 until 15) {
+            MediaOperationDiagnostics.recordLeftButton("押下 $index")
+        }
+        val entries = MediaOperationDiagnostics.leftButtonLog.value
+        assertEquals(MediaOperationDiagnostics.MAX_LOG_ENTRIES, entries.size)
+        assertEquals("押下 14", entries.first())
+        assertEquals("押下 3", entries.last())
+
+        MediaOperationDiagnostics.clearLeftButtonLog()
+        assertTrue(MediaOperationDiagnostics.leftButtonLog.value.isEmpty())
+    }
+}
