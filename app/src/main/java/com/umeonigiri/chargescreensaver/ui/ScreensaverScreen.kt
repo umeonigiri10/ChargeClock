@@ -449,8 +449,20 @@ fun ScreensaverScreen(
     }
     val activeDefinition = activeResolution.definition
     // v2.1.0: 描画用に、レイアウト別の表示設定を共通 AppSettings へ重ねる（保存はしない）。
-    val settings = remember(initialSettings, activeDefinition) {
-        initialSettings.withLayoutVisibility(activeDefinition)
+    // v2.5.24: 縦画面と横画面で別々の設定を持てるようにした。端末が横長で、縦画面用の
+    //   「横向きを許可」が ON のときは、横画面用の設定（向き別の上書きがあればそれ、無ければ
+    //   共有設定）を重ね、それ以外は縦画面用の設定を使う。
+    val landscapeDisplay = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val portraitResolvedSettings = remember(initialSettings, activeDefinition) {
+        initialSettings.withLayoutVisibility(activeDefinition, landscape = false)
+    }
+    val useLandscapeSettings = landscapeDisplay && portraitResolvedSettings.allowLandscape
+    val settings = remember(portraitResolvedSettings, initialSettings, activeDefinition, useLandscapeSettings) {
+        if (useLandscapeSettings) {
+            initialSettings.withLayoutVisibility(activeDefinition, landscape = true)
+        } else {
+            portraitResolvedSettings
+        }
     }
     val layout = remember(activeDefinition) { activeDefinition.standaloneConfig() }
     // 横向き2列レイアウトなど、layout を直接参照する子にも同じ設定を渡す。
@@ -850,7 +862,7 @@ fun ScreensaverScreen(
         hasNewsCards = hasNewsCardsForLayout,
         hasNewsTicker = news.ticker.isNotEmpty(),
         // v2.1.0: 通知カードはレイアウト別の表示 ON/OFF（描画だけに使う。受信判定には渡さない）。
-        showNotification = settings.notificationDisplayEnabled && activeDefinition.visibility.showNotification,
+        showNotification = settings.notificationDisplayEnabled && activeDefinition.effectiveVisibility(landscape).showNotification,
         landscape = landscape
     )
     val effectiveWidgetsPortrait = resolveEffectiveWidgets(false)

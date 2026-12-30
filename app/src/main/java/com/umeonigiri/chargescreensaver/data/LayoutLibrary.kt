@@ -222,6 +222,40 @@ data class LayoutAppearance(
 enum class LayoutEntryKind { BUILT_IN, SAVED }
 
 /**
+ * v2.5.24: レイアウト設定の編集スコープ（両方／縦画面／横画面）。
+ *
+ * 依頼「昔作ってた本番と疑似、両方みたいに各レイアウトそれぞれで縦画面と横画面で別の設定を
+ * できるようにしたい／設定欄のカテゴリーの上に配置みたいな」。既定は [BOTH] で、
+ * 変更すると縦画面・横画面の両方へ反映される。[PORTRAIT] / [LANDSCAPE] のときは、
+ * その向きだけの上書き設定（[LayoutOrientationOverrides]）を編集する。
+ */
+enum class OrientationScope(val label: String) {
+    BOTH("両方"),
+    PORTRAIT("縦画面"),
+    LANDSCAPE("横画面");
+
+    companion object {
+        fun fromName(name: String?): OrientationScope =
+            entries.firstOrNull { it.name == name } ?: BOTH
+    }
+}
+
+/**
+ * v2.5.24: 画面の向きごとに上書きする設定。
+ *
+ * null の項目は共有設定（[LayoutDefinition.visibility] / [LayoutDefinition.appearance] /
+ * [LayoutDefinition.detail]）を使う。向き別の編集を初めてしたときに、その項目だけを
+ * まるごとコピーして上書きとして保存する。
+ */
+data class LayoutOrientationOverrides(
+    val visibility: LayoutVisibility? = null,
+    val appearance: LayoutAppearance? = null,
+    val detail: LayoutDetailSettings? = null
+) {
+    val isEmpty: Boolean get() = visibility == null && appearance == null && detail == null
+}
+
+/**
  * 共通レイアウトライブラリの 1 件。
  *
  * - 組み込みプリセット（[LayoutEntryKind.BUILT_IN]）は ID 固定（`builtin:<PRESET>`）・削除不可。
@@ -249,6 +283,10 @@ data class LayoutDefinition(
     val appearance: LayoutAppearance = LayoutAppearance(),
     /** v2.1.3: 時計・歌詞・ニュース・通知の詳細設定（レイアウトごとの設定）。 */
     val detail: LayoutDetailSettings = LayoutDetailSettings(),
+    /** v2.5.24: 縦画面だけに効く上書き設定（null の項目は共有設定を使う）。 */
+    val portraitOverrides: LayoutOrientationOverrides = LayoutOrientationOverrides(),
+    /** v2.5.24: 横画面だけに効く上書き設定（null の項目は共有設定を使う）。 */
+    val landscapeOverrides: LayoutOrientationOverrides = LayoutOrientationOverrides(),
     /** v2.1.2: 「一から新規作成（Custom）」で作った真っさらなレイアウトか（初期化の基準が空 Custom）。 */
     val fromScratch: Boolean = false,
     /** v2.1.4: 保存済みレイアウトを「プリセットに追加」してユーザー追加プリセットにしたか。 */
@@ -263,6 +301,97 @@ data class LayoutDefinition(
         scheduleRules = emptyList()
     )
 
+    /** v2.5.24: 指定した向き（true = 横画面）の上書き設定。 */
+    fun orientationOverrides(landscape: Boolean): LayoutOrientationOverrides =
+        if (landscape) landscapeOverrides else portraitOverrides
+
+    /** v2.5.24: 指定した向きの上書き設定を置き換えたコピー。 */
+    fun withOrientationOverrides(landscape: Boolean, value: LayoutOrientationOverrides): LayoutDefinition =
+        if (landscape) copy(landscapeOverrides = value) else copy(portraitOverrides = value)
+
+    /** v2.5.24: 指定した向きで実際に使う表示設定（上書きが無ければ共有設定）。 */
+    fun effectiveVisibility(landscape: Boolean): LayoutVisibility =
+        orientationOverrides(landscape).visibility ?: visibility
+
+    /** v2.5.24: 指定した向きで実際に使う画面・デザイン・自動化設定（上書きが無ければ共有設定）。 */
+    fun effectiveAppearance(landscape: Boolean): LayoutAppearance =
+        orientationOverrides(landscape).appearance ?: appearance
+
+    /** v2.5.24: 指定した向きで実際に使う詳細設定（上書きが無ければ共有設定）。 */
+    fun effectiveDetail(landscape: Boolean): LayoutDetailSettings =
+        orientationOverrides(landscape).detail ?: detail
+
+    /**
+     * v2.5.24: 編集スコープに従って表示設定を更新する。
+     * - [OrientationScope.BOTH]: 共有設定へ当て、既存の縦・横の上書きにも同じ変更を当てる
+     *   （変えていない項目の縦横の違いは壊さない）。
+     * - [OrientationScope.PORTRAIT] / [OrientationScope.LANDSCAPE]: その向きの上書きだけを更新する。
+     */
+    fun updateVisibilityScoped(
+        scope: OrientationScope,
+        transform: (LayoutVisibility) -> LayoutVisibility
+    ): LayoutDefinition = when (scope) {
+        OrientationScope.BOTH -> copy(
+            visibility = transform(visibility),
+            portraitOverrides = portraitOverrides.copy(
+                visibility = portraitOverrides.visibility?.let(transform)
+            ),
+            landscapeOverrides = landscapeOverrides.copy(
+                visibility = landscapeOverrides.visibility?.let(transform)
+            )
+        )
+        OrientationScope.PORTRAIT -> copy(
+            portraitOverrides = portraitOverrides.copy(visibility = transform(effectiveVisibility(false)))
+        )
+        OrientationScope.LANDSCAPE -> copy(
+            landscapeOverrides = landscapeOverrides.copy(visibility = transform(effectiveVisibility(true)))
+        )
+    }
+
+    /** v2.5.24: 編集スコープに従って画面・デザイン・自動化設定を更新する。 */
+    fun updateAppearanceScoped(
+        scope: OrientationScope,
+        transform: (LayoutAppearance) -> LayoutAppearance
+    ): LayoutDefinition = when (scope) {
+        OrientationScope.BOTH -> copy(
+            appearance = transform(appearance),
+            portraitOverrides = portraitOverrides.copy(
+                appearance = portraitOverrides.appearance?.let(transform)
+            ),
+            landscapeOverrides = landscapeOverrides.copy(
+                appearance = landscapeOverrides.appearance?.let(transform)
+            )
+        )
+        OrientationScope.PORTRAIT -> copy(
+            portraitOverrides = portraitOverrides.copy(appearance = transform(effectiveAppearance(false)))
+        )
+        OrientationScope.LANDSCAPE -> copy(
+            landscapeOverrides = landscapeOverrides.copy(appearance = transform(effectiveAppearance(true)))
+        )
+    }
+
+    /** v2.5.24: 編集スコープに従って詳細設定を更新する。 */
+    fun updateDetailScoped(
+        scope: OrientationScope,
+        transform: (LayoutDetailSettings) -> LayoutDetailSettings
+    ): LayoutDefinition = when (scope) {
+        OrientationScope.BOTH -> copy(
+            detail = transform(detail),
+            portraitOverrides = portraitOverrides.copy(
+                detail = portraitOverrides.detail?.let(transform)
+            ),
+            landscapeOverrides = landscapeOverrides.copy(
+                detail = landscapeOverrides.detail?.let(transform)
+            )
+        )
+        OrientationScope.PORTRAIT -> copy(
+            portraitOverrides = portraitOverrides.copy(detail = transform(effectiveDetail(false)))
+        )
+        OrientationScope.LANDSCAPE -> copy(
+            landscapeOverrides = landscapeOverrides.copy(detail = transform(effectiveDetail(true)))
+        )
+    }
+
     /** 初期状態へ戻したコピー（プリセット基準の配置と表示設定・画面設定）。 */
     fun resetToInitial(now: Long = System.currentTimeMillis()): LayoutDefinition {
         return if (basePreset == LayoutPreset.CUSTOM) {
@@ -272,6 +401,8 @@ data class LayoutDefinition(
                     visibility = LayoutVisibility.blankCustom(),
                     appearance = LayoutAppearance(),
                     detail = LayoutDetailSettings(),
+                    portraitOverrides = LayoutOrientationOverrides(),
+                    landscapeOverrides = LayoutOrientationOverrides(),
                     updatedAt = now
                 )
             } else {
@@ -281,6 +412,8 @@ data class LayoutDefinition(
                     visibility = LayoutVisibility.defaultsForPreset(LayoutPreset.DASHBOARD),
                     appearance = LayoutAppearance(),
                     detail = LayoutDetailSettings(),
+                    portraitOverrides = LayoutOrientationOverrides(),
+                    landscapeOverrides = LayoutOrientationOverrides(),
                     updatedAt = now
                 )
             }
@@ -290,6 +423,8 @@ data class LayoutDefinition(
                 visibility = LayoutVisibility.defaultsForPreset(basePreset),
                 appearance = LayoutAppearance(),
                 detail = LayoutDetailSettings(),
+                portraitOverrides = LayoutOrientationOverrides(),
+                landscapeOverrides = LayoutOrientationOverrides(),
                 updatedAt = now
             )
         }
@@ -306,7 +441,11 @@ data class LayoutPresetOverride(
     val visibility: LayoutVisibility? = null,
     val appearance: LayoutAppearance? = null,
     val detail: LayoutDetailSettings? = null,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    /** v2.5.24: 縦画面だけに効く上書き設定。 */
+    val portraitOverrides: LayoutOrientationOverrides = LayoutOrientationOverrides(),
+    /** v2.5.24: 横画面だけに効く上書き設定。 */
+    val landscapeOverrides: LayoutOrientationOverrides = LayoutOrientationOverrides()
 )
 
 /**
@@ -339,6 +478,8 @@ data class LayoutLibrary(
                 visibility = override.visibility ?: base.visibility,
                 appearance = override.appearance ?: base.appearance,
                 detail = override.detail ?: base.detail,
+                portraitOverrides = override.portraitOverrides,
+                landscapeOverrides = override.landscapeOverrides,
                 updatedAt = override.updatedAt
             )
         }
@@ -349,7 +490,9 @@ data class LayoutLibrary(
         visibility: LayoutVisibility,
         appearance: LayoutAppearance,
         detail: LayoutDetailSettings,
-        updatedAt: Long
+        updatedAt: Long,
+        portraitOverrides: LayoutOrientationOverrides = LayoutOrientationOverrides(),
+        landscapeOverrides: LayoutOrientationOverrides = LayoutOrientationOverrides()
     ): LayoutLibrary {
         if (preset == LayoutPreset.CUSTOM) return this
         val normalizedAppearance = appearance.sanitized()
@@ -358,7 +501,9 @@ data class LayoutLibrary(
         // すべて既定値に戻ったらオーバーライド自体を消して、初期状態へ戻す。
         return if (visibility == defaults &&
             normalizedAppearance == LayoutAppearance() &&
-            normalizedDetail == LayoutDetailSettings()
+            normalizedDetail == LayoutDetailSettings() &&
+            portraitOverrides.isEmpty &&
+            landscapeOverrides.isEmpty
         ) {
             copy(presetOverrides = presetOverrides - preset)
         } else {
@@ -367,7 +512,9 @@ data class LayoutLibrary(
                     visibility = visibility,
                     appearance = normalizedAppearance,
                     detail = normalizedDetail,
-                    updatedAt = updatedAt
+                    updatedAt = updatedAt,
+                    portraitOverrides = portraitOverrides,
+                    landscapeOverrides = landscapeOverrides
                 ))
             )
         }
@@ -702,25 +849,29 @@ object LayoutResolver {
  * 描画へ渡すときだけ、共通 AppSettings にレイアウト別表示設定（表示 ON/OFF）と
  * 画面・デザイン・自動化設定（[LayoutAppearance]）を反映する。
  * 保存はしない（SettingsRepository.persist には渡さない）。
+ *
+ * v2.5.24: [landscape] を指定すると、その向き専用の上書き設定（あれば）を重ねる。
+ * 縦画面は [landscape] = false、横画面は true。
  */
-fun AppSettings.withLayoutVisibility(layout: LayoutDefinition): AppSettings {
-    val a = layout.appearance.sanitized()
-    val d = layout.detail.sanitized()
+fun AppSettings.withLayoutVisibility(layout: LayoutDefinition, landscape: Boolean = false): AppSettings {
+    val v = layout.effectiveVisibility(landscape)
+    val a = layout.effectiveAppearance(landscape).sanitized()
+    val d = layout.effectiveDetail(landscape).sanitized()
     return copy(
         layout = layout.standaloneConfig(),
-        showClock = layout.visibility.showClock,
-        showDate = layout.visibility.showDate,
-        showBattery = layout.visibility.showBattery,
-        showChargeEstimate = layout.visibility.showChargeEstimate,
-        showTemperature = layout.visibility.showTemperature,
-        showPowerWatt = layout.visibility.showPowerWatt,
-        showVoltage = layout.visibility.showVoltage,
-        showChargeSpeed = layout.visibility.showChargeSpeed,
-        showMedia = layout.visibility.showMedia,
-        showAlbumArt = layout.visibility.showAlbumArt,
-        showAudioVisualizer = layout.visibility.showAudioVisualizer,
-        showLyrics = layout.visibility.showLyrics,
-        chargingLayoutMode = layout.visibility.chargingLayoutMode,
+        showClock = v.showClock,
+        showDate = v.showDate,
+        showBattery = v.showBattery,
+        showChargeEstimate = v.showChargeEstimate,
+        showTemperature = v.showTemperature,
+        showPowerWatt = v.showPowerWatt,
+        showVoltage = v.showVoltage,
+        showChargeSpeed = v.showChargeSpeed,
+        showMedia = v.showMedia,
+        showAlbumArt = v.showAlbumArt,
+        showAudioVisualizer = v.showAudioVisualizer,
+        showLyrics = v.showLyrics,
+        chargingLayoutMode = v.chargingLayoutMode,
         // v2.1.3: 時計（24時間表記）・歌詞・RSS ニュース・メッセージ通知も
         //   アクティブなレイアウトの詳細設定を使う。
         use24HourFormat = d.use24HourFormat,
@@ -742,8 +893,8 @@ fun AppSettings.withLayoutVisibility(layout: LayoutDefinition): AppSettings {
         portraitJacketLyricsDisplay = d.portraitJacketLyricsDisplay,
         landscapeJacketLyricsDisplay = d.landscapeJacketLyricsDisplay,
         news = d.news.copy(
-            cardsEnabled = layout.visibility.showNewsCards,
-            tickerEnabled = layout.visibility.showNewsTicker
+            cardsEnabled = v.showNewsCards,
+            tickerEnabled = v.showNewsTicker
         ),
         notificationDisplayEnabled = d.notificationEnabled,
         notificationSelectedPackages = d.notificationSelectedPackages,
@@ -780,8 +931,9 @@ fun AppSettings.withLayoutVisibility(layout: LayoutDefinition): AppSettings {
 object LayoutLibraryCodec {
     // v2.1.4: 組み込みプリセットのオーバーライド（presetOverrides）を追加。
     // v2.1.8: appearance に背景色（画面全体・カード）を追加。version 5。
-    //   version 1（appearance なし）・2（detail なし）・3（presetOverrides なし）・4（背景色なし）も読める。
-    private const val VERSION = 5
+    // v2.5.24: 向き別の上書き設定（portrait / landscape）を追加。version 6。
+    //   version 1（appearance なし）・2（detail なし）・3（presetOverrides なし）・4（背景色なし）・5（向き別上書きなし）も読める。
+    private const val VERSION = 6
 
     /** v2.1.3: 読み込み結果。appearance / detail が無い旧データの ID を移行のために返す。 */
     data class Decoded(
@@ -824,6 +976,12 @@ object LayoutLibraryCodec {
                 })
                 put("appearance", encodeAppearance(item.appearance))
                 put("detail", LayoutDetailCodec.encode(item.detail))
+                if (!item.portraitOverrides.isEmpty) {
+                    put("portrait", encodeOrientationOverrides(item.portraitOverrides))
+                }
+                if (!item.landscapeOverrides.isEmpty) {
+                    put("landscape", encodeOrientationOverrides(item.landscapeOverrides))
+                }
                 if (item.isUserPreset) put("userPreset", true)
             })
         }
@@ -834,6 +992,8 @@ object LayoutLibraryCodec {
                 o.visibility?.let { put("visibility", encodeVisibility(it)) }
                 o.appearance?.let { put("appearance", encodeAppearance(it)) }
                 o.detail?.let { put("detail", LayoutDetailCodec.encode(it)) }
+                if (!o.portraitOverrides.isEmpty) put("portrait", encodeOrientationOverrides(o.portraitOverrides))
+                if (!o.landscapeOverrides.isEmpty) put("landscape", encodeOrientationOverrides(o.landscapeOverrides))
                 put("updatedAt", o.updatedAt)
             })
         }
@@ -882,6 +1042,23 @@ object LayoutLibraryCodec {
         chargingLayoutMode = ChargingLayoutMode.fromName(o?.optString("chargingLayoutMode") ?: "")
             ?: defaults.chargingLayoutMode
     )
+
+    /** v2.5.24: 向き別の上書き設定（null の項目は書かない）。 */
+    private fun encodeOrientationOverrides(o: LayoutOrientationOverrides): JSONObject = JSONObject().apply {
+        o.visibility?.let { put("visibility", encodeVisibility(it)) }
+        o.appearance?.let { put("appearance", encodeAppearance(it)) }
+        o.detail?.let { put("detail", LayoutDetailCodec.encode(it)) }
+    }
+
+    /** v2.5.24: 向き別の上書き設定を読む。無い項目は null（＝共有設定を使う）。 */
+    private fun decodeOrientationOverrides(o: JSONObject?): LayoutOrientationOverrides {
+        if (o == null) return LayoutOrientationOverrides()
+        return LayoutOrientationOverrides(
+            visibility = o.optJSONObject("visibility")?.let { decodeVisibility(it, LayoutVisibility()) },
+            appearance = o.optJSONObject("appearance")?.let { decodeAppearance(it) },
+            detail = o.optJSONObject("detail")?.let { LayoutDetailCodec.decode(it) }
+        )
+    }
 
     fun encodeAppearance(a: LayoutAppearance): JSONObject = JSONObject().apply {
         put("allowLandscape", a.allowLandscape)
@@ -1007,6 +1184,9 @@ object LayoutLibraryCodec {
                             basePreset = basePreset,
                             appearance = appearance,
                             detail = detail,
+                            // v2.5.24: 向き別の上書き設定（無い旧データは共有設定を使う）
+                            portraitOverrides = decodeOrientationOverrides(item.optJSONObject("portrait")),
+                            landscapeOverrides = decodeOrientationOverrides(item.optJSONObject("landscape")),
                             fromScratch = item.optBoolean("fromScratch", false),
                             isUserPreset = item.optBoolean("userPreset", false)
                         ),
@@ -1042,12 +1222,19 @@ object LayoutLibraryCodec {
                         val visibility = o.optJSONObject("visibility")?.let { decodeVisibility(it, defaults) }
                         val appearance = o.optJSONObject("appearance")?.let { decodeAppearance(it) }
                         val detail = o.optJSONObject("detail")?.let { LayoutDetailCodec.decode(it) }
-                        if (visibility != null || appearance != null || detail != null) {
+                        // v2.5.24: 向き別の上書き設定
+                        val portraitOverrides = decodeOrientationOverrides(o.optJSONObject("portrait"))
+                        val landscapeOverrides = decodeOrientationOverrides(o.optJSONObject("landscape"))
+                        if (visibility != null || appearance != null || detail != null ||
+                            !portraitOverrides.isEmpty || !landscapeOverrides.isEmpty
+                        ) {
                             overrides[preset] = LayoutPresetOverride(
                                 visibility = visibility,
                                 appearance = appearance,
                                 detail = detail,
-                                updatedAt = o.optLong("updatedAt", 0L)
+                                updatedAt = o.optLong("updatedAt", 0L),
+                                portraitOverrides = portraitOverrides,
+                                landscapeOverrides = landscapeOverrides
                             )
                         }
                     }
@@ -1062,7 +1249,8 @@ object LayoutLibraryCodec {
     /** v2.1.9: プリセットのオーバーライドに実際の設定が入っているか（空の JSON は空とみなす）。 */
     private fun hasOverrideContent(o: JSONObject?): Boolean {
         if (o == null) return false
-        return o.has("visibility") || o.has("appearance") || o.has("detail")
+        return o.has("visibility") || o.has("appearance") || o.has("detail") ||
+            o.has("portrait") || o.has("landscape")
     }
 }
 

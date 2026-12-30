@@ -21,16 +21,19 @@ enum class AlbumArtColorMode {
  * 充電関連（バッテリー残量＋充電情報）のまとめ方（v2.0.2）。
  *
  * - [COMBINED]: 1つの枠にまとめる（左に大きな残量％とバー、右に状態・速度・温度・電圧・電力・予測）。既定。
- * - [LEGACY_SPLIT]: v1.x までと同じく、バッテリー残量と充電情報を別々の枠で表示する。
+ * - [LEGACY_SPLIT]: バッテリー残量と充電情報を別々のカードに分けて表示する。
+ *
+ * v2.5.24: 依頼「v1.xと同じじゃなくて『分ける』と『まとめる』みたいな文言に変え」で
+ * ラベル・説明をやさしい表現へ統一した（内部の enum 名は保存値の互換のためそのまま）。
  */
 enum class ChargingLayoutMode(val label: String, val description: String) {
     COMBINED(
-        label = "統合（1枠）",
-        description = "左にバッテリー残量を大きく、右に充電情報をまとめて1つの枠に表示します"
+        label = "まとめて表示",
+        description = "バッテリー残量と充電情報を1つのカードにまとめて表示します"
     ),
     LEGACY_SPLIT(
-        label = "v1.xの配置",
-        description = "バッテリー残量と充電情報を分けて表示します（v1.x までと同じ配置）"
+        label = "分けて表示",
+        description = "バッテリー残量と充電情報を別々のカードで表示します"
     );
 
     companion object {

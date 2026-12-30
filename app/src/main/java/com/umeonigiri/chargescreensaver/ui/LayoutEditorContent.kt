@@ -108,6 +108,7 @@ import com.umeonigiri.chargescreensaver.data.LyricsSizeScale
 import com.umeonigiri.chargescreensaver.data.LyricsSizeTarget
 import com.umeonigiri.chargescreensaver.data.MaterialYouSource
 import com.umeonigiri.chargescreensaver.data.NewsSettings
+import com.umeonigiri.chargescreensaver.data.OrientationScope
 import com.umeonigiri.chargescreensaver.data.ProfileLayoutPlan
 import com.umeonigiri.chargescreensaver.data.ScreenBackgroundMode
 import com.umeonigiri.chargescreensaver.data.SettingsProfile
@@ -177,9 +178,18 @@ internal fun LayoutEditorContent(
         }
     }
     val dirty = draft != original
+    // v2.5.24: 編集スコープ（両方／縦画面／横画面）。既定は「両方」。
+    var scopeName by rememberSaveable(original.id) { mutableStateOf(OrientationScope.BOTH.name) }
+    val scope = OrientationScope.fromName(scopeName)
     // v2.1.3: 編集中のニュース下書きを即座にプレビューへ反映する（通信はしない）。
-    LaunchedEffect(draft.detail.news) {
-        onApplyNewsSettings(draft.detail.news)
+    // v2.5.24: スコープ（両方／縦画面／横画面）に応じた詳細設定の下書きを反映する。
+    val newsDraft = when (scope) {
+        OrientationScope.PORTRAIT -> draft.effectiveDetail(false).news
+        OrientationScope.LANDSCAPE -> draft.effectiveDetail(true).news
+        OrientationScope.BOTH -> draft.detail.news
+    }
+    LaunchedEffect(newsDraft) {
+        onApplyNewsSettings(newsDraft)
     }
     var confirmReset by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
@@ -211,7 +221,9 @@ internal fun LayoutEditorContent(
                     visibility = next.visibility,
                     appearance = next.appearance,
                     detail = next.detail,
-                    now = now
+                    now = now,
+                    portraitOverrides = next.portraitOverrides,
+                    landscapeOverrides = next.landscapeOverrides
                 ) == true
             ) {
                 draft = next
@@ -271,7 +283,14 @@ internal fun LayoutEditorContent(
     var copyingFrom by remember { mutableStateOf(false) }
     var pastingTo by remember { mutableStateOf(false) }
     val expandedWidgets = remember { mutableStateMapOf<WidgetId, Boolean>() }
-    var editLandscape by rememberSaveable(original.id) { mutableStateOf(false) }
+    var editLandscapeChoice by rememberSaveable(original.id) { mutableStateOf(false) }
+    // 配置編集で対象にする向き。スコープが縦画面／横画面のときはその向きに固定、両方のときは
+    //   従来どおり「縦画面｜横画面」の切替（editLandscapeChoice）を使う。
+    val editLandscape = when (scope) {
+        OrientationScope.PORTRAIT -> false
+        OrientationScope.LANDSCAPE -> true
+        OrientationScope.BOTH -> editLandscapeChoice
+    }
     val orientationLabel = if (editLandscape) "横画面" else "縦画面"
 
     // v2.1.13: プレビュー上でカードをタップしたときに、そのカードの設定カテゴリーへ直接移動する。
@@ -297,12 +316,34 @@ internal fun LayoutEditorContent(
         }
     }
 
+    // v2.5.24: スコープに応じて「いま画面に出している設定」を読む。
+    //   両方 → 共有設定、縦画面 → 縦画面用（上書きが無ければ共有）、横画面 → 横画面用。
+    fun currentVisibility(): LayoutVisibility = when (scope) {
+        OrientationScope.BOTH -> draft.visibility
+        OrientationScope.PORTRAIT -> draft.effectiveVisibility(false)
+        OrientationScope.LANDSCAPE -> draft.effectiveVisibility(true)
+    }
+    fun currentAppearance(): LayoutAppearance = when (scope) {
+        OrientationScope.BOTH -> draft.appearance
+        OrientationScope.PORTRAIT -> draft.effectiveAppearance(false)
+        OrientationScope.LANDSCAPE -> draft.effectiveAppearance(true)
+    }
+    fun currentDetail(): LayoutDetailSettings = when (scope) {
+        OrientationScope.BOTH -> draft.detail
+        OrientationScope.PORTRAIT -> draft.effectiveDetail(false)
+        OrientationScope.LANDSCAPE -> draft.effectiveDetail(true)
+    }
+
     fun updateDetail(transform: (LayoutDetailSettings) -> LayoutDetailSettings) {
-        draft = draft.copy(detail = transform(draft.detail).sanitized())
+        draft = draft.updateDetailScoped(scope) { transform(it).sanitized() }
     }
 
     fun updateVisibility(transform: (LayoutVisibility) -> LayoutVisibility) {
-        draft = draft.copy(visibility = transform(draft.visibility))
+        draft = draft.updateVisibilityScoped(scope, transform)
+    }
+
+    fun updateAppearance(transform: (LayoutAppearance) -> LayoutAppearance) {
+        draft = draft.updateAppearanceScoped(scope) { transform(it).sanitized() }
     }
 
     fun updateConfig(transform: (LayoutConfig) -> LayoutConfig) {
@@ -613,6 +654,40 @@ internal fun LayoutEditorContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        // ---------------------------------------------------- 編集スコープ（v2.5.24）
+        // 依頼「昔作ってた本番と疑似、両方みたいに各レイアウトそれぞれで縦画面と横画面で
+        //   別の設定をできるようにしたい／設定欄のカテゴリーの上に配置みたいな」。
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OrientationScope.entries.forEach { option ->
+                SlotPillButton(
+                    text = option.label,
+                    active = option == scope,
+                    singleLine = true,
+                    onClick = {
+                        if (option != scope) haptics.click()
+                        scopeName = option.name
+                    }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = when (scope) {
+                OrientationScope.BOTH -> "縦画面・横画面の両方に反映されます"
+                OrientationScope.PORTRAIT -> "縦画面だけの設定を変更します"
+                OrientationScope.LANDSCAPE -> "横画面だけの設定を変更します"
+            },
+            color = colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
+
         // ---------------------------------------------------- カテゴリー切替（v2.1.2）
 
         Row(
@@ -671,17 +746,17 @@ internal fun LayoutEditorContent(
                 SettingsGroupCard(title = "時計・日付") {
                     SettingToggle(
                         label = "時計を表示",
-                        checked = draft.visibility.showClock
+                        checked = currentVisibility().showClock
                     ) { v -> updateVisibility { it.copy(showClock = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "日付・曜日を表示",
-                        checked = draft.visibility.showDate
+                        checked = currentVisibility().showDate
                     ) { v -> updateVisibility { it.copy(showDate = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "24時間表記",
-                        checked = draft.detail.use24HourFormat
+                        checked = currentDetail().use24HourFormat
                     ) { v -> updateDetail { it.copy(use24HourFormat = v) } }
                 }
 
@@ -691,41 +766,39 @@ internal fun LayoutEditorContent(
                     SettingToggle(
                         label = "バッテリー残量を表示",
                         subtitle = null,
-                        checked = draft.visibility.showBattery
+                        checked = currentVisibility().showBattery
                     ) { v -> updateVisibility { it.copy(showBattery = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "残り時間の予測を表示",
-                        checked = draft.visibility.showChargeEstimate
+                        checked = currentVisibility().showChargeEstimate
                     ) { v -> updateVisibility { it.copy(showChargeEstimate = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "バッテリー温度（°C）",
-                        checked = draft.visibility.showTemperature
+                        checked = currentVisibility().showTemperature
                     ) { v -> updateVisibility { it.copy(showTemperature = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "充電電力（W）",
-                        checked = draft.visibility.showPowerWatt
+                        checked = currentVisibility().showPowerWatt
                     ) { v -> updateVisibility { it.copy(showPowerWatt = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "バッテリー電圧（V）",
-                        checked = draft.visibility.showVoltage
+                        checked = currentVisibility().showVoltage
                     ) { v -> updateVisibility { it.copy(showVoltage = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "充電速度（%/h・mA）",
-                        checked = draft.visibility.showChargeSpeed
+                        checked = currentVisibility().showChargeSpeed
                     ) { v -> updateVisibility { it.copy(showChargeSpeed = v) } }
                     SettingsGroupDivider()
                     SettingSegmentRow(
-                        title = "充電関連の配置",
-                        options = listOf(
-                            ChargingLayoutMode.COMBINED to "統合（1枠）",
-                            ChargingLayoutMode.LEGACY_SPLIT to "v1.xの配置"
-                        ),
-                        selected = draft.visibility.chargingLayoutMode
+                        title = "バッテリーカードの配置",
+                        subtitle = currentVisibility().chargingLayoutMode.description,
+                        options = ChargingLayoutMode.entries.map { it to it.label },
+                        selected = currentVisibility().chargingLayoutMode
                     ) { mode -> updateVisibility { it.copy(chargingLayoutMode = mode) } }
                 }
             }
@@ -734,17 +807,17 @@ internal fun LayoutEditorContent(
                 SettingsGroupCard(title = "音楽プレーヤー") {
                     SettingToggle(
                         label = "再生中の音楽情報を表示",
-                        checked = draft.visibility.showMedia
+                        checked = currentVisibility().showMedia
                     ) { v -> updateVisibility { it.copy(showMedia = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "アルバムアートを表示",
-                        checked = draft.visibility.showAlbumArt
+                        checked = currentVisibility().showAlbumArt
                     ) { v -> updateVisibility { it.copy(showAlbumArt = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "オーディオビジュアライザーを表示",
-                        checked = draft.visibility.showAudioVisualizer
+                        checked = currentVisibility().showAudioVisualizer
                     ) { v -> updateVisibility { it.copy(showAudioVisualizer = v) } }
                     SettingsGroupDivider()
                     Column(
@@ -760,9 +833,9 @@ internal fun LayoutEditorContent(
                                 AlbumArtColorMode.MATERIAL_YOU to "Material You",
                                 AlbumArtColorMode.MONOCHROME to "モノクロ"
                             ),
-                            selected = draft.appearance.albumArtColorMode,
+                            selected = currentAppearance().albumArtColorMode,
                             onSelect = { mode ->
-                                draft = draft.copy(appearance = draft.appearance.copy(albumArtColorMode = mode))
+                                updateAppearance { it.copy(albumArtColorMode = mode) }
                             }
                         )
                     }
@@ -781,11 +854,9 @@ internal fun LayoutEditorContent(
                                 PlayerLeftButtonAction.SEEK_BACK to PlayerLeftButtonAction.SEEK_BACK.label,
                                 PlayerLeftButtonAction.SEEK_FORWARD to PlayerLeftButtonAction.SEEK_FORWARD.label
                             ),
-                            selected = draft.appearance.playerLeftButtonAction,
+                            selected = currentAppearance().playerLeftButtonAction,
                             onSelect = { action ->
-                                draft = draft.copy(
-                                    appearance = draft.appearance.copy(playerLeftButtonAction = action)
-                                )
+                                updateAppearance { it.copy(playerLeftButtonAction = action) }
                             }
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -794,24 +865,22 @@ internal fun LayoutEditorContent(
                                 PlayerLeftButtonAction.REPEAT to PlayerLeftButtonAction.REPEAT.label,
                                 PlayerLeftButtonAction.NONE to PlayerLeftButtonAction.NONE.label
                             ),
-                            selected = draft.appearance.playerLeftButtonAction,
+                            selected = currentAppearance().playerLeftButtonAction,
                             onSelect = { action ->
-                                draft = draft.copy(
-                                    appearance = draft.appearance.copy(playerLeftButtonAction = action)
-                                )
+                                updateAppearance { it.copy(playerLeftButtonAction = action) }
                             }
                         )
                     }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "メイン画面のジャケット色アンビエント",
-                        checked = draft.appearance.showMainAmbient
-                    ) { v -> draft = draft.copy(appearance = draft.appearance.copy(showMainAmbient = v)) }
+                        checked = currentAppearance().showMainAmbient
+                    ) { v -> updateAppearance { it.copy(showMainAmbient = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "音に合わせて動かす（オーディオ連動）",
-                        checked = draft.appearance.ambientAudioReactive
-                    ) { v -> draft = draft.copy(appearance = draft.appearance.copy(ambientAudioReactive = v)) }
+                        checked = currentAppearance().ambientAudioReactive
+                    ) { v -> updateAppearance { it.copy(ambientAudioReactive = v) } }
                     SettingsGroupDivider()
                     Column(
                         modifier = Modifier
@@ -822,9 +891,9 @@ internal fun LayoutEditorContent(
                         Spacer(modifier = Modifier.height(8.dp))
                         SettingPills(
                             options = AmbientStrength.entries.map { it to it.label },
-                            selected = draft.appearance.ambientStrength,
+                            selected = currentAppearance().ambientStrength,
                             onSelect = { strength ->
-                                draft = draft.copy(appearance = draft.appearance.copy(ambientStrength = strength))
+                                updateAppearance { it.copy(ambientStrength = strength) }
                             }
                         )
                     }
@@ -835,12 +904,12 @@ internal fun LayoutEditorContent(
                 SettingsGroupCard(title = "歌詞") {
                     SettingToggle(
                         label = "歌詞を表示",
-                        checked = draft.visibility.showLyrics
+                        checked = currentVisibility().showLyrics
                     ) { v -> updateVisibility { it.copy(showLyrics = v) } }
                     SettingsGroupDivider()
                     LayoutLyricsEditor(
-                        detail = draft.detail,
-                        enabled = draft.visibility.showLyrics,
+                        detail = currentDetail(),
+                        enabled = currentVisibility().showLyrics,
                         onChange = { transform -> updateDetail(transform) }
                     )
                 }
@@ -850,12 +919,12 @@ internal fun LayoutEditorContent(
                 SettingsGroupCard(title = "ニュース") {
                     SettingToggle(
                         label = "ニュースカードを表示",
-                        checked = draft.visibility.showNewsCards
+                        checked = currentVisibility().showNewsCards
                     ) { v -> updateVisibility { it.copy(showNewsCards = v) } }
                     SettingsGroupDivider()
                     SettingToggle(
                         label = "ニューステロップを表示",
-                        checked = draft.visibility.showNewsTicker
+                        checked = currentVisibility().showNewsTicker
                     ) { v -> updateVisibility { it.copy(showNewsTicker = v) } }
                 }
 
@@ -863,7 +932,7 @@ internal fun LayoutEditorContent(
 
                 // v2.1.3: RSS フィード・更新間隔・件数・テロップ速度などもレイアウトごとに編集できる
                 NewsSettingsEditor(
-                    news = draft.detail.news,
+                    news = currentDetail().news,
                     onNewsChange = { updated -> updateDetail { it.copy(news = updated) } },
                     newsState = newsState,
                     onRefreshNews = onRefreshNews,
@@ -875,11 +944,11 @@ internal fun LayoutEditorContent(
                 SettingsGroupCard(title = "メッセージ通知") {
                     SettingToggle(
                         label = "通知カードを表示",
-                        checked = draft.visibility.showNotification
+                        checked = currentVisibility().showNotification
                     ) { v -> updateVisibility { it.copy(showNotification = v) } }
                     SettingsGroupDivider()
                     LayoutNotificationEditor(
-                        detail = draft.detail,
+                        detail = currentDetail(),
                         onChange = { transform -> updateDetail(transform) }
                     )
                 }
@@ -887,8 +956,8 @@ internal fun LayoutEditorContent(
 
             LayoutEditorSection.APPEARANCE -> {
                 LayoutAppearanceEditor(
-                    appearance = draft.appearance,
-                    onChange = { transform -> draft = draft.copy(appearance = transform(draft.appearance)) }
+                    appearance = currentAppearance(),
+                    onChange = { transform -> updateAppearance(transform) }
                 )
             }
 
@@ -919,16 +988,16 @@ internal fun LayoutEditorContent(
                                     } else {
                                         LayoutConfig.fillDefaultPositions(
                                             current = draft.config,
-                                            showClock = draft.visibility.showClock,
-                                            showDate = draft.visibility.showDate,
-                                            showBattery = draft.visibility.showBattery,
-                                            showChargeEstimate = draft.visibility.showChargeEstimate,
-                                            showTemperature = draft.visibility.showTemperature,
-                                            showPowerWatt = draft.visibility.showPowerWatt,
-                                            showVoltage = draft.visibility.showVoltage,
-                                            showChargeSpeed = draft.visibility.showChargeSpeed,
-                                            showMedia = draft.visibility.showMedia,
-                                            showLyrics = draft.visibility.showLyrics
+                                            showClock = currentVisibility().showClock,
+                                            showDate = currentVisibility().showDate,
+                                            showBattery = currentVisibility().showBattery,
+                                            showChargeEstimate = currentVisibility().showChargeEstimate,
+                                            showTemperature = currentVisibility().showTemperature,
+                                            showPowerWatt = currentVisibility().showPowerWatt,
+                                            showVoltage = currentVisibility().showVoltage,
+                                            showChargeSpeed = currentVisibility().showChargeSpeed,
+                                            showMedia = currentVisibility().showMedia,
+                                            showLyrics = currentVisibility().showLyrics
                                         )
                                     }
                                 } else {
@@ -991,26 +1060,37 @@ internal fun LayoutEditorContent(
                 } else {
                     SettingsGroupCard(title = "レイアウト配置（Custom）") {
                         // 編集する向き
-                        Row(
-                            modifier = Modifier.padding(vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SlotPillButton(
-                                text = "縦画面",
-                                active = !editLandscape,
-                                onClick = {
-                                    haptics.click()
-                                    editLandscape = false
-                                }
-                            )
-                            SlotPillButton(
-                                text = "横画面",
-                                active = editLandscape,
-                                onClick = {
-                                    haptics.click()
-                                    editLandscape = true
-                                }
+                        // v2.5.24: 上のスコープが「縦画面」「横画面」のときはその向きの配置を編集する
+                        //   （ここでの切替は出さない）。「両方」のときは従来どおり配置の向きを選べる。
+                        if (scope == OrientationScope.BOTH) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SlotPillButton(
+                                    text = "縦画面",
+                                    active = !editLandscape,
+                                    onClick = {
+                                        haptics.click()
+                                        editLandscapeChoice = false
+                                    }
+                                )
+                                SlotPillButton(
+                                    text = "横画面",
+                                    active = editLandscape,
+                                    onClick = {
+                                        haptics.click()
+                                        editLandscapeChoice = true
+                                    }
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "${orientationLabel}の配置を編集しています",
+                                color = colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(vertical = 6.dp)
                             )
                         }
                         SettingsGroupDivider()
@@ -1022,16 +1102,16 @@ internal fun LayoutEditorContent(
                                 if (v) {
                                     LayoutConfig.fillDefaultPositions(
                                         current = current,
-                                        showClock = draft.visibility.showClock,
-                                        showDate = draft.visibility.showDate,
-                                        showBattery = draft.visibility.showBattery,
-                                        showChargeEstimate = draft.visibility.showChargeEstimate,
-                                        showTemperature = draft.visibility.showTemperature,
-                                        showPowerWatt = draft.visibility.showPowerWatt,
-                                        showVoltage = draft.visibility.showVoltage,
-                                        showChargeSpeed = draft.visibility.showChargeSpeed,
-                                        showMedia = draft.visibility.showMedia,
-                                        showLyrics = draft.visibility.showLyrics
+                                        showClock = currentVisibility().showClock,
+                                        showDate = currentVisibility().showDate,
+                                        showBattery = currentVisibility().showBattery,
+                                        showChargeEstimate = currentVisibility().showChargeEstimate,
+                                        showTemperature = currentVisibility().showTemperature,
+                                        showPowerWatt = currentVisibility().showPowerWatt,
+                                        showVoltage = currentVisibility().showVoltage,
+                                        showChargeSpeed = currentVisibility().showChargeSpeed,
+                                        showMedia = currentVisibility().showMedia,
+                                        showLyrics = currentVisibility().showLyrics
                                     )
                                 } else {
                                     current.copy(freePlacement = false)
@@ -1048,6 +1128,21 @@ internal fun LayoutEditorContent(
                                 updateConfig { it.copy(stackEnabled = v) }
                             }
                             SettingsGroupDivider()
+                            // v2.5.24: 依頼「『縦方向→横方向』のカードは何をするのか全然説明がないから
+                            //   混乱すると思う」→ 見出しと短い説明を添える。
+                            Text(
+                                text = "配置・表示をコピー",
+                                color = colorScheme.onSurface,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                            Text(
+                                text = "押した向きのカードの配置・サイズ・表示を、もう一方の向きへコピーします",
+                                color = colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp
+                            )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1056,10 +1151,12 @@ internal fun LayoutEditorContent(
                                 SlotPillButton(text = "縦画面 → 横画面", onClick = {
                                     haptics.click()
                                     updateConfig { it.copyOrientationSettings(fromLandscape = false) }
+                                    feedback = "縦画面のカード配置・サイズ・表示を横画面へコピーしました"
                                 })
                                 SlotPillButton(text = "横画面 → 縦画面", onClick = {
                                     haptics.click()
                                     updateConfig { it.copyOrientationSettings(fromLandscape = true) }
+                                    feedback = "横画面のカード配置・サイズ・表示を縦画面へコピーしました"
                                 })
                             }
                             // v2.5.10: このカードからも、いま編集中のレイアウトをそのまま

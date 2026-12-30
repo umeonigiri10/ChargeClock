@@ -328,6 +328,9 @@ class LayoutRepository(context: Context) {
                 visibility = source?.visibility ?: LayoutVisibility.defaultsForPreset(preset),
                 appearance = source?.appearance ?: LayoutAppearance(),
                 detail = source?.detail ?: LayoutDetailSettings(),
+                // v2.5.24: 向き別の上書き設定も引き継ぐ
+                portraitOverrides = source?.portraitOverrides ?: LayoutOrientationOverrides(),
+                landscapeOverrides = source?.landscapeOverrides ?: LayoutOrientationOverrides(),
                 createdAt = now,
                 updatedAt = now,
                 basePreset = preset
@@ -347,7 +350,9 @@ class LayoutRepository(context: Context) {
         visibility: LayoutVisibility,
         appearance: LayoutAppearance,
         detail: LayoutDetailSettings,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        portraitOverrides: LayoutOrientationOverrides = LayoutOrientationOverrides(),
+        landscapeOverrides: LayoutOrientationOverrides = LayoutOrientationOverrides()
     ): Boolean = synchronized(lock) {
         if (!LayoutLibrary.isBuiltInId(layoutId)) return false
         val preset = LayoutPreset.fromName(layoutId.removePrefix("builtin:")) ?: return false
@@ -358,7 +363,9 @@ class LayoutRepository(context: Context) {
             visibility = visibility,
             appearance = appearance,
             detail = detail,
-            updatedAt = now
+            updatedAt = now,
+            portraitOverrides = portraitOverrides,
+            landscapeOverrides = landscapeOverrides
         )
         if (next == current) return true
         saveLibraryLocked(next)
@@ -442,14 +449,18 @@ class LayoutRepository(context: Context) {
                 val patched = LayoutCopyItems.applyTo(source, target, items, allowConfig = false)
                 if (patched.visibility != target.visibility ||
                     patched.appearance != target.appearance ||
-                    patched.detail != target.detail
+                    patched.detail != target.detail ||
+                    patched.portraitOverrides != target.portraitOverrides ||
+                    patched.landscapeOverrides != target.landscapeOverrides
                 ) {
                     nextLibrary = nextLibrary.withPresetOverride(
                         preset = preset,
                         visibility = patched.visibility,
                         appearance = patched.appearance,
                         detail = patched.detail,
-                        updatedAt = now
+                        updatedAt = now,
+                        portraitOverrides = patched.portraitOverrides,
+                        landscapeOverrides = patched.landscapeOverrides
                     )
                     updated++
                 }
@@ -566,6 +577,9 @@ class LayoutRepository(context: Context) {
             updatedAt = now,
             basePreset = def.basePreset,
             appearance = def.appearance,
+            // v2.5.24: 向き別の上書き設定も引き継ぐ。
+            portraitOverrides = def.portraitOverrides,
+            landscapeOverrides = def.landscapeOverrides,
             fromScratch = def.fromScratch
         )
         // v2.4.6: ライブラリ追加→プラン参照の付け替えを1つのトランザクションで行う。

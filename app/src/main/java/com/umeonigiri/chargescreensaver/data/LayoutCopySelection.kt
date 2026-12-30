@@ -35,8 +35,8 @@ enum class LayoutCopyItem(
     ),
     CHARGING_CARD_LAYOUT(
         LayoutCopyCategory.CLOCK_CHARGING,
-        "充電カード配置（統合・v1.x）",
-        "充電まわりを統合 1 枠でまとめるか、v1.x の配置にするか"
+        "バッテリーカードの配置（まとめて・分けて）",
+        "バッテリー残量と充電情報を1つのカードにまとめるか、別々のカードに分けるか"
     ),
 
     MUSIC_PLAYER(
@@ -337,11 +337,61 @@ object LayoutCopyItems {
             fromScratch = source.fromScratch
         }
 
+        // v2.5.24: 向き別の上書き設定（既にある向きだけ）にも、コピーした項目の値を反映する。
+        //   上書きが無い向きは共有設定（上でコピーした値）をそのまま使う。
+        fun patchVisibility(cur: LayoutVisibility, src: LayoutVisibility): LayoutVisibility {
+            var v = cur
+            if (selected(LayoutCopyItem.CLOCK_DISPLAY)) {
+                v = v.copy(showClock = src.showClock, showDate = src.showDate)
+            }
+            if (selected(LayoutCopyItem.BATTERY_INFO)) {
+                v = v.copy(
+                    showBattery = src.showBattery,
+                    showChargeEstimate = src.showChargeEstimate,
+                    showTemperature = src.showTemperature,
+                    showPowerWatt = src.showPowerWatt,
+                    showVoltage = src.showVoltage,
+                    showChargeSpeed = src.showChargeSpeed
+                )
+            }
+            if (selected(LayoutCopyItem.CHARGING_CARD_LAYOUT)) {
+                v = v.copy(chargingLayoutMode = src.chargingLayoutMode)
+            }
+            if (selected(LayoutCopyItem.MUSIC_PLAYER)) {
+                v = v.copy(showMedia = src.showMedia, showAlbumArt = src.showAlbumArt)
+            }
+            if (selected(LayoutCopyItem.VISUALIZER)) {
+                v = v.copy(showAudioVisualizer = src.showAudioVisualizer)
+            }
+            if (selected(LayoutCopyItem.LYRICS_STYLE)) {
+                v = v.copy(showLyrics = src.showLyrics)
+            }
+            if (selected(LayoutCopyItem.NEWS_DISPLAY)) {
+                v = v.copy(showNewsCards = src.showNewsCards, showNewsTicker = src.showNewsTicker)
+            }
+            if (selected(LayoutCopyItem.NOTIFICATION_DISPLAY)) {
+                v = v.copy(showNotification = src.showNotification)
+            }
+            return v
+        }
+        val portraitOverrides = target.portraitOverrides.copy(
+            visibility = target.portraitOverrides.visibility?.let {
+                patchVisibility(it, source.effectiveVisibility(false))
+            }
+        )
+        val landscapeOverrides = target.landscapeOverrides.copy(
+            visibility = target.landscapeOverrides.visibility?.let {
+                patchVisibility(it, source.effectiveVisibility(true))
+            }
+        )
+
         return target.copy(
             config = config,
             visibility = visibility,
             appearance = appearance.sanitized(),
             detail = detail.sanitized(),
+            portraitOverrides = portraitOverrides,
+            landscapeOverrides = landscapeOverrides,
             basePreset = basePreset,
             fromScratch = fromScratch
         )

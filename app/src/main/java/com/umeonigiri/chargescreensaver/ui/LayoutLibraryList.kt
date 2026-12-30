@@ -326,7 +326,7 @@ internal fun LayoutLibraryCategory(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // v2.1.4: 組み込みプリセットも配置以外の設定は直接編集できる。
-                            SlotPillButton(text = "編集", active = true, singleLine = true, onClick = {
+                            SlotPillButton(text = "設定", active = true, singleLine = true, onClick = {
                                 haptics.click()
                                 onEditingIdChange(def.id)
                             })
@@ -409,10 +409,17 @@ internal fun LayoutLibraryCategory(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SlotPillButton(text = "編集", active = true, singleLine = true, onClick = {
+                                SlotPillButton(text = "設定", active = true, singleLine = true, onClick = {
                                     haptics.click()
                                     onEditingIdChange(def.id)
                                 })
+                                // v2.5.24: 自由配置のマイプリセットは「配置編集」もここから開ける。
+                                if (def.config.preset == LayoutPreset.CUSTOM && def.config.freePlacement) {
+                                    SlotPillButton(text = "配置編集", singleLine = true, onClick = {
+                                        haptics.click()
+                                        onOpenDragEditPreview(def.id)
+                                    })
+                                }
                                 SlotPillButton(text = "プレビュー", singleLine = true, onClick = {
                                     haptics.click()
                                     onOpenFullPreview(LayoutFullPreviewTarget.BuiltIn(def))
@@ -502,16 +509,6 @@ internal fun LayoutLibraryCategory(
                             }
                             LayoutOverflowMenuButton(
                                 actions = buildList {
-                                    if (draggable) {
-                                        add(
-                                            LayoutOverflowAction(
-                                                label = "ドラッグ配置編集",
-                                                supporting = "カードを指で動かして配置"
-                                            ) {
-                                                onOpenDragEditPreview(def.id)
-                                            }
-                                        )
-                                    }
                                     add(LayoutOverflowAction(label = "複製") {
                                         duplicatingId = def.id
                                     })
@@ -533,15 +530,24 @@ internal fun LayoutLibraryCategory(
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
+                        // v2.5.24: 依頼「このメニューの『編集』は『設定』に変更し、『配置編集』を追加したい
+                        //   （⋮から移動）」→ [設定] [配置編集] [プレビュー] の 1 段に並べる。
+                        //   配置編集はドラッグで配置を動かせるレイアウト（Custom の自由配置）だけに出す。
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SlotPillButton(text = "編集", active = true, singleLine = true, onClick = {
+                            SlotPillButton(text = "設定", active = true, singleLine = true, onClick = {
                                 haptics.click()
                                 onEditingIdChange(def.id)
                             })
+                            if (draggable) {
+                                SlotPillButton(text = "配置編集", singleLine = true, onClick = {
+                                    haptics.click()
+                                    onOpenDragEditPreview(def.id)
+                                })
+                            }
                             SlotPillButton(text = "プレビュー", singleLine = true, onClick = {
                                 haptics.click()
                                 onOpenFullPreview(LayoutFullPreviewTarget.Saved(def.id, def))

@@ -590,33 +590,43 @@ internal fun LyricsPanel(
                     targetState = window,
                     transitionSpec = {
                         // v1.9.18: 歌詞の行切り替えアニメだけを v1.9.17 の1.25倍速にする。
-                        //   v1.9.17 の 500/650/400/520 → 400/520/320/416（基準時間、0.75倍速は維持）。
                         //   歌詞の同期タイミング自体は変えず、見た目の速度だけを速める。
+                        // v2.5.24: 依頼「2行の歌詞から1行の歌詞に移る時の挙動がキモい」→
+                        //   2行→1行（行数が変わる切替）で、離れる行と入ってくる行の文字が中央で
+                        //   重なって潰れて見え、高さも急に縮んでいた。次のように直す：
+                        //   1) 古い行がほぼ消えてから（150基準ms遅らせて）新しい行を入れる
+                        //   2) スライド量を高さの 1/3 に控えめにして、文字同士の重なりを防ぐ
+                        //   3) 枠の高さ変化は SizeTransform で滑らかに追従させ、はみ出しは
+                        //      クリップしない（入ってくる行が途中で切れないように）
                         (
                             fadeIn(
                                 animationSpec = tween(
-                                    durationMillis = 400.motionMillis(),
+                                    durationMillis = 300.motionMillis(),
+                                    delayMillis = 150.motionMillis(),
                                     easing = FastOutSlowInEasing
                                 )
                             ) + slideInVertically(
                                 animationSpec = tween(
-                                    durationMillis = 520.motionMillis(),
+                                    durationMillis = 380.motionMillis(),
+                                    delayMillis = 150.motionMillis(),
                                     easing = FastOutSlowInEasing
                                 )
-                            ) { it / 2 }
+                            ) { it / 3 }
                             ) togetherWith (
                             fadeOut(
                                 animationSpec = tween(
-                                    durationMillis = 320.motionMillis(),
+                                    durationMillis = 160.motionMillis(),
                                     easing = FastOutSlowInEasing
                                 )
                             ) + slideOutVertically(
                                 animationSpec = tween(
-                                    durationMillis = 416.motionMillis(),
+                                    durationMillis = 260.motionMillis(),
                                     easing = FastOutSlowInEasing
                                 )
-                            ) { -it / 2 }
-                            )
+                            ) { -it / 3 }
+                            ) using SizeTransform(clip = false) { _, _ ->
+                            tween(durationMillis = 320.motionMillis(), easing = FastOutSlowInEasing)
+                        }
                     },
                     label = "lyricLine"
                 ) { shown ->
