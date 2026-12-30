@@ -283,14 +283,11 @@ internal fun LayoutEditorContent(
     var copyingFrom by remember { mutableStateOf(false) }
     var pastingTo by remember { mutableStateOf(false) }
     val expandedWidgets = remember { mutableStateMapOf<WidgetId, Boolean>() }
-    var editLandscapeChoice by rememberSaveable(original.id) { mutableStateOf(false) }
-    // 配置編集で対象にする向き。スコープが縦画面／横画面のときはその向きに固定、両方のときは
-    //   従来どおり「縦画面｜横画面」の切替（editLandscapeChoice）を使う。
-    val editLandscape = when (scope) {
-        OrientationScope.PORTRAIT -> false
-        OrientationScope.LANDSCAPE -> true
-        OrientationScope.BOTH -> editLandscapeChoice
-    }
+    // v2.5.26: 配置編集の向きは上のスコープ（両方｜縦画面｜横画面）に一本化。
+    //   カード内にあった「縦画面｜横画面」チップは廃止した。向き別のカード設定（表示・サイズ・
+    //   位置・並び・スタック）は縦画面と横画面で別々のデータなので、両方スコープのときは
+    //   カード内の案内だけを出し、縦画面／横画面を選んだときにその向きの配置を編集する。
+    val editLandscape = scope == OrientationScope.LANDSCAPE
     val orientationLabel = if (editLandscape) "横画面" else "縦画面"
 
     // v2.1.13: プレビュー上でカードをタップしたときに、そのカードの設定カテゴリーへ直接移動する。
@@ -298,7 +295,13 @@ internal fun LayoutEditorContent(
     var sectionScrollTick by remember { mutableIntStateOf(0) }
     val sectionRequester = remember { BringIntoViewRequester() }
     fun focusWidgetSettings(id: WidgetId) {
-        selectedSectionName = editorSectionForWidget(id).name
+        val section = editorSectionForWidget(id)
+        selectedSectionName = section.name
+        // v2.5.26: 配置カテゴリーのウィジェット別カードは向き選択時だけ出るため、
+        //   両方スコープのまま来たときは縦画面へ切り替えて対象カードを開く。
+        if (section == LayoutEditorSection.PLACEMENT && scope == OrientationScope.BOTH) {
+            scopeName = OrientationScope.PORTRAIT.name
+        }
         expandedWidgets[id] = true
         focusedWidgetId = id
         sectionScrollTick++
@@ -1059,43 +1062,14 @@ internal fun LayoutEditorContent(
                     }
                 } else {
                     SettingsGroupCard(title = "レイアウト配置（Custom）") {
-                        // 編集する向き
-                        // v2.5.24: 上のスコープが「縦画面」「横画面」のときはその向きの配置を編集する
-                        //   （ここでの切替は出さない）。「両方」のときは従来どおり配置の向きを選べる。
-                        if (scope == OrientationScope.BOTH) {
-                            Row(
-                                modifier = Modifier.padding(vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SlotPillButton(
-                                    text = "縦画面",
-                                    active = !editLandscape,
-                                    onClick = {
-                                        haptics.click()
-                                        editLandscapeChoice = false
-                                    }
-                                )
-                                SlotPillButton(
-                                    text = "横画面",
-                                    active = editLandscape,
-                                    onClick = {
-                                        haptics.click()
-                                        editLandscapeChoice = true
-                                    }
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = "${orientationLabel}の配置を編集しています",
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(vertical = 6.dp)
-                            )
-                        }
-                        SettingsGroupDivider()
+                        // v2.5.26: カード内の「縦画面｜横画面」チップを撤去し、上のスコープへ一本化。
+                        //   「自由配置を使う」「スタック」は LayoutConfig の縦横共通の設定なので、
+                        //   向きスコープのときは縦横共通であることを添える。
+                        val sharedConfigSubtitle =
+                            if (scope == OrientationScope.BOTH) null else "縦横共通の設定です"
                         SettingToggle(
                             label = "自由配置を使う",
+                            subtitle = sharedConfigSubtitle,
                             checked = draft.config.freePlacement
                         ) { v ->
                             updateConfig { current ->
@@ -1123,13 +1097,21 @@ internal fun LayoutEditorContent(
                             // v2.1.17: カードを重ねて合体（ウィジェットスタック）の ON/OFF
                             SettingToggle(
                                 label = "カードを重ねて合体（スタック）",
+                                subtitle = sharedConfigSubtitle,
                                 checked = draft.config.stackEnabled
                             ) { v ->
                                 updateConfig { it.copy(stackEnabled = v) }
                             }
                             SettingsGroupDivider()
-                            // v2.5.25: 依頼「配置表示をコピーの部分説明いらない」→ v2.5.24 で足した
-                            //   見出し「配置・表示をコピー」と説明文を削って、すっきりしたボタン2つに戻す。
+                            // v2.5.26: 依頼「あとさすがに見出しはいる」→ 見出し「配置・表示をコピー」を
+                            //   ボタンの直上に復活（説明文は入れない）。
+                            Text(
+                                text = "配置・表示をコピー",
+                                color = colorScheme.onSurface,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1178,205 +1160,219 @@ internal fun LayoutEditorContent(
                                 )
                             }
                         }
+                        if (scope == OrientationScope.BOTH) {
+                            // v2.5.26: 両方スコープではカードごとの配置は縦横別なので、
+                            //   向きを選んで編集することを最小限の案内で示す。
+                            SettingsGroupDivider()
+                            Text(
+                                text = "カードごとの表示・サイズ・位置は縦横で別々です。上の「縦画面」「横画面」を選ぶと、その向きの配置を編集できます。",
+                                color = colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // ウィジェットごとの調整
-                    val order = draft.config.normalizedOrder(editLandscape)
-                    order.forEachIndexed { index, id ->
-                        val cfg = draft.config.config(id, editLandscape)
-                        val caps = WidgetRegistry.capabilities(id)
-                        SettingsGroupCard(title = "${index + 1}. ${id.title}（$orientationLabel）") {
-                            if (caps.canToggleVisibility) {
-                                SettingToggle(
-                                    label = "このウィジェットを表示",
-                                    checked = cfg.visible
-                                ) { v ->
-                                    updateConfig { current ->
-                                        val base = current.config(id, editLandscape)
-                                        current.withConfig(id, base.copy(visible = v), editLandscape)
+                    // v2.5.26: ウィジェットごとの調整は向き（縦画面／横画面）を選んでいるときだけ出す。
+                    if (scope != OrientationScope.BOTH) {
+                        // ウィジェットごとの調整
+                        val order = draft.config.normalizedOrder(editLandscape)
+                        order.forEachIndexed { index, id ->
+                            val cfg = draft.config.config(id, editLandscape)
+                            val caps = WidgetRegistry.capabilities(id)
+                            SettingsGroupCard(title = "${index + 1}. ${id.title}（$orientationLabel）") {
+                                if (caps.canToggleVisibility) {
+                                    SettingToggle(
+                                        label = "このウィジェットを表示",
+                                        checked = cfg.visible
+                                    ) { v ->
+                                        updateConfig { current ->
+                                            val base = current.config(id, editLandscape)
+                                            current.withConfig(id, base.copy(visible = v), editLandscape)
+                                        }
                                     }
+                                } else {
+                                    SettingInfoRow(id.title)
                                 }
-                            } else {
-                                SettingInfoRow(id.title)
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    haptics.click()
-                                    expandedWidgets[id] = !(expandedWidgets[id] ?: false)
-                                },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                                    .height(CcTouch.CompactMin)
-                            ) {
-                                Text(
-                                    text = if (expandedWidgets[id] == true) "閉じる" else "サイズ・透明度・位置を調整",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            if (expandedWidgets[id] == true) {
-                                SettingsGroupDivider()
-                                val hasAnyAdjust = caps.canAdjustOpacity || caps.canAdjustFontScale ||
-                                    caps.canAdjustWidth || caps.canAdjustHeight || caps.canAdjustCardScale ||
-                                    (draft.config.freePlacement && caps.canMoveFreely)
-                                if (hasAnyAdjust) {
-                                    if (caps.canAdjustOpacity) {
-                                        PercentSliderRow(
-                                            label = "透明度",
-                                            value = WidgetConfig.snapOpacity(cfg.opacityPercent.toFloat()).toInt(),
-                                            range = WidgetConfig.MIN_OPACITY..WidgetConfig.MAX_OPACITY,
-                                            step = WidgetConfig.OPACITY_STEP,
-                                            display = "${WidgetConfig.snapOpacity(cfg.opacityPercent.toFloat()).toInt()}%"
-                                        ) { v ->
-                                            updateConfig { current ->
-                                                val base = current.config(id, editLandscape)
-                                                current.withConfig(
-                                                    id,
-                                                    base.copy(opacityPercent = WidgetConfig.snapOpacity(v.toFloat()).toInt()),
-                                                    editLandscape
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (caps.canAdjustFontScale) {
-                                        val fontValue = WidgetConfig.snapFontScaleInt(cfg.fontScalePercent)
-                                        PercentSliderRow(
-                                            label = "文字サイズ",
-                                            value = fontValue,
-                                            range = WidgetConfig.MIN_FONT_SCALE..WidgetConfig.MAX_FONT_SCALE,
-                                            step = WidgetConfig.FONT_SCALE_STEP,
-                                            display = "${fontValue}%"
-                                        ) { v ->
-                                            updateConfig { current ->
-                                                val base = current.config(id, editLandscape)
-                                                current.withConfig(
-                                                    id,
-                                                    base.copy(fontScalePercent = WidgetConfig.snapFontScale(v.toFloat())),
-                                                    editLandscape
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (caps.canAdjustWidth) {
-                                        val widthValue = WidgetConfig.snapWidthInt(cfg.widthPercent)
-                                        PercentSliderRow(
-                                            label = "幅",
-                                            value = widthValue,
-                                            range = WidgetConfig.MIN_WIDTH..WidgetConfig.MAX_WIDTH,
-                                            step = WidgetConfig.WIDTH_STEP,
-                                            display = "${widthValue}%"
-                                        ) { v ->
-                                            updateConfig { current ->
-                                                val base = current.config(id, editLandscape)
-                                                current.withConfig(
-                                                    id,
-                                                    base.copy(widthPercent = WidgetConfig.snapWidth(v.toFloat())),
-                                                    editLandscape
-                                                )
-                                            }
-                                        }
-                                    }
-                                    // v2.1.1: 高さは幅とは独立した軸（25〜400%・100% が中身の自然な高さ）。
-                                    if (caps.canAdjustHeight) {
-                                        val heightValue = WidgetConfig.snapHeightInt(cfg.heightPercent)
-                                        PercentSliderRow(
-                                            label = "高さ",
-                                            value = heightValue,
-                                            range = WidgetConfig.MIN_HEIGHT..WidgetConfig.MAX_HEIGHT,
-                                            step = WidgetConfig.HEIGHT_STEP,
-                                            display = "${heightValue}%"
-                                        ) { v ->
-                                            updateConfig { current ->
-                                                val base = current.config(id, editLandscape)
-                                                current.withConfig(
-                                                    id,
-                                                    base.copy(heightPercent = WidgetConfig.snapHeight(v.toFloat())),
-                                                    editLandscape
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (caps.canAdjustCardScale) {
-                                        val cardScaleValue = WidgetConfig.snapCardScaleInt(cfg.cardScalePercent)
-                                        PercentSliderRow(
-                                            label = "カードサイズ",
-                                            value = cardScaleValue,
-                                            range = WidgetConfig.MIN_CARD_SCALE..WidgetConfig.MAX_CARD_SCALE,
-                                            step = WidgetConfig.CARD_SCALE_STEP,
-                                            display = "${cardScaleValue}%（${
-                                                "%.1f".format(java.util.Locale.US, cardScaleValue / 100f)
-                                            }x）"
-                                        ) { v ->
-                                            updateConfig { current ->
-                                                val base = current.config(id, editLandscape)
-                                                // v2.1.1: 幅・高さとは独立（カードサイズだけを変える）。
-                                                current.withConfig(
-                                                    id,
-                                                    base.copy(cardScalePercent = WidgetConfig.snapCardScale(v.toFloat())),
-                                                    editLandscape
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (draft.config.freePlacement && caps.canMoveFreely) {
-                                        val defaultPos = LayoutConfig.defaultPosition(id, editLandscape)
-                                        val posX = (cfg.positionXPercent ?: defaultPos?.first ?: 50).coerceIn(0, 100)
-                                        val posY = (cfg.positionYPercent ?: defaultPos?.second ?: 50).coerceIn(0, 100)
-                                        PercentSliderRow(
-                                            label = "横位置",
-                                            value = posX,
-                                            range = 0..100,
-                                            step = 1,
-                                            display = "${posX}%"
-                                        ) { v ->
-                                            updateConfig { current ->
-                                                val base = current.config(id, editLandscape)
-                                                current.withConfig(
-                                                    id,
-                                                    base.withPosition(v.coerceIn(0, 100), posY),
-                                                    editLandscape
-                                                )
-                                            }
-                                        }
-                                        PercentSliderRow(
-                                            label = "縦位置",
-                                            value = posY,
-                                            range = 0..100,
-                                            step = 1,
-                                            display = "${posY}%"
-                                        ) { v ->
-                                            updateConfig { current ->
-                                                val base = current.config(id, editLandscape)
-                                                current.withConfig(
-                                                    id,
-                                                    base.withPosition(posX, v.coerceIn(0, 100)),
-                                                    editLandscape
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    SlotPillButton(
-                                        text = "初期値に戻す",
-                                        onClick = {
-                                            haptics.click()
-                                            updateConfig { current ->
-                                                current.withConfig(
-                                                    id,
-                                                    LayoutConfig.defaultWidgetConfig(id, editLandscape),
-                                                    editLandscape
-                                                )
-                                            }
-                                        }
+                                FilledTonalButton(
+                                    onClick = {
+                                        haptics.click()
+                                        expandedWidgets[id] = !(expandedWidgets[id] ?: false)
+                                    },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .height(CcTouch.CompactMin)
+                                ) {
+                                    Text(
+                                        text = if (expandedWidgets[id] == true) "閉じる" else "サイズ・透明度・位置を調整",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
+                                if (expandedWidgets[id] == true) {
+                                    SettingsGroupDivider()
+                                    val hasAnyAdjust = caps.canAdjustOpacity || caps.canAdjustFontScale ||
+                                        caps.canAdjustWidth || caps.canAdjustHeight || caps.canAdjustCardScale ||
+                                        (draft.config.freePlacement && caps.canMoveFreely)
+                                    if (hasAnyAdjust) {
+                                        if (caps.canAdjustOpacity) {
+                                            PercentSliderRow(
+                                                label = "透明度",
+                                                value = WidgetConfig.snapOpacity(cfg.opacityPercent.toFloat()).toInt(),
+                                                range = WidgetConfig.MIN_OPACITY..WidgetConfig.MAX_OPACITY,
+                                                step = WidgetConfig.OPACITY_STEP,
+                                                display = "${WidgetConfig.snapOpacity(cfg.opacityPercent.toFloat()).toInt()}%"
+                                            ) { v ->
+                                                updateConfig { current ->
+                                                    val base = current.config(id, editLandscape)
+                                                    current.withConfig(
+                                                        id,
+                                                        base.copy(opacityPercent = WidgetConfig.snapOpacity(v.toFloat()).toInt()),
+                                                        editLandscape
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (caps.canAdjustFontScale) {
+                                            val fontValue = WidgetConfig.snapFontScaleInt(cfg.fontScalePercent)
+                                            PercentSliderRow(
+                                                label = "文字サイズ",
+                                                value = fontValue,
+                                                range = WidgetConfig.MIN_FONT_SCALE..WidgetConfig.MAX_FONT_SCALE,
+                                                step = WidgetConfig.FONT_SCALE_STEP,
+                                                display = "${fontValue}%"
+                                            ) { v ->
+                                                updateConfig { current ->
+                                                    val base = current.config(id, editLandscape)
+                                                    current.withConfig(
+                                                        id,
+                                                        base.copy(fontScalePercent = WidgetConfig.snapFontScale(v.toFloat())),
+                                                        editLandscape
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (caps.canAdjustWidth) {
+                                            val widthValue = WidgetConfig.snapWidthInt(cfg.widthPercent)
+                                            PercentSliderRow(
+                                                label = "幅",
+                                                value = widthValue,
+                                                range = WidgetConfig.MIN_WIDTH..WidgetConfig.MAX_WIDTH,
+                                                step = WidgetConfig.WIDTH_STEP,
+                                                display = "${widthValue}%"
+                                            ) { v ->
+                                                updateConfig { current ->
+                                                    val base = current.config(id, editLandscape)
+                                                    current.withConfig(
+                                                        id,
+                                                        base.copy(widthPercent = WidgetConfig.snapWidth(v.toFloat())),
+                                                        editLandscape
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        // v2.1.1: 高さは幅とは独立した軸（25〜400%・100% が中身の自然な高さ）。
+                                        if (caps.canAdjustHeight) {
+                                            val heightValue = WidgetConfig.snapHeightInt(cfg.heightPercent)
+                                            PercentSliderRow(
+                                                label = "高さ",
+                                                value = heightValue,
+                                                range = WidgetConfig.MIN_HEIGHT..WidgetConfig.MAX_HEIGHT,
+                                                step = WidgetConfig.HEIGHT_STEP,
+                                                display = "${heightValue}%"
+                                            ) { v ->
+                                                updateConfig { current ->
+                                                    val base = current.config(id, editLandscape)
+                                                    current.withConfig(
+                                                        id,
+                                                        base.copy(heightPercent = WidgetConfig.snapHeight(v.toFloat())),
+                                                        editLandscape
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (caps.canAdjustCardScale) {
+                                            val cardScaleValue = WidgetConfig.snapCardScaleInt(cfg.cardScalePercent)
+                                            PercentSliderRow(
+                                                label = "カードサイズ",
+                                                value = cardScaleValue,
+                                                range = WidgetConfig.MIN_CARD_SCALE..WidgetConfig.MAX_CARD_SCALE,
+                                                step = WidgetConfig.CARD_SCALE_STEP,
+                                                display = "${cardScaleValue}%（${
+                                                    "%.1f".format(java.util.Locale.US, cardScaleValue / 100f)
+                                                }x）"
+                                            ) { v ->
+                                                updateConfig { current ->
+                                                    val base = current.config(id, editLandscape)
+                                                    // v2.1.1: 幅・高さとは独立（カードサイズだけを変える）。
+                                                    current.withConfig(
+                                                        id,
+                                                        base.copy(cardScalePercent = WidgetConfig.snapCardScale(v.toFloat())),
+                                                        editLandscape
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (draft.config.freePlacement && caps.canMoveFreely) {
+                                            val defaultPos = LayoutConfig.defaultPosition(id, editLandscape)
+                                            val posX = (cfg.positionXPercent ?: defaultPos?.first ?: 50).coerceIn(0, 100)
+                                            val posY = (cfg.positionYPercent ?: defaultPos?.second ?: 50).coerceIn(0, 100)
+                                            PercentSliderRow(
+                                                label = "横位置",
+                                                value = posX,
+                                                range = 0..100,
+                                                step = 1,
+                                                display = "${posX}%"
+                                            ) { v ->
+                                                updateConfig { current ->
+                                                    val base = current.config(id, editLandscape)
+                                                    current.withConfig(
+                                                        id,
+                                                        base.withPosition(v.coerceIn(0, 100), posY),
+                                                        editLandscape
+                                                    )
+                                                }
+                                            }
+                                            PercentSliderRow(
+                                                label = "縦位置",
+                                                value = posY,
+                                                range = 0..100,
+                                                step = 1,
+                                                display = "${posY}%"
+                                            ) { v ->
+                                                updateConfig { current ->
+                                                    val base = current.config(id, editLandscape)
+                                                    current.withConfig(
+                                                        id,
+                                                        base.withPosition(posX, v.coerceIn(0, 100)),
+                                                        editLandscape
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        SlotPillButton(
+                                            text = "初期値に戻す",
+                                            onClick = {
+                                                haptics.click()
+                                                updateConfig { current ->
+                                                    current.withConfig(
+                                                        id,
+                                                        LayoutConfig.defaultWidgetConfig(id, editLandscape),
+                                                        editLandscape
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
             }
