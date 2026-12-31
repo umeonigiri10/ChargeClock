@@ -8,8 +8,6 @@
     <!-- v2.5.16: バックグラウンド更新確認の JobScheduler ジョブでネット接続制約（NETWORK_TYPE_ANY）を使うため必須。
          無いと schedule() が SecurityException: ACCESS_NETWORK_STATE required... で拒否される -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- v2.5.2: アプリ内アップデートでダウンロードしたAPKをインストーラーへ渡す（不明なアプリのインストール） -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- v2.5.5: バックグラウンドで見つけた新しい版を Android 通知で知らせる（Android 13+） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- v2.5.7: 再起動後も自動更新確認（JobScheduler の setPersisted(true)）を続けるために必要 -->
@@ -91,8 +89,8 @@
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- v1.8.2: at Music の統計カード（PNG）を共有するための FileProvider
-             v2.5.2: アプリ内アップデートのAPK（Download/updates/・内部 files/updates/）もここからインストーラーへ渡す -->
+        <!-- v1.8.2: at Music の統計カード（PNG）を共有シートへ渡すための FileProvider。
+             公開版 v1.0.0 ではアプリ内でアップデート APK を保存・インストールしない（外部ブラウザで開く）。 -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

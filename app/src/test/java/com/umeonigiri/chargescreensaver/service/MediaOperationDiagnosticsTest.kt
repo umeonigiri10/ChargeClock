@@ -155,7 +155,7 @@ class MediaOperationDiagnosticsTest {
                 "action=android.support.v4.media.session.action.SET_SHUFFLE_MODE / 結果=例外 SecurityException: denied"
         )
         val report = MediaOperationDiagnostics.formatReport(snapshot, notifications, log)
-        assertTrue(report.startsWith("== ChargeClock Dev メディア操作（シャッフル・リピート）診断 =="))
+        assertTrue(report.startsWith("== ChargeClock メディア操作（シャッフル・リピート）診断 =="))
         assertTrue(report.contains("取得時刻: 2026-12-30 09:30:00"))
         assertTrue(report.contains("再生中アプリ: com.apple.android.music"))
         assertTrue(report.contains("■ セッション: com.apple.android.music [アクティブ]"))

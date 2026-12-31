@@ -61,7 +61,7 @@ internal fun buildPreviewDummyNotificationCard(context: Context): NotificationCa
 
     return NotificationCard(
         id = PREVIEW_DUMMY_NOTIFICATION_ID,
-        packageName = "com.umeonigiri.chargescreensaver.preview",
+        packageName = "com.umeonigiri.chargeclock.preview",
         appName = "サンプルアプリ",
         sender = "通知のタイトル",
         body = "ここに通知の本文が表示されます（プレビュー用の仮カード）",

@@ -1,7 +1,7 @@
 # 依存ライブラリ・ライセンス監査（LICENSES_AUDIT）
 
 - 確認日：**2026-12-23**
-- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（`app/build.gradle.kts`、`build.gradle.kts`、`gradle/wrapper/gradle-wrapper.properties`、`settings.gradle.kts` と、`gradle :app:dependencies --configuration releaseRuntimeClasspath` で解決された依存）
+- 対象：リポジトリ `umeonigiri10/ChargeClock`（`app/build.gradle.kts`、`build.gradle.kts`、`gradle/wrapper/gradle-wrapper.properties`、`settings.gradle.kts` と、`gradle :app:dependencies --configuration releaseRuntimeClasspath` で解決された依存）
 - 注意：**この文書は法的助言ではない。** 公開・配布前に必要に応じて専門家の確認を受けること。
 
 ---

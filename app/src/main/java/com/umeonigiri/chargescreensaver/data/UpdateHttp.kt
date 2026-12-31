@@ -21,7 +21,7 @@ interface UpdateHttp {
     fun getText(url: String, maxBytes: Int = DEFAULT_MAX_BYTES): UpdateHttpResponse?
 
     companion object {
-        /** カタログ JSON は約370KB。余裕を見て 2MB まで読む。 */
+        /** GitHub Releases API の JSON は数KB〜数十KB。余裕を見て 2MB まで読む。 */
         const val DEFAULT_MAX_BYTES = 2 * 1024 * 1024
     }
 }
@@ -114,13 +114,9 @@ class UrlConnectionUpdateHttp(
 
     /**
      * リダイレクトを追って 200 の接続を返す。失敗（200 以外・リダイレクト過多・http/https 以外）は null。
-     * 返した接続の入力ストリームは呼び出し側が読む（ダウンロードでも使う）。
+     * 返した接続の入力ストリームは呼び出し側が読む。
      */
     fun openFollowingRedirects(url: String): HttpURLConnection? =
-        openFollowingRedirects(url, connectTimeoutMs, readTimeoutMs)
-
-    /** ダウンロードにも使う接続（タイムアウトはダウンロード用に長めに渡す）。 */
-    fun openStream(url: String, connectTimeoutMs: Int, readTimeoutMs: Int): HttpURLConnection? =
         openFollowingRedirects(url, connectTimeoutMs, readTimeoutMs)
 
     private fun openFollowingRedirects(

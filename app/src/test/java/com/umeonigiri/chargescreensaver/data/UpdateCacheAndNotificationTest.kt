@@ -125,7 +125,7 @@ class UpdateNotificationPolicyTest {
 
     @Test
     fun `通知タイトルに新しい版名を入れる`() {
-        assertEquals("ChargeClock Dev v2.5.6 が利用可能です", UpdateNotificationPolicy.title("2.5.6"))
+        assertEquals("ChargeClock v2.5.6 が利用可能です", UpdateNotificationPolicy.title("2.5.6"))
     }
 
     @Test

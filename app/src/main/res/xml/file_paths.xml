@@ -3,11 +3,9 @@
   v1.8.2: at Music の統計カード（PNG）を共有シートへ渡すための場所。
   cacheDir/share/ だけを公開する（他のファイルは渡せない）。
 
-  v2.5.2: アプリ内アップデートでダウンロードした APK をインストーラーへ渡す場所を追加。
-  通常は外部アプリ領域の Download/updates/、取れない端末では内部 files/updates/ に保存する。
+  公開版 v1.0.0: アプリ内アップデートのダウンロードを廃止したため、
+  APK を置く場所（Download/updates/・files/updates/）の公開は外した。
 -->
 <paths>
     <cache-path name="share" path="share/" />
-    <external-files-path name="updates" path="Download/updates/" />
-    <files-path name="updates_internal" path="updates/" />
 </paths>

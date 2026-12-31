@@ -8,8 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * v2.5.2: アプリ内アップデートの判定（[VersionOrder]・[isUpdateAvailable]・[GitHubReleaseParser]・
- * [CatalogJsonParser]・[UpdateCachePolicy]・[UpdateHttpRedirect]・[UpdateInfo] のキャッシュ）。
+ * アプリ内アップデートの判定（[VersionOrder]・[isUpdateAvailable]・[GitHubReleaseParser]・
+ * [UpdateSourceConfig]・[UpdateBrowser]・[UpdateCachePolicy]・[UpdateHttpRedirect]・[UpdateInfo] のキャッシュ）。
  */
 class UpdateCheckerTest {
 
@@ -102,7 +102,7 @@ class UpdateCheckerTest {
             {"name": "notes.txt", "browser_download_url": "https://example.test/notes.txt", "size": 10},
             {
               "name": "ChargeClock-v2.5.2.apk",
-              "browser_download_url": "https://github.com/umeonigiri10/charge-screensaver/releases/download/v2.5.2/ChargeClock-v2.5.2.apk",
+              "browser_download_url": "https://github.com/umeonigiri10/ChargeClock/releases/download/v2.5.2/ChargeClock-v2.5.2.apk",
               "size": 2600000,
               "digest": "sha256:ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"
             }
@@ -135,99 +135,31 @@ class UpdateCheckerTest {
         assertNull(GitHubReleaseParser.parse("{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest\"}"))
     }
 
-    // ---- CatalogJsonParser ----
-
-    private val catalogJson = """
-        {
-          "updatedAt": "2026-12-29T09:30:00+09:00",
-          "apps": [
-            {"id": "other", "name": "Other", "packageName": "com.example.other", "latestVersionName": "9.9.9",
-             "latestVersionCode": 999, "downloadUrl": "https://example.test/other.apk"},
-            {
-              "id": "chargeclock",
-              "name": "ChargeClock",
-              "packageName": "com.umeonigiri.chargescreensaver",
-              "latestVersionName": "2.5.2",
-              "latestVersionCode": 193,
-              "fileName": "ChargeClock-v2.5.2.apk",
-              "sizeBytes": 2600000,
-              "sha256": "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
-              "releaseNotes": "アプリ内アップデートを追加",
-              "downloadUrl": "https://drive.usercontent.google.com/download?id=FAKEID&export=download&confirm=t",
-              "versions": [
-                {"versionName": "2.5.2", "versionCode": 193, "fileName": "ChargeClock-v2.5.2.apk",
-                 "sizeBytes": 2600000, "sha256": "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
-                 "releaseNotes": "アプリ内アップデートを追加",
-                 "downloadUrl": "https://drive.usercontent.google.com/download?id=FAKEID&export=download&confirm=t"}
-              ]
-            }
-          ]
-        }
-    """.trimIndent()
-
-    @Test
-    fun `カタログ JSON の chargeclock エントリを読む`() {
-        val parsed = CatalogJsonParser.parse(catalogJson)
-        assertNotNull(parsed)
-        parsed!!
-        assertEquals("2.5.2", parsed.versionName)
-        assertEquals(193, parsed.versionCode)
-        assertEquals("ChargeClock-v2.5.2.apk", parsed.fileName)
-        assertEquals(2_600_000L, parsed.sizeBytes)
-        assertEquals("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", parsed.sha256)
-        assertEquals("アプリ内アップデートを追加", parsed.releaseNotes)
-        assertTrue(parsed.downloadUrl.contains("FAKEID"))
-    }
-
-    @Test
-    fun `カタログの latest が無いエントリは versions の先頭から読む`() {
-        val minimal = """
-            {"apps":[{"id":"chargeclock","versions":[{"versionName":"2.5.2","versionCode":193,
-             "downloadUrl":"https://example.test/apk","releaseNotes":"note"}]}]}
-        """.trimIndent()
-        val parsed = CatalogJsonParser.parse(minimal)
-        assertNotNull(parsed)
-        parsed!!
-        assertEquals("2.5.2", parsed.versionName)
-        assertEquals(193, parsed.versionCode)
-        assertEquals("https://example.test/apk", parsed.downloadUrl)
-    }
-
-    @Test
-    fun `カタログに対象アプリが無い 壊れた JSON は null`() {
-        assertNull(CatalogJsonParser.parse("{\"apps\":[]}"))
-        assertNull(CatalogJsonParser.parse("{\"apps\":[{\"id\":\"other\",\"latestVersionName\":\"1.0.0\"}]}"))
-        assertNull(CatalogJsonParser.parse("not json"))
-        assertNull(CatalogJsonParser.parse("{}"))
-    }
-
-    @Test
-    fun `カタログの packageName 一致だけでも対象アプリを見つける`() {
-        val json = """
-            {"apps":[{"id":"renamed","packageName":"com.umeonigiri.chargescreensaver",
-            "latestVersionName":"2.5.2","latestVersionCode":193,"downloadUrl":"https://example.test/a.apk"}]}
-        """.trimIndent()
-        val parsed = CatalogJsonParser.parse(json)
-        assertNotNull(parsed)
-        assertEquals("2.5.2", parsed!!.versionName)
-    }
-
     // ---- UpdateSourceConfig ----
 
     @Test
-    fun `今は非公開リポジトリなのでカタログを更新元に使い 差し替えで GitHub Releases へ切り替えられる`() {
-        assertEquals(UpdateSourceKind.DRIVE_CATALOG, UpdateSourceConfig.ACTIVE)
-        assertEquals(UpdateSourceConfig.CATALOG_URL, UpdateSourceConfig.checkUrl())
+    fun `公開版 v1_0_0 の更新元は GitHub Releases の ChargeClock リポジトリ`() {
+        assertEquals(UpdateSourceKind.GITHUB_RELEASES, UpdateSourceConfig.ACTIVE)
+        assertEquals(UpdateSourceConfig.GITHUB_RELEASES_LATEST_URL, UpdateSourceConfig.checkUrl())
         assertEquals(
-            "https://api.github.com/repos/umeonigiri10/charge-screensaver/releases/latest",
+            "https://api.github.com/repos/umeonigiri10/ChargeClock/releases/latest",
             UpdateSourceConfig.checkUrl(UpdateSourceKind.GITHUB_RELEASES)
         )
-        assertEquals("chargeclock", UpdateSourceConfig.CATALOG_APP_ID)
-        assertEquals("com.umeonigiri.chargescreensaver", UpdateSourceConfig.CATALOG_PACKAGE_NAME)
-        // 同じ本文でも更新元の種類ごとに別のパーサーが使われる
-        assertEquals("2.5.2", UpdateSourceConfig.parse(UpdateSourceKind.DRIVE_CATALOG, catalogJson)?.versionName)
+        assertEquals("umeonigiri10", UpdateSourceConfig.GITHUB_OWNER)
+        assertEquals("ChargeClock", UpdateSourceConfig.GITHUB_REPO)
+        assertEquals(
+            "https://github.com/umeonigiri10/ChargeClock/releases/latest",
+            UpdateSourceConfig.GITHUB_RELEASES_PAGE_URL
+        )
         assertEquals("2.5.2", UpdateSourceConfig.parse(UpdateSourceKind.GITHUB_RELEASES, githubJson)?.versionName)
-        assertNull(UpdateSourceConfig.parse(UpdateSourceKind.GITHUB_RELEASES, catalogJson))
+        // 非公開のうちに匿名で叩くと返る 404 本文や壊れた本文は null（クラッシュしない）
+        assertNull(
+            UpdateSourceConfig.parse(
+                UpdateSourceKind.GITHUB_RELEASES,
+                "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest\"}"
+            )
+        )
+        assertNull(UpdateSourceConfig.parse(UpdateSourceKind.GITHUB_RELEASES, "not json"))
     }
 
     @Test
@@ -289,13 +221,13 @@ class UpdateCheckerTest {
 
     @Test
     fun `リダイレクト先は絶対 URL も相対 URL も http https だけ解決する`() {
-        val base = "https://drive.usercontent.google.com/download?id=abc"
+        val base = "https://example.test/download?id=abc"
         assertEquals(
             "https://objects.githubusercontent.com/x/y.apk",
             UpdateHttpRedirect.resolve(base, "https://objects.githubusercontent.com/x/y.apk")
         )
         assertEquals(
-            "https://drive.usercontent.google.com/next/path?q=1",
+            "https://example.test/next/path?q=1",
             UpdateHttpRedirect.resolve(base, "/next/path?q=1")
         )
         assertEquals(
@@ -307,12 +239,18 @@ class UpdateCheckerTest {
         assertNull(UpdateHttpRedirect.resolve(base, "   "))
     }
 
-    // ---- UpdateFormat ----
+    // ---- UpdateBrowser ----
 
     @Test
-    fun `進捗ラベルは MB で出し 全体が分からなければダウンロード済みだけ`() {
-        assertEquals("1.0 MB / 2.5 MB", UpdateFormat.progressLabel(1024 * 1024, (2.5 * 1024 * 1024).toLong()))
-        assertEquals("0.5 MB", UpdateFormat.progressLabel(512 * 1024, -1L))
-        assertEquals("0.0 MB / 1.0 MB", UpdateFormat.progressLabel(-5L, 1024 * 1024))
+    fun `外部ブラウザで開く URL は http https だけ通す`() {
+        assertEquals("https://github.com/umeonigiri10/ChargeClock/releases/download/v1.0.1/ChargeClock-v1.0.1.apk",
+            UpdateBrowser.safeUrl("  https://github.com/umeonigiri10/ChargeClock/releases/download/v1.0.1/ChargeClock-v1.0.1.apk  "))
+        assertEquals("http://example.test/a.apk", UpdateBrowser.safeUrl("http://example.test/a.apk"))
+        assertNull(UpdateBrowser.safeUrl(null))
+        assertNull(UpdateBrowser.safeUrl(""))
+        assertNull(UpdateBrowser.safeUrl("   "))
+        assertNull(UpdateBrowser.safeUrl("javascript:alert(1)"))
+        assertNull(UpdateBrowser.safeUrl("file:///etc/hosts"))
+        assertNull(UpdateBrowser.safeUrl("intent://example"))
     }
 }

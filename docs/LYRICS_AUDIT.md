@@ -1,7 +1,7 @@
 # 歌詞提供元 全経路監査（LYRICS_AUDIT）
 
 - 監査日（確認日）：**2026-12-23**
-- 対象：公開準備用リポジトリ `umeonigiri10/ChargeClock`（開発本家 `umeonigiri10/charge-screensaver` の v2.2.10 を経て、**v2.3.6** の実装を反映済み）
+- 対象：リポジトリ `umeonigiri10/ChargeClock`（**v2.3.6** 時点の歌詞実装を監査）
 - 関連コード：`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/*.kt`、`ui/LyricsAttribution.kt`、`ui/LyricProviderSheet.kt`、`ui/LyricsPanel.kt`、`ui/PlayerSongTab.kt`、`ui/PlayerLyricsTab.kt`、`ui/MediaSection.kt`
 
 > **重要：この監査は法的助言ではありません。**
@@ -53,7 +53,7 @@
 - 歌詞本体：`cacheDir/lyrics/<sha256>.json`（形式 v5）。Found は 30 日、NotFound は 3 日、Unavailable（通信失敗）は保存しない。
 - 提供元の確認状態：`cacheDir/lyrics/provider_availability.json`（AVAILABLE 30 日／NOT_FOUND 3 日／最大 512 件／UNKNOWN は保存しない）。
 - 自分の歌詞ファイル：`filesDir/imported_lyrics`（無期限・利用者が削除するまで）。
-- 公開準備用リポジトリには **実際の楽曲歌詞・歌詞キャッシュ・LRC/TTML/YRC ファイルを一切含めていない**。テスト内の歌詞サンプルはすべて自作の短いサンプル文字列に置き換え済み。
+- このリポジトリには **実際の楽曲歌詞・歌詞キャッシュ・LRC/TTML/YRC ファイルを一切含めていない**。テスト内の歌詞サンプルはすべて自作の短いサンプル文字列に置き換え済み。
 
 ### 0-5. 監査結果の要約
 
@@ -71,7 +71,7 @@
 
 ### 0-6. v2.2.9 での対応結果（2026-12-23・この監査の直後に実装）
 
-- **LRC.RED**：クレジット内の `lrc.red` を `https://lrc.red` へリンクし、提供元シートにも「lrc.red を開く」ボタンを追加した（条件2を充足）。条件1の UA 連絡先は v2.3.0 で公開用アドレス `umeonigiri334@gmail.com` をビルド既定値にし、開発本家・公開準備用の両方で揃えた（環境変数 `LYRICS_CONTACT_EMAIL` / Gradle プロパティ `lyricsContactEmail` で差し替え可能）。
+- **LRC.RED**：クレジット内の `lrc.red` を `https://lrc.red` へリンクし、提供元シートにも「lrc.red を開く」ボタンを追加した（条件2を充足）。条件1の UA 連絡先は v2.3.0 で公開用アドレス `umeonigiri334@gmail.com` をビルド既定値にした（環境変数 `LYRICS_CONTACT_EMAIL` / Gradle プロパティ `lyricsContactEmail` で差し替え可能）。
 - **Unison**：`videoId`・`submitter.displayName`・`submitter.keyId` をパースして `LyricsMetadata` に保持し、歌詞クレジットを `Lyrics from Unison · submitted by <displayName>` と表示、`Lyrics from Unison` → `https://unison.betterlyrics.org/song/<videoId>`、投稿者名 → `https://unison.betterlyrics.org/curator/<keyId>` にリンクするようにした（値が無い場合は URL を作らずプレーンテキスト）。キャッシュは v6 に上げ、v5 の Unison キャッシュ（投稿者なし）はヒットに使わず取り直す。ETag / `If-None-Match` は v2.3.0 で実装した（「0-8」参照）。
 - **AMLL**：`authorUsernames`（GitHub ユーザー名）を取得し `submitter` / `submitterUrl`（`https://github.com/<username>`）として保持。クレジット表示は従来どおり `Lyrics by AMLL`。
 - **lrcmux**：`meta.source{name,url}` と `track.isrc` を保持し、元提供元名があればクレジット内で元提供元 URL にリンク、シートに元提供元と lrcmux のリンクを追加。
@@ -91,7 +91,7 @@
 
 - **lrcmux の KuGou 由来を除外**：`LrcMuxResponseParser.sourceOf` / `excludedSourceLabel` を追加し、応答の `meta.source`（`id` / `name` / `url`）が KuGou（`kugou` / `酷狗` / `kugou.com` など）と、v2.2.10 で削除した QQ Music・NetEase に相当する由来（`qq` / `qqmusic` / `y.qq.com`、`netease` / `163` / `music.163.com` / `网易` など）を示す場合は採用せず `NotFound` として次の提供元へフォールバックする。Deezer・YouTube Music は通す。旧キャッシュに KuGou 等の由来で保存された lrcmux の結果（`sourceName` / `providerUrl`）も `LyricsCacheCodec.decode` と `isFresh` で読み捨てる。
 - **Unison の ETag / `If-None-Match` / `304 Not Modified`**：`LyricsMetadata.etag` を追加し、Unison の応答ヘッダー `ETag`（前後の空白のみ除去、弱い ETag `W/"..."` はそのまま）を保存する。歌詞キャッシュは **v7**（`song.meta.etag`、v5・v6 も読める）。保存済みの ETag がある期限切れキャッシュは、Unison へのリクエスト（動画 ID があれば `GET /lyrics?v=<videoId>`、検索・`/lyrics/{id}` も）に `If-None-Match` を付け、`304` では保存済みの歌詞本文とメタデータを維持して `fetchedAtMs`（TTL）だけ更新して再利用する。`200` では新しい歌詞と ETag に更新する。
-- **LRC.RED の連絡先メール**：公開用アドレス `umeonigiri334@gmail.com` を `app/build.gradle.kts` の `LYRICS_CONTACT_EMAIL` 既定値にし、開発本家でも同じアドレスに揃えた。LRC.RED の条件1（UA に連絡先メール）を通常のビルドで満たす。
+- **LRC.RED の連絡先メール**：公開用アドレス `umeonigiri334@gmail.com` を `app/build.gradle.kts` の `LYRICS_CONTACT_EMAIL` 既定値にした。LRC.RED の条件1（UA に連絡先メール）を通常のビルドで満たす。
 - **ライセンス確定**：コードライセンスを **GPL-3.0-only** に確定し、`LICENSE` を正式な GNU GPL v3.0 本文に差し替えた（`Copyright (C) 2026 umeonigiri10`）。Unison の OSI 承認ライセンス条件（全ソース公開・歌詞無料）を満たす。歌詞本文・提供元データは対象外。
 - **テスト**：`LyricsProviderSettingsTest`・`LyricsDiagnosticsTest`・`LyricsCacheCodecTest` を現行仕様（6提供元・厳格な候補判定・キャッシュ v7）に更新し、lrcmux 由来除外と Unison ETag の回帰テスト（`ChargeClockV230LyricsTest`）を追加した。歌詞パッケージは 243 件すべてパス（lint・実機確認はユーザー方針により未実行）。
 
@@ -370,7 +370,7 @@
   - AMLL：不変な `id` 取得結果は長期キャッシュ推奨 → 30 日キャッシュは問題ない範囲（必要ならさらに長期化も可）。
   - Unison：ETag/`If-None-Match` で更新確認することを推奨。**v2.3.0 で実装済み**（`LyricsMetadata.etag` を保存し、期限切れキャッシュを `If-None-Match` で再検証、`304` なら保存済みの歌詞本文とメタデータを維持して `fetchedAtMs` を更新）。
   - LRC.RED・Better Lyrics・QQ Music・NetEase・KuGou・lrcmux：**クライアント側キャッシュの許諾条件が明示されていない（未確認）**。特に NetEase / QQ Music / KuGou は規約上、複製・保存に制限的な条項があるため、公開前に確認が必要。
-- **公開準備用リポジトリに実歌詞を含めない対応**：
+- **リポジトリに実歌詞を含めない対応**：
   - `app/src` のコード・コメント・テストフィクスチャから、実楽曲の歌詞フレーズと実在曲名・アーティスト名のサンプルを除去し、自作の短いサンプル（例：`光のしずく`、`夜明けのテスト曲` など）に置き換えた。
   - テストデータは各テスト内の短い文字列のみ。`.lrc` / `.ttml` / `.yrc` の実ファイルや歌詞キャッシュは含めていない。
 

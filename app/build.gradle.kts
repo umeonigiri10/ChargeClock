@@ -5,7 +5,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// 署名鍵とパスワードはリポジトリに置かない（v1.9.11）。
+// 署名鍵とパスワードはリポジトリに置かない。
+// 公開版（v1.0.0〜）は専用のリリース署名鍵で署名する（鍵は git 管理外・配布用）。
 // 次の順で読む:
 //   1. 環境変数 KEYSTORE_PATH / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD
 //   2. リポジトリ直下の keystore.properties（storeFile / storePassword / keyAlias / keyPassword）
@@ -75,16 +76,18 @@ logger.lifecycle(
 )
 
 android {
+    // namespace はソースのパッケージ名（変更しない）。
     namespace = "com.umeonigiri.chargescreensaver"
     // Compose 1.12 / material3 1.5.0 は compileSdk 37 が必須。
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.umeonigiri.chargescreensaver"
+        // 公開版 v1.0.0: 別アプリ（applicationId: com.umeonigiri.chargescreensaver）と共存できる専用のアプリ ID。
+        applicationId = "com.umeonigiri.chargeclock"
         minSdk = 26
         targetSdk = 37
-        versionCode = 217
-        versionName = "2.5.26"
+        versionCode = 1
+        versionName = "1.0.0"
 
         val escapedContact = lyricsContactEmail
             .replace("\\", "\\\\")
@@ -94,7 +97,7 @@ android {
 
     signingConfigs {
         if (hasFixedKey) {
-            create("fixedDebug") {
+            create("releaseKey") {
                 storeFile = fixedKeyStoreFile
                 storePassword = fixedKeyStorePassword
                 keyAlias = fixedKeyAlias
@@ -114,15 +117,15 @@ android {
         getByName("debug") {
             // 鍵が無い環境（鍵を持たない人のビルド）はローカルのデバッグ鍵で通す（無ければ署名なし）。
             signingConfig = when {
-                hasFixedKey -> signingConfigs.getByName("fixedDebug")
+                hasFixedKey -> signingConfigs.getByName("releaseKey")
                 else -> signingConfigs.findByName("localDebug")
             }
         }
         release {
-            // 同じ固定キーで署名する（署名証明書 SHA-256 を v1.0.8 / v1.0.9 と一致させる）。
+            // 公開用のリリース署名鍵で署名する（公開後の更新も同じ鍵で上書きできるように固定）。
             // 鍵が無い環境では署名なし（app-release-unsigned.apk）にして、ビルド自体は止めない。
             if (hasFixedKey) {
-                signingConfig = signingConfigs.getByName("fixedDebug")
+                signingConfig = signingConfigs.getByName("releaseKey")
             } else if (requireReleaseSigning) {
                 // 上の設定時チェックで既に失敗するが、念のためここでも止める。
                 throw org.gradle.api.GradleException("release ビルドの署名鍵が見つかりません。")

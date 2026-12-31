@@ -331,7 +331,7 @@ object MediaOperationDiagnostics {
         leftButtonLog: List<String>,
         notificationIntents: List<ModeIntentStatus> = emptyList()
     ): String = buildString {
-        appendLine("== ChargeClock Dev メディア操作（シャッフル・リピート）診断 ==")
+        appendLine("== ChargeClock メディア操作（シャッフル・リピート）診断 ==")
         appendLine("取得時刻: ${snapshot.capturedAtText.ifBlank { "不明" }}")
         appendLine("再生中アプリ: ${snapshot.activePackage.ifBlank { "なし" }}")
         if (snapshot.sessions.isEmpty()) {

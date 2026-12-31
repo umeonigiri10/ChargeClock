@@ -497,10 +497,10 @@ class MainActivity : ComponentActivity() {
                             // プレビューは疑似スクリーンセーバーの設定で見える（本文の伏せ字も含む）
                             val selected = previewSettings.notificationSelectedPackages.firstOrNull()
                             val samplePackage = selected
-                                ?: "com.umeonigiri.chargescreensaver"
+                                ?: this@MainActivity.packageName
                             val appName = selected?.let {
                                 InstalledAppsLoader.applicationLabel(packageManager, it)
-                            } ?: "ChargeClock Dev"
+                            } ?: "ChargeClock"
                             val sample = IncomingNotification(
                                 packageName = samplePackage,
                                 title = "テスト送信者",

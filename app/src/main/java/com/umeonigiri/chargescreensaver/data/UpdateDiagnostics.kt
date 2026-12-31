@@ -18,7 +18,7 @@ enum class UpdateBackgroundOutcome {
     /** 新着なし（この端末が最新）。 */
     UP_TO_DATE,
 
-    /** 通信・解析に失敗した（カタログを取れない・JSON を読めない）。 */
+    /** 通信・解析に失敗した（更新先を取れない・JSON を読めない）。 */
     FETCH_FAILED,
 
     /** 新着あり・「更新の通知」が OFF のため通知しなかった。 */

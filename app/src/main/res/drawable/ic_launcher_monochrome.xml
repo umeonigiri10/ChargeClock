@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 公開版 v1.0.0: テーマアイコン（Android 13+ の単色アイコン）用のモノクロレイヤー。
+     前景（ic_launcher_foreground）と同じ中央の稲妻のシルエットだけを白で持つ
+     （色はシステムがテーマ色で塗り替える）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M57.14,30.48L39.89,55.57L51.65,55.57L48.51,77.52L68.11,50.86L56.35,50.86Z" />
+</vector>

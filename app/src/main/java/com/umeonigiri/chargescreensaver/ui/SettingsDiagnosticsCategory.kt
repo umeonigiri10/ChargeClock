@@ -215,9 +215,9 @@ private fun DreamServiceDiagnosticsCard(onOpenDreamSettings: () -> Unit) {
         )
         Text(
             text = if (selected) {
-                "ChargeClock Dev スクリーンセーバー: 選択されています"
+                "ChargeClock スクリーンセーバー: 選択されています"
             } else {
-                "ChargeClock Dev スクリーンセーバー: 選択されていません"
+                "ChargeClock スクリーンセーバー: 選択されていません"
             },
             color = if (selected) colorScheme.primary else colorScheme.onSurface,
             fontSize = 13.sp,
@@ -470,7 +470,7 @@ private fun MediaOperationDiagnosticsCard() {
                             ?: return@runCatching false
                         clipboard.setPrimaryClip(
                             ClipData.newPlainText(
-                                "ChargeClock Dev メディア操作診断",
+                                "ChargeClock メディア操作診断",
                                 MediaOperationDiagnostics.report(MediaNotificationActions.modeIntentStatuses())
                             )
                         )
@@ -1076,7 +1076,7 @@ private fun UpdateCheckDiagnosticsCard() {
         testMessage = if (posted) {
             "テスト通知を送りました。通知シェード（画面上端から引き下げ）に出ていれば OS 側は正常です"
         } else {
-            "通知を送れませんでした。端末設定 → アプリ → ChargeClock Dev → 通知 を確認してください"
+            "通知を送れませんでした。端末設定 → アプリ → ChargeClock → 通知 を確認してください"
         }
     }
 
@@ -1087,7 +1087,7 @@ private fun UpdateCheckDiagnosticsCard() {
         if (granted) {
             postTest()
         } else {
-            testMessage = "通知が許可されませんでした。端末設定 → アプリ → ChargeClock Dev → 通知 から許可してください"
+            testMessage = "通知が許可されませんでした。端末設定 → アプリ → ChargeClock → 通知 から許可してください"
         }
     }
 
@@ -1270,7 +1270,7 @@ private fun UpdateCheckDiagnosticsCard() {
         Text(
             text = "通知が来ないとき: ①ジョブ予約が「未予約」なら、persisted=true / persisted=false の行に" +
                 "失敗の戻り値か例外（クラス名・メッセージ）が出ます。アプリを開き直すと再登録し、復帰のたびにも再試行します。" +
-                "②最終実行が古いままなら端末の省電力で止まっています（端末設定 → アプリ → ChargeClock Dev → 電池 → 制限なし）。" +
+                "②最終実行が古いままなら端末の省電力で止まっています（端末設定 → アプリ → ChargeClock → 電池 → 制限なし）。" +
                 "③「通知の許可なし」「端末で通知OFF」なら通知テストで OS 側かどうかを確認できます。",
             color = colorScheme.onSurfaceVariant,
             fontSize = 11.sp,

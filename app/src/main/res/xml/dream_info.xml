@@ -1,3 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  スクリーンセーバー一覧の「設定」から開く画面。
+  ComponentName の package はアプリの applicationId（com.umeonigiri.chargeclock）、
+  class は実際の Activity クラス名（ソースのパッケージ名は com.umeonigiri.chargescreensaver のまま）。
+-->
 <dream xmlns:android="http://schemas.android.com/apk/res/android"
-    android:settingsActivity="com.umeonigiri.chargescreensaver/.MainActivity" />
+    android:settingsActivity="com.umeonigiri.chargeclock/com.umeonigiri.chargescreensaver.MainActivity" />

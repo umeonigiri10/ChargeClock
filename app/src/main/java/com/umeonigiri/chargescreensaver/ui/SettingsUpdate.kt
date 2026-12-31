@@ -2,8 +2,6 @@
 
 package com.umeonigiri.chargescreensaver.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -30,10 +27,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,14 +39,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.umeonigiri.chargescreensaver.data.UpdateCheckResult
-import com.umeonigiri.chargescreensaver.data.UpdateFormat
 import com.umeonigiri.chargescreensaver.data.UpdateInfo
-import com.umeonigiri.chargescreensaver.data.UpdateInstaller
+import com.umeonigiri.chargescreensaver.data.UpdateBrowser
 import com.umeonigiri.chargescreensaver.data.UpdateSourceConfig
 import com.umeonigiri.chargescreensaver.data.UpdateUiState
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import java.io.File
 
 /**
  * v2.5.2: 設定トップ上部の「アップデートあり」カード。
@@ -239,14 +230,12 @@ internal fun UpdateNotifyRow(
     }
 }
 
-private enum class UpdatePhase { READY, DOWNLOADING }
-
 /**
- * v2.5.2: 更新の詳細ダイアログ（単一の AlertDialog。入れ子のモーダルは使わない）。
+ * 公開版 v1.0.0: 更新の詳細ダイアログ（単一の AlertDialog。入れ子のモーダルは使わない）。
  *
- * 流れ: 「ダウンロードして更新」→（未許可なら端末の「不明なアプリのインストール」設定を開く）
- * → アプリ内で APK を `ChargeClock-vX.Y.Z.apk` として保存（進捗バー・バイト数）
- * → FileProvider 経由でインストーラーを起動。起動できないときはブラウザでダウンロード URL を開く。
+ * 流れ: 「ブラウザで開く」→ 新しい版の APK（GitHub Releases のアセット `browser_download_url`）を
+ * 外部ブラウザで開く 1タップ直リンク。アプリ内ではダウンロードもインストールもしない
+ * （不明なアプリのインストール許可も不要）。ブラウザを開けないときはメッセージを出す。
  */
 @Composable
 internal fun UpdateDialog(
@@ -256,82 +245,23 @@ internal fun UpdateDialog(
 ) {
     val context = LocalContext.current
     val haptics = currentSettingHaptics()
-    val scope = rememberCoroutineScope()
-    var phase by remember { mutableStateOf(UpdatePhase.READY) }
-    var downloadedBytes by remember { mutableLongStateOf(0L) }
-    var totalBytes by remember { mutableLongStateOf(info.sizeBytes ?: -1L) }
     var message by remember { mutableStateOf<String?>(null) }
-    var downloadJob by remember { mutableStateOf<Job?>(null) }
-    var awaitingPermission by remember { mutableStateOf(false) }
 
-    fun startDownload() {
-        if (phase == UpdatePhase.DOWNLOADING) return
-        phase = UpdatePhase.DOWNLOADING
-        message = null
-        downloadedBytes = 0L
-        totalBytes = info.sizeBytes ?: -1L
-        downloadJob = scope.launch {
-            val target = File(UpdateInstaller.updateDirectory(context), UpdateInstaller.apkFileName(info))
-            val result = UpdateInstaller.download(info, target) { done, total ->
-                downloadedBytes = done
-                if (total > 0L) totalBytes = total
-            }
-            downloadJob = null
-            result.onSuccess { apk ->
-                if (UpdateInstaller.install(context, apk)) {
-                    onDismiss()
-                } else if (UpdateInstaller.openInBrowser(context, UpdateSourceConfig.fallbackUrl(info))) {
-                    phase = UpdatePhase.READY
-                    message = "インストーラーを開けませんでした。ブラウザで開きました"
-                } else {
-                    phase = UpdatePhase.READY
-                    message = "インストールを起動できませんでした"
-                }
-            }.onFailure {
-                phase = UpdatePhase.READY
-                message = "ダウンロードできませんでした"
-            }
-        }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        if (!awaitingPermission) return@rememberLauncherForActivityResult
-        awaitingPermission = false
-        if (UpdateInstaller.canRequestPackageInstalls(context)) {
-            startDownload()
-        } else {
-            message = "インストールが許可されていません"
-        }
-    }
-
-    fun onDownloadClick() {
+    fun openDownloadPage() {
         haptics.click()
-        if (UpdateInstaller.canRequestPackageInstalls(context)) {
-            startDownload()
-            return
-        }
-        awaitingPermission = true
-        val launched = runCatching {
-            permissionLauncher.launch(UpdateInstaller.unknownSourcesSettingsIntent(context))
-        }.isSuccess
-        if (launched) return
-        awaitingPermission = false
-        if (UpdateInstaller.openInBrowser(context, UpdateSourceConfig.fallbackUrl(info))) {
-            message = "設定を開けませんでした。ブラウザで開きました"
+        val url = UpdateSourceConfig.fallbackUrl(info)
+        if (UpdateBrowser.open(context, url)) {
+            message = null
+            onDismiss()
         } else {
-            message = "設定を開けませんでした"
+            message = "ブラウザを開けませんでした"
         }
     }
 
-    val downloading = phase == UpdatePhase.DOWNLOADING
     AlertDialog(
         onDismissRequest = {
-            if (!downloading) {
-                haptics.click()
-                onDismiss()
-            }
+            haptics.click()
+            onDismiss()
         },
         title = {
             Text(
@@ -359,30 +289,14 @@ internal fun UpdateDialog(
                             .verticalScroll(rememberScrollState())
                     )
                 }
-                if (downloading) {
-                    Spacer(modifier = Modifier.height(CcSpace.M))
-                    val fraction = if (totalBytes > 0L) {
-                        (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f)
-                    } else {
-                        null
-                    }
-                    if (fraction != null) {
-                        LinearProgressIndicator(
-                            progress = { fraction },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                    Spacer(modifier = Modifier.height(CcSpace.XS))
-                    Text(
-                        text = UpdateFormat.progressLabel(downloadedBytes, totalBytes),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = CcType.Caption.sp
-                    )
-                }
+                Spacer(modifier = Modifier.height(CcSpace.S))
+                Text(
+                    text = "ブラウザでダウンロードページを開きます",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = CcType.Caption.sp
+                )
                 message?.let { text ->
-                    Spacer(modifier = Modifier.height(CcSpace.S))
+                    Spacer(modifier = Modifier.height(CcSpace.XS))
                     Text(
                         text = text,
                         color = MaterialTheme.colorScheme.error,
@@ -393,42 +307,27 @@ internal fun UpdateDialog(
             }
         },
         confirmButton = {
-            if (downloading) {
-                TextButton(
-                    onClick = {
-                        haptics.click()
-                        downloadJob?.cancel()
-                        downloadJob = null
-                        phase = UpdatePhase.READY
-                        message = null
-                    },
-                    shapes = ButtonDefaults.shapes()
-                ) { Text("キャンセル") }
-            } else {
-                TextButton(
-                    onClick = { onDownloadClick() },
-                    shapes = ButtonDefaults.shapes()
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(CcSpace.XL)
-                    )
-                    Spacer(modifier = Modifier.width(CcSpace.XS))
-                    Text("ダウンロードして更新")
-                }
+            TextButton(
+                onClick = { openDownloadPage() },
+                shapes = ButtonDefaults.shapes()
+            ) {
+                Icon(
+                    imageVector = AppIcons.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(CcSpace.XL)
+                )
+                Spacer(modifier = Modifier.width(CcSpace.XS))
+                Text("ブラウザで開く")
             }
         },
         dismissButton = {
-            if (!downloading) {
-                TextButton(
-                    onClick = {
-                        haptics.click()
-                        onDismiss()
-                    },
-                    shapes = ButtonDefaults.shapes()
-                ) { Text("後で") }
-            }
+            TextButton(
+                onClick = {
+                    haptics.click()
+                    onDismiss()
+                },
+                shapes = ButtonDefaults.shapes()
+            ) { Text("後で") }
         }
     )
 }

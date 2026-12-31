@@ -1,13 +1,12 @@
 package com.umeonigiri.chargescreensaver.data
 
 import org.json.JSONObject
-import java.util.Locale
 
 /**
  * 更新先から読み取った最新版の情報（v2.5.2）。
  *
- * GitHub Releases（[GitHubReleaseParser]）と Googleドライブ版カタログ（[CatalogJsonParser]）の
- * どちらから作っても同じ形にして、更新判定・ダウンロード・表示はこの型だけを見る。
+ * GitHub Releases（[GitHubReleaseParser]）から作った最新版の情報を、
+ * 更新判定・表示はこの型だけを見て扱う。
  */
 data class UpdateInfo(
     val versionName: String,
@@ -210,66 +209,6 @@ object GitHubReleaseParser {
     }.getOrNull()
 }
 
-/** Googleドライブ版公開カタログ `catalog.json` の対象アプリのエントリを [UpdateInfo] にする。 */
-object CatalogJsonParser {
-
-    fun parse(
-        json: String,
-        appId: String = UpdateSourceConfig.CATALOG_APP_ID,
-        packageName: String = UpdateSourceConfig.CATALOG_PACKAGE_NAME
-    ): UpdateInfo? = runCatching {
-        val root = JSONObject(json)
-        val apps = root.optJSONArray("apps") ?: return null
-        var entry: JSONObject? = null
-        for (i in 0 until apps.length()) {
-            val candidate = apps.optJSONObject(i) ?: continue
-            if (candidate.optString("id", "") == appId || candidate.optString("packageName", "") == packageName) {
-                entry = candidate
-                break
-            }
-        }
-        val app = entry ?: return null
-        val latest = app.optJSONArray("versions")?.optJSONObject(0)
-        val rawVersion = app.optString("latestVersionName", "")
-            .ifBlank { app.optString("versionName", "") }
-            .ifBlank { latest?.optString("versionName", "").orEmpty() }
-        val version = VersionOrder.normalize(rawVersion)
-        if (version.isEmpty()) return null
-        val code = when {
-            app.has("latestVersionCode") -> app.optInt("latestVersionCode", -1)
-            app.has("versionCode") -> app.optInt("versionCode", -1)
-            latest?.has("versionCode") == true -> latest.optInt("versionCode", -1)
-            else -> -1
-        }.takeIf { it > 0 }
-        val downloadUrl = app.optString("downloadUrl", "")
-            .ifBlank { latest?.optString("downloadUrl", "").orEmpty() }
-        if (downloadUrl.isBlank()) return null
-        val notes = app.optString("releaseNotes", "")
-            .ifBlank { latest?.optString("releaseNotes", "").orEmpty() }
-            .trim()
-        val fileName = app.optString("fileName", "")
-            .ifBlank { latest?.optString("fileName", "").orEmpty() }
-            .takeIf { it.isNotBlank() }
-        val size = (if (app.has("sizeBytes")) app.optLong("sizeBytes", -1L) else -1L)
-            .takeIf { it > 0 }
-            ?: latest?.optLong("sizeBytes", -1L)?.takeIf { it > 0 }
-        val sha = app.optString("sha256", "")
-            .ifBlank { latest?.optString("sha256", "").orEmpty() }
-            .trim()
-            .takeIf { it.length == 64 }
-            ?.lowercase()
-        UpdateInfo(
-            versionName = version,
-            versionCode = code,
-            releaseNotes = notes,
-            downloadUrl = downloadUrl,
-            fileName = fileName,
-            sizeBytes = size,
-            sha256 = sha
-        )
-    }.getOrNull()
-}
-
 /**
  * 設定トップを開いたとき・アプリへ戻ったときの自動更新確認のスロットル。
  *
@@ -281,7 +220,7 @@ object CatalogJsonParser {
  */
 object UpdateCachePolicy {
 
-    /** 開いたとき・戻ったときに自動でカタログを取りに行く最短間隔（v2.5.11: 6時間 → 2分）。 */
+    /** 開いたとき・戻ったときに自動で更新先を取りに行く最短間隔（v2.5.11: 6時間 → 2分）。 */
     const val AUTO_CHECK_INTERVAL_MS = 2L * 60L * 1000L
 
     /**
@@ -313,20 +252,5 @@ object UpdateCachePolicy {
         if (anchor <= 0L) return true
         if (nowMs < anchor) return true
         return nowMs - anchor >= intervalMs
-    }
-}
-
-/** ダウンロード進捗の表示用文字列（v2.5.2）。 */
-object UpdateFormat {
-
-    /** 例: `1.2 MB / 2.5 MB`（全長が分からなければ `1.2 MB`）。 */
-    fun progressLabel(downloadedBytes: Long, totalBytes: Long): String {
-        val done = mb(downloadedBytes)
-        return if (totalBytes > 0L) "$done / ${mb(totalBytes)}" else done
-    }
-
-    private fun mb(bytes: Long): String {
-        val safe = bytes.coerceAtLeast(0L)
-        return String.format(Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
     }
 }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v2.5.5: 開発者版（ChargeClock Dev）のアダプティブアイコン前景（アイコン刷新）。
-     黒地＋琥珀色ピルの配色をやめ、深いスレートネイビー背景に白い稲妻、
-     右下に落ち着いたシアン（#0E7490）の角丸タグ＋白文字の DEV を置く。
+<!-- 公開版 v1.0.0: ChargeClock のアダプティブアイコン前景。
+     深いスレートネイビー #0F172A の背景に白い稲妻（中央）の通常版。
+     シアン #0E7490 は、稲妻の右下に少しずらして敷いた控えめなアクセント。
      108dp のうち中央 72dp がランチャーのマスクで見える。全要素は
      セーフゾーン（中心 54,54・半径 33 の円）に収まる。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -9,20 +9,12 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 稲妻（白・左上寄り） -->
-    <path
-        android:fillColor="#F1F5F9"
-        android:pathData="M47.3,24.5L31.9,46.9H42.4L39.6,66.5L57.1,42.7H46.6L47.3,24.5Z" />
-    <!-- DEV タグ（落ち着いたシアンの角丸タグ #0E7490） -->
+    <!-- シアンのアクセント（#0E7490・稲妻の右下に 2.4dp ずらして重ねる） -->
     <path
         android:fillColor="#0E7490"
-        android:pathData="M56,60H75A4,4 0 0 1 79,64V70A4,4 0 0 1 75,74H56A4,4 0 0 1 52,70V64A4,4 0 0 1 56,60Z" />
-    <!-- DEV の文字（白・丸端のストローク） -->
+        android:pathData="M59.54,32.88L42.29,57.97L54.05,57.97L50.91,79.92L70.51,53.26L58.75,53.26Z" />
+    <!-- 稲妻（白 #F1F5F9・中央） -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M55.75,63.46V70.54M55.75,63.46H56.87A3.58,3.58 0 0 1 56.87,70.54H55.75M63.86,63.46V70.54M63.86,63.46H67.22M63.86,67H66.44M63.86,70.54H67.22M70.55,63.46L72.79,70.54L75.26,63.46" />
+        android:fillColor="#F1F5F9"
+        android:pathData="M57.14,30.48L39.89,55.57L51.65,55.57L48.51,77.52L68.11,50.86L56.35,50.86Z" />
 </vector>

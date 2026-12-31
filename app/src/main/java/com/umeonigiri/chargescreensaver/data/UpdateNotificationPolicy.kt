@@ -11,19 +11,19 @@ object UpdateNotificationPolicy {
     const val NOTIFICATION_ID = 5501
 
     /** 通知タップで MainActivity を開き、更新ダイアログまで進めるための Intent 付帯情報。 */
-    const val ACTION_OPEN_UPDATE = "com.umeonigiri.chargescreensaver.action.OPEN_UPDATE"
-    const val EXTRA_OPEN_UPDATE = "com.umeonigiri.chargescreensaver.extra.OPEN_UPDATE"
+    const val ACTION_OPEN_UPDATE = "com.umeonigiri.chargeclock.action.OPEN_UPDATE"
+    const val EXTRA_OPEN_UPDATE = "com.umeonigiri.chargeclock.extra.OPEN_UPDATE"
 
     /** 変更点が空のときに本文へ出す文言。 */
     const val BODY_FALLBACK = "タップして更新"
     const val BODY_MAX_CHARS = 80
 
     /** v2.5.11: 診断画面の「通知テスト」で出す通知のタイトルと本文（同じ `updates` チャンネル）。 */
-    const val TEST_TITLE = "通知テスト（ChargeClock Dev）"
-    const val TEST_BODY = "この通知が見えていれば、ChargeClock Dev の通知は OS 側で届いています。"
+    const val TEST_TITLE = "通知テスト（ChargeClock）"
+    const val TEST_BODY = "この通知が見えていれば、ChargeClock の通知は OS 側で届いています。"
 
-    /** 通知タイトル（例: `ChargeClock Dev v2.5.6 が利用可能です`）。 */
-    fun title(versionName: String): String = "ChargeClock Dev v$versionName が利用可能です"
+    /** 通知タイトル（例: `ChargeClock v2.5.6 が利用可能です`）。 */
+    fun title(versionName: String): String = "ChargeClock v$versionName が利用可能です"
 
     /**
      * 同じ版（またはそれより古い版）は二度通知しない。まだ知らせていない、より新しい版のときだけ true。
