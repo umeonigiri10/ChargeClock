@@ -58,6 +58,7 @@ import com.umeonigiri.chargescreensaver.data.UpdateNotification
 import com.umeonigiri.chargescreensaver.data.UpdateNotificationPolicy
 import com.umeonigiri.chargescreensaver.data.UpdateRepository
 import com.umeonigiri.chargescreensaver.data.WidgetId
+import com.umeonigiri.chargescreensaver.data.withActiveLayoutAppearance
 import com.umeonigiri.chargescreensaver.data.withLibraryFetchDecision
 import com.umeonigiri.chargescreensaver.data.withLayoutVisibility
 import com.umeonigiri.chargescreensaver.notifications.IncomingNotification
@@ -256,6 +257,27 @@ class MainActivity : ComponentActivity() {
                 pseudoSettings.withLayoutVisibility(previewActiveDefinition)
             }
 
+            // v2.5.29: 設定画面全体のテーマ（ChargeClockTheme）にも、編集中のプロファイルで
+            //   いまアクティブなレイアウトの appearance（useMaterialYou / materialYouSource）を重ねる。
+            //   レイアウト編集でデザインを保存した・デフォルトのレイアウトを選び直した・
+            //   時間帯で切り替わったときは、layoutRepository の StateFlow が更新されてここが即追従する。
+            val editingThemeSettings = remember(
+                editingSettings,
+                editingProfile,
+                layoutLibrary,
+                realLayoutPlan,
+                pseudoLayoutPlan,
+                previewMinuteOfDay
+            ) {
+                editingSettings.withActiveLayoutAppearance(
+                    profile = editingProfile,
+                    library = layoutLibrary,
+                    realPlan = realLayoutPlan,
+                    pseudoPlan = pseudoLayoutPlan,
+                    minuteOfDay = previewMinuteOfDay
+                )
+            }
+
             // プレビューは常に疑似スクリーンセーバーの設定で動かす。
             // v2.1.3: 通知の絞り込み（対象アプリ・本文表示・ON/OFF）もアクティブなレイアウトの個別設定を使う。
             val previewNotificationPreferences = remember(previewSettings) {
@@ -347,7 +369,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val themeSettings = if (isPreviewMode) previewSettings else editingSettings
+            // v2.5.29: 設定画面のテーマは、編集中のプロファイルでいまアクティブなレイアウトの
+            //   appearance を重ねた設定から作る（レイアウト側の Material You 設定が即反映される）。
+            val themeSettings = if (isPreviewMode) previewSettings else editingThemeSettings
             // v2.1.0: レイアウト編集画面に埋め込むリアルタイムプレビュー。
             //   本番と同じ ScreensaverScreen を、渡されたレイアウト定義（未保存ドラフト含む）で描く。
             // v2.1.2: プレビューするレイアウト自身の画面・デザイン設定（Material You 等）でテーマを当てる。

@@ -71,6 +71,7 @@ internal val LocalTargetColorScheme = compositionLocalOf<ColorScheme?> { null }
  *  - ジャケットが無い・白黒・読み込み前は、システムのダイナミックカラー（壁紙）へ戻る
  *    （[AlbumArtColorScheme.from] が null を返す）。
  *  - [materialYouSource] が [MaterialYouSource.WALLPAPER] なら従来どおり壁紙ベース。
+ *  - v2.5.29: [materialYouSource] の既定を [MaterialYouSource.ALBUM_ART]（ジャケット色ベース）に変更した。
  *  - v2.5.4: 配色の背景色からダーク／ライトを判定し、ステータスバー・ナビゲーションバーの
  *    アイコン明暗（[SystemBarAppearance]）を描画中のテーマと同期する。
  *
@@ -85,8 +86,8 @@ internal val LocalTargetColorScheme = compositionLocalOf<ColorScheme?> { null }
 @Composable
 fun ChargeClockTheme(
     useMaterialYou: Boolean,
-    /** v1.8.0: Material You の色を壁紙から作るか、ジャケットから作るか。 */
-    materialYouSource: MaterialYouSource = MaterialYouSource.WALLPAPER,
+    /** v1.8.0: Material You の色を壁紙から作るか、ジャケットから作るか（v2.5.29 からの既定はジャケット色）。 */
+    materialYouSource: MaterialYouSource = MaterialYouSource.ALBUM_ART,
     /** v1.8.0: 再生中のアルバムジャケット（ジャケット色ベースのときに使う）。 */
     albumArt: Bitmap? = null,
     /** v2.3.3: 曲切替直後でジャケット画像だけがまだ届かず、再取得待ちのあいだ true。 */

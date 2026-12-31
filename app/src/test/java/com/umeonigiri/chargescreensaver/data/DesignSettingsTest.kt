@@ -41,9 +41,9 @@ class DesignSettingsTest {
     // ------------------------------------------------------------------ 既定値
 
     @Test
-    fun `既定は壁紙ベースでアンビエントON（v1_9_2で変更）`() {
+    fun `既定はジャケット色ベースでアンビエントON（v2_5_29で変更）`() {
         val defaults = DesignPreferences()
-        assertEquals(MaterialYouSource.WALLPAPER, defaults.materialYouSource)
+        assertEquals(MaterialYouSource.ALBUM_ART, defaults.materialYouSource)
         // v1.9.2: 依頼「アンビエント反映されてないんだよね」で既定をONにした
         assertTrue(defaults.showMainAmbient)
         assertEquals("壁紙ベース", MaterialYouSource.WALLPAPER.label)
@@ -51,9 +51,9 @@ class DesignSettingsTest {
     }
 
     @Test
-    fun `AppSettingsの既定も壁紙ベースとアンビエントON`() {
+    fun `AppSettingsの既定もジャケット色ベースとアンビエントON`() {
         val settings = AppSettings()
-        assertEquals(MaterialYouSource.WALLPAPER, settings.materialYouSource)
+        assertEquals(MaterialYouSource.ALBUM_ART, settings.materialYouSource)
         assertTrue(settings.showMainAmbient)
     }
 
@@ -72,9 +72,9 @@ class DesignSettingsTest {
     // -------------------------------------------------------------- 読み書き
 
     @Test
-    fun `未保存なら壁紙ベースとアンビエントONを返す`() {
+    fun `未保存ならジャケット色ベースとアンビエントONを返す`() {
         val prefs = FakePrefs()
-        assertEquals(DesignPreferences(MaterialYouSource.WALLPAPER, true), prefs.read())
+        assertEquals(DesignPreferences(MaterialYouSource.ALBUM_ART, true), prefs.read())
     }
 
     @Test
@@ -106,10 +106,10 @@ class DesignSettingsTest {
     }
 
     @Test
-    fun `壊れた保存値は壁紙ベースへ戻す`() {
+    fun `壊れた保存値は既定のジャケット色ベースへ戻す`() {
         val prefs = FakePrefs()
         prefs.values["materialYouSource"] = "SOMETHING_ELSE"
-        assertEquals(MaterialYouSource.WALLPAPER, prefs.read().materialYouSource)
+        assertEquals(MaterialYouSource.ALBUM_ART, prefs.read().materialYouSource)
     }
 
     // -------------------------------------------------- 本番・疑似の両プロファイル

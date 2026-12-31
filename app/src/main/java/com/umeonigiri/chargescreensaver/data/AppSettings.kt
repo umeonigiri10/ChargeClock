@@ -119,8 +119,9 @@ data class AppSettings(
     val landscapeJacketLyricsDisplay: JacketLyricsDisplay = JacketLyricsDisplay.DEFAULT,
     val albumArtColorMode: AlbumArtColorMode = AlbumArtColorMode.MATERIAL_YOU,
     val useMaterialYou: Boolean = true,
-    // v1.8.0: Material You の色を壁紙から作るか、再生中のジャケットから作るか（既定は壁紙＝従来と同じ）
-    val materialYouSource: MaterialYouSource = MaterialYouSource.WALLPAPER,
+    // v1.8.0: Material You の色を壁紙から作るか、再生中のジャケットから作るか。
+    // v2.5.29: 既定をジャケット色ベース（ALBUM_ART）へ変更した（ジャケットが無い・白黒のときは壁紙へ戻る）。
+    val materialYouSource: MaterialYouSource = MaterialYouSource.ALBUM_ART,
     // v1.8.0: 通常画面（メイン）にもジャケット色のアンビエント背景を出すか
     // v1.9.2: 既定をONにした（依頼：「アンビエント反映されてないんだよね」。
     //   画面側でアンビエントの上に黒い面が重なっていたのも合わせて直した）

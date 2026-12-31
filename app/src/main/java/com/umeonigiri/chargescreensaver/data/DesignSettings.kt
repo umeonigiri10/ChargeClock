@@ -17,20 +17,23 @@ package com.umeonigiri.chargescreensaver.data
  *  - [showMainAmbient]: 通常のスクリーンセーバー画面でもジャケット色のアンビエントを出すか
  *  - [ambientAudioReactive] / [ambientStrength]: アンビエントの動きと濃さ（v1.8.1）
  *
- * 既定値は「これまでの見た目を大きく変えない」側（壁紙ベース・オーディオ連動ON・
- * 標準の濃さ）にして、アップデートしても今までの画面が急に変わらないようにしている。
+ * 既定値は「これまでの見た目を大きく変えない」側（オーディオ連動ON・標準の濃さ）にして、
+ * アップデートしても今までの画面が急に変わらないようにしている。
  * ただし通常画面のアンビエントだけは、v1.9.2 で既定を ON にした
  * （依頼：「アンビエント反映されてないんだよね」。既存の端末も一度だけ ON にするため、
  * [DesignPreferencesStorage.KEY_MAIN_AMBIENT_DEFAULT_ON] で移行済みかを見分ける）。
+ * v2.5.29: Material You のベースカラーの既定を **ジャケット色ベース**（[MaterialYouSource.ALBUM_ART]）
+ * に変更した（依頼：公開版で「ジャケット色ベース」にしても設定画面・at Music のテーマ色が
+ * 壁紙ベースのまま変わらない／初期値もジャケット色ベースに）。
  * 本番 `charge_clock_prefs` と疑似 `charge_clock_pseudo_prefs` の両方に保存する。
  */
 
 /** Material You のカラーソース（v1.8.0）。 */
 enum class MaterialYouSource(val label: String, val description: String) {
-    /** 端末の壁紙から作る（従来の動き。既定）。 */
+    /** 端末の壁紙から作る（従来の動き）。 */
     WALLPAPER("壁紙ベース", "端末の壁紙から色を作ります"),
 
-    /** 再生中のアルバムジャケットから作る。 */
+    /** 再生中のアルバムジャケットから作る（v2.5.29 からの既定。ジャケットが無い・白黒のときは壁紙へ戻る）。 */
     ALBUM_ART("ジャケット色ベース", "再生中のジャケットから色を作ります。ジャケットが無い・白黒のときは壁紙の色に戻ります");
 }
 
@@ -67,8 +70,8 @@ enum class AmbientStrength(
  * デザインタブの設定をひとまとめにしたもの（[AppSettings] の項目と1対1）。
  */
 data class DesignPreferences(
-    /** Material You の色の作り方（壁紙／ジャケット）。 */
-    val materialYouSource: MaterialYouSource = MaterialYouSource.WALLPAPER,
+    /** Material You の色の作り方（壁紙／ジャケット。v2.5.29 からの既定はジャケット色ベース）。 */
+    val materialYouSource: MaterialYouSource = MaterialYouSource.ALBUM_ART,
     /**
      * 通常画面（メインのスクリーンセーバー）にもジャケット色のアンビエントを出すか。
      * v1.9.2: 既定を ON にした（アンビエントが「反映されていない」と言われていたため）。
@@ -113,7 +116,7 @@ object DesignPreferencesStorage {
     ): DesignPreferences = DesignPreferences(
         materialYouSource = enumOrDefault(
             name = getString(KEY_MATERIAL_YOU_SOURCE),
-            fallback = MaterialYouSource.WALLPAPER
+            fallback = MaterialYouSource.ALBUM_ART
         ),
         showMainAmbient = getBoolean(KEY_SHOW_MAIN_AMBIENT, true),
         // v1.8.1: 未保存の端末（アップデート直後）はオーディオ連動ON・標準の濃さで始める

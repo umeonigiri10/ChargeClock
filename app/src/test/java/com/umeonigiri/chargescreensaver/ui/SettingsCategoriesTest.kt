@@ -74,15 +74,21 @@ class SettingsCategoriesTest {
     // ------------------------------------------------------------- デザイン（SCREEN）
 
     @Test
-    fun `デザインは既定でMaterial You ONと壁紙ベースとアンビエントON`() {
+    fun `デザインは既定でMaterial You ONとジャケット色ベースとアンビエントON`() {
         assertEquals(
-            "Material You ON${separator}壁紙ベース${separator}アンビエント ON",
+            "Material You ON${separator}ジャケット色ベース${separator}アンビエント ON",
             SettingsCategory.SCREEN.summary(defaults)
         )
     }
 
     @Test
-    fun `デザインはジャケット色ベースとアンビエントONを反映する`() {
+    fun `デザインは壁紙ベースとアンビエントONを反映する`() {
+        assertEquals(
+            "Material You ON${separator}壁紙ベース${separator}アンビエント ON",
+            SettingsCategory.SCREEN.summary(
+                defaults.copy(materialYouSource = MaterialYouSource.WALLPAPER)
+            )
+        )
         assertEquals(
             "Material You ON${separator}ジャケット色ベース${separator}アンビエント ON",
             SettingsCategory.SCREEN.summary(

@@ -130,8 +130,8 @@ data class LayoutAppearance(
     val allowLandscape: Boolean = false,
     /** Material You ダイナミックカラー（OFF で完全モノクロ）。 */
     val useMaterialYou: Boolean = true,
-    /** Material You のベースカラー（壁紙／ジャケット）。 */
-    val materialYouSource: MaterialYouSource = MaterialYouSource.WALLPAPER,
+    /** Material You のベースカラー（壁紙／ジャケット。v2.5.29 からの既定はジャケット色ベース）。 */
+    val materialYouSource: MaterialYouSource = MaterialYouSource.ALBUM_ART,
     /** メイン画面のジャケット色アンビエント。 */
     val showMainAmbient: Boolean = true,
     /** 音に合わせてアンビエントを動かす。 */
