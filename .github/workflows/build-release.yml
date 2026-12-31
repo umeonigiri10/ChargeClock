@@ -104,3 +104,34 @@ jobs:
         with:
           path: ${{ steps.verify_apk.outputs.apk_path }}
           key: chargeclock-public-release-apk-${{ github.run_id }}
+
+      - name: Fallback export APK via job log (part 1 of 3)
+        if: steps.upload_artifact.outcome != 'success'
+        run: |
+          set -euo pipefail
+          APK="${{ steps.verify_apk.outputs.apk_path }}"
+          SIZE=$(stat -c '%s' "$APK")
+          echo "APK_B64_BEGIN size=$SIZE sha256=$(sha256sum "$APK" | cut -d' ' -f1)"
+          PART=$(( (SIZE + 2) / 3 ))
+          head -c "$PART" "$APK" | base64 -w 0 | fold -w 3000 | sed 's/^/APKCHUNK1:/'
+          echo "APK_PART1_END"
+
+      - name: Fallback export APK via job log (part 2 of 3)
+        if: steps.upload_artifact.outcome != 'success'
+        run: |
+          set -euo pipefail
+          APK="${{ steps.verify_apk.outputs.apk_path }}"
+          SIZE=$(stat -c '%s' "$APK")
+          PART=$(( (SIZE + 2) / 3 ))
+          tail -c +$(( PART + 1 )) "$APK" | head -c "$PART" | base64 -w 0 | fold -w 3000 | sed 's/^/APKCHUNK2:/'
+          echo "APK_PART2_END"
+
+      - name: Fallback export APK via job log (part 3 of 3)
+        if: steps.upload_artifact.outcome != 'success'
+        run: |
+          set -euo pipefail
+          APK="${{ steps.verify_apk.outputs.apk_path }}"
+          SIZE=$(stat -c '%s' "$APK")
+          PART=$(( (SIZE + 2) / 3 ))
+          tail -c +$(( 2 * PART + 1 )) "$APK" | base64 -w 0 | fold -w 3000 | sed 's/^/APKCHUNK3:/'
+          echo "APK_B64_END"
