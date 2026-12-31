@@ -5,28 +5,31 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.core.content.FileProvider
-import com.umeonigiri.chargescreensaver.data.AtMusicDay
-import com.umeonigiri.chargescreensaver.data.AtMusicGraph
+import com.umeonigiri.chargescreensaver.data.AtMusicArtist
 import com.umeonigiri.chargescreensaver.data.AtMusicPeriod
 import com.umeonigiri.chargescreensaver.data.AtMusicSnapshot
+import com.umeonigiri.chargescreensaver.data.AtMusicSong
 import com.umeonigiri.chargescreensaver.data.AtMusicText
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Random
 
 /**
- * v1.8.2: at Music の「統計カード」共有画像。
+ * v2.5.28: at Music の「統計カード」共有画像。
  *
- * 参考元 `Uraaaaan/music-widget` の `ShareCard.kt` と同じ考え方（1枚の PNG に
- * 期間・合計・グラフ・よく聴いた曲とアーティストをまとめる）を、ChargeClock の
- * 黒地と M3 の色で描き直したもの。
+ * うらん（@zip629）の『Music Widget』v4.0.2 の ShareCard.kt を、承諾を得て
+ * ChargeClock の at Music 用に移植したもの（9:16・1080×1920 基本）。
+ *
+ *  - テーマ連動（モノクロ＋差し色1色）・テーマ色のマット地＋大きなランダム M3 Expressive 図形
+ *  - 「at Music」見出し・期間・再生時間の大きな数字・順位数字は Anton（SIL OFL）
+ *  - よく聴いた曲トップ3は 1〜3位の M3 図形バッジ（RankBadgeShapes）を縦一列に整列
+ *  - よく聴いたアーティストトップ3は細い区切り線の行・右揃えの数字
+ *  - 波グラフ（棒＋矢印）は廃止（v4.0-beta3.0 と同じ）
  *
  * **アルバムアートは入れない**（外部へ渡るのは曲名・アーティスト名・回数・時間だけ）。
  * 画像はアプリのキャッシュ（`cacheDir/share/`）に書き、[FileProvider] 経由の
@@ -36,24 +39,33 @@ internal object AtMusicShareCard {
 
     const val WIDTH = 1080
 
+    /** v4.0.2: 共有カードの基本の高さ。スマホの画面と同じ 9:16（1080×1920）。 */
+    const val HEIGHT = 1920
+
     private const val MARGIN = 64f
-    private const val CARD_LEFT = MARGIN
     private const val CARD_RIGHT = WIDTH - MARGIN
-    private const val CARD_RADIUS = 40f
 
     /** 共有画像をキャッシュに残しておく期間（7日）。 */
     internal const val SHARE_KEEP_MS = 7L * 24L * 60L * 60L * 1000L
 
-    /** 画像に使う色（画面の MaterialTheme から作る）。 */
-    data class Palette(
-        val background: Int,
-        val card: Int,
-        val ink: Int,
-        val sub: Int,
-        val accent: Int,
-        val accentEnd: Int,
-        val track: Int,
-        val footer: Int
+    /** v4.0.2: 1枚の配置（純粋計算の結果）。 */
+    data class ShareLayout(
+        val width: Int,
+        val height: Int,
+        val headerBaseline: Float,
+        val periodBaseline: Float,
+        val captionBaseline: Float,
+        val heroBaseline: Float,
+        val heroScale: Float,
+        val heroRight: Float,
+        val songsTitleBaseline: Float,
+        val songsStartY: Float,
+        val songRowStep: Float,
+        val songBadgeSize: Float,
+        val artistsTitleBaseline: Float,
+        val artistsStartY: Float,
+        val artistRowStep: Float,
+        val footerBaseline: Float
     )
 
     /** カードに載る文字（テスト用。「アルバムアートを入れない」こともここで確かめる）。 */
@@ -70,7 +82,7 @@ internal object AtMusicShareCard {
 
     /** 文字だけを組み立てる（Context を使わないので、そのままテストできる）。 */
     fun labels(snapshot: AtMusicSnapshot): Labels = Labels(
-        period = snapshot.title,
+        period = AtMusicText.shortPeriodText(snapshot.period),
         duration = AtMusicText.durationText(snapshot.totalSeconds),
         plays = "${AtMusicText.playsText(snapshot.totalPlays)} 再生",
         songsTitle = "よく聴いた曲",
@@ -84,185 +96,311 @@ internal object AtMusicShareCard {
         }
     )
 
-    /** 1枚の PNG（幅 [WIDTH]）を描く。高さは曲・アーティストの件数で決まる。 */
+    /**
+     * v4.0.2: 9:16 の基本レイアウトを組む。
+     * ヒーロー文字は「右端（[CARD_RIGHT]）に収まる最大の縮小率」だけを見て決める
+     * （4桁時間でも画面外へはみ出さない）。
+     */
+    internal fun computeLayout(
+        songCount: Int,
+        artistCount: Int,
+        heroRightAt: (Float) -> Float
+    ): ShareLayout {
+        val scales = floatArrayOf(1f, 0.88f, 0.78f, 0.68f, 0.58f, 0.50f)
+        var heroScale = scales.last()
+        var heroRight = heroRightAt(heroScale)
+        for (sc in scales) {
+            val right = heroRightAt(sc)
+            if (right <= CARD_RIGHT - 4f) {
+                heroScale = sc
+                heroRight = right
+                break
+            }
+        }
+        if (heroRight > CARD_RIGHT - 4f) {
+            heroRight = CARD_RIGHT - 4f
+        }
+
+        val top = 96f
+        val headerBaseline = top + 88f
+        // 期間は見出し「at Music」の右に下端揃えで置くので、専用の行は使わない。
+        val periodBaseline = headerBaseline
+        val captionBaseline = headerBaseline + 128f
+        val heroBaseline = captionBaseline + 172f
+        val gapAfterHero = 100f
+
+        // 曲名・順位のバッジ・行間を大きくして、共有カードでも力強く読めるように。
+        val songRowStep = 168f
+        val songBadgeSize = 122f
+        val artistRowStep = 144f
+        val songsTitleBaseline = heroBaseline + gapAfterHero
+        val songsStartY = songsTitleBaseline + 34f
+        val songsHeight = songCount.coerceAtLeast(1) * songRowStep
+        val artistsTitleBaseline = songsStartY + songsHeight + 54f
+        val artistsStartY = artistsTitleBaseline + 40f
+        val artistsHeight = artistCount.coerceAtLeast(1) * artistRowStep
+        val naturalBottom = artistsStartY + artistsHeight + 40f
+
+        val baseHeight = HEIGHT.toFloat()
+        val footerBaseline = maxOf(baseHeight - 84f, naturalBottom + 36f)
+        val height = maxOf(HEIGHT, (footerBaseline + 84f).toInt())
+
+        // 中身が少ないときは、余った縦の余白をセクションの間に配分して下まで自然に見せる。
+        var sTitle = songsTitleBaseline
+        var sStart = songsStartY
+        var aTitle = artistsTitleBaseline
+        var aStart = artistsStartY
+        if (height == HEIGHT && naturalBottom < footerBaseline - 84f - 40f) {
+            val extra = footerBaseline - 84f - naturalBottom
+            val shiftSongs = extra * 0.35f
+            val shiftArtists = extra * 0.45f
+            sTitle += shiftSongs
+            sStart += shiftSongs
+            aTitle += shiftSongs + shiftArtists
+            aStart += shiftSongs + shiftArtists
+        }
+        return ShareLayout(
+            width = WIDTH,
+            height = height,
+            headerBaseline = headerBaseline,
+            periodBaseline = periodBaseline,
+            captionBaseline = captionBaseline,
+            heroBaseline = heroBaseline,
+            heroScale = heroScale,
+            heroRight = heroRight,
+            songsTitleBaseline = sTitle,
+            songsStartY = sStart,
+            songRowStep = songRowStep,
+            songBadgeSize = songBadgeSize,
+            artistsTitleBaseline = aTitle,
+            artistsStartY = aStart,
+            artistRowStep = artistRowStep,
+            footerBaseline = footerBaseline
+        )
+    }
+
+    /** ヒーロー（時間・分・単位）の文字サイズ（[scale] 倍）。 */
+    private fun heroHoursSize(anton: Typeface?, scale: Float): Float =
+        (if (anton != null) 168f else 118f) * scale
+
+    private fun heroMinutesSize(anton: Typeface?, scale: Float): Float =
+        (if (anton != null) 124f else 92f) * scale
+
+    private fun heroUnitSize(scale: Float): Float = 38f * scale
+
+    /** v4.0.2: ヒーロー文字列（「1,000時間 59分」）の右端（px）を実測する。 */
+    internal fun measureHeroRight(
+        context: Context,
+        totalSeconds: Long,
+        scale: Float,
+        anton: Typeface? = AtMusicFont.typeface(context)
+    ): Float {
+        val (hours, minutes) = AtMusicText.heroParts(totalSeconds)
+        val bold = Typeface.create("sans-serif", Typeface.BOLD)
+        val hoursPaint = paint(heroHoursSize(anton, scale), 0, anton ?: bold)
+        val minutesPaint = paint(heroMinutesSize(anton, scale), 0, anton ?: bold)
+        val unitPaint = paint(heroUnitSize(scale), 0, bold)
+        var cursor = MARGIN + 2f
+        cursor += hoursPaint.measureText(hours.toString()) + 10f * scale
+        cursor += unitPaint.measureText("時間") + 22f * scale
+        cursor += minutesPaint.measureText(minutes.toString()) + 10f * scale
+        cursor += unitPaint.measureText("分")
+        return cursor
+    }
+
+    /**
+     * 1枚の PNG（幅 [WIDTH]、基本の高さ [HEIGHT] = 9:16）を描く。
+     * [seed] は背景図形と1〜3位バッジの図形を選ぶ乱数シード。
+     * [theme] は画面の AtMusicTheme（ライト/ダーク・テーマ色・アルバム色）に連動する。
+     */
     fun render(
+        context: Context,
         snapshot: AtMusicSnapshot,
-        days: List<AtMusicDay> = emptyList(),
-        palette: Palette
+        theme: AtMusicThemeColors,
+        seed: Long = Random().nextLong()
     ): Bitmap {
         val text = labels(snapshot)
-        val songs = snapshot.songs.take(5)
-        val artists = snapshot.artists.take(5)
+        val songs = snapshot.songs.filter { it.plays > 0 }.take(3)
+        val artists = snapshot.artists.take(3)
 
-        val top = 72f
-        val heroBottom = 400f
-        val songsTop = 440f
-        val songsHeight = 100f + songs.size.coerceAtLeast(1) * 96f + 28f
-        val artistsTop = songsTop + songsHeight + 34f
-        val artistsHeight = 100f + artists.size.coerceAtLeast(1) * 96f + 24f
-        val footerY = artistsTop + artistsHeight + 92f
-        val height = (footerY + 36f).toInt()
+        val backdropShapes = AtMusicShapes.backdrop(seed)
+        val rankShapes = RankBadgeShapes.shuffled(seed)
+        val anton = AtMusicFont.typeface(context)
 
-        val bitmap = Bitmap.createBitmap(WIDTH, height, Bitmap.Config.ARGB_8888)
+        val layout = computeLayout(songs.size, artists.size) { scale ->
+            measureHeroRight(context, snapshot.totalSeconds, scale, anton)
+        }
+        val bitmap = Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(palette.background)
+        canvas.drawColor(theme.background)
+        AtMusicShapes.drawBackdrop(
+            canvas = canvas,
+            width = layout.width.toFloat(),
+            height = layout.height.toFloat(),
+            shapes = backdropShapes,
+            strokeColor = theme.shapeStroke,
+            fillColor = theme.shapeFill
+        )
 
+        val regular = Typeface.create("sans-serif", Typeface.NORMAL)
         val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val bold = Typeface.create("sans-serif", Typeface.BOLD)
 
-        // ---- 上段: 期間・合計再生時間・回数・グラフ ----
-        canvas.drawText(text.period, MARGIN, top + 46f, paint(40f, palette.sub, medium))
-        val durationPaint = paint(94f, palette.ink, bold)
-        canvas.drawText(text.duration, MARGIN, top + 196f, shrink(durationPaint, text.duration, 540f))
-        canvas.drawText(text.plays, MARGIN, top + 268f, paint(40f, palette.sub, medium))
+        // ---- 見出し「at Music」＋期間（右・下端揃え） ----
+        val titleText = "at Music"
+        val titlePaint = if (anton != null) paint(92f, theme.ink, anton) else paint(60f, theme.ink, bold)
+        canvas.drawText(titleText, MARGIN, layout.headerBaseline, titlePaint)
+        val titleWidth = titlePaint.measureText(titleText)
+        val periodPaint = paint(64f, theme.ink, anton ?: bold).apply { textAlign = Paint.Align.RIGHT }
+        val periodMax = CARD_RIGHT - 2f - (MARGIN + titleWidth + 36f)
+        if (periodMax > 80f) {
+            fitTextSize(periodPaint, text.period, periodMax, 34f)
+            canvas.drawText(text.period, CARD_RIGHT - 2f, layout.headerBaseline, periodPaint)
+        }
 
-        drawChart(
+        // ---- 再生時間（水平） ----
+        canvas.drawText("再生時間", MARGIN + 3f, layout.captionBaseline, paint(34f, theme.subInk, medium))
+        val (hours, minutes) = AtMusicText.heroParts(snapshot.totalSeconds)
+        val sc = layout.heroScale
+        var cursor = MARGIN + 2f
+        val hoursPaint = paint(heroHoursSize(anton, sc), theme.ink, anton ?: bold)
+        canvas.drawText(hours.toString(), cursor, layout.heroBaseline, hoursPaint)
+        cursor += hoursPaint.measureText(hours.toString()) + 10f * sc
+        val unitPaint = paint(heroUnitSize(sc), theme.subInk, bold)
+        canvas.drawText("時間", cursor, layout.heroBaseline, unitPaint)
+        cursor += unitPaint.measureText("時間") + 22f * sc
+        val minutesPaint = paint(heroMinutesSize(anton, sc), theme.ink, anton ?: bold)
+        canvas.drawText(minutes.toString(), cursor, layout.heroBaseline, minutesPaint)
+        cursor += minutesPaint.measureText(minutes.toString()) + 10f * sc
+        canvas.drawText("分", cursor, layout.heroBaseline, unitPaint)
+
+        // ---- よく聴いた曲（トップ3・縦一列整列） ----
+        canvas.drawText(text.songsTitle, MARGIN + 3f, layout.songsTitleBaseline, paint(52f, theme.ink, bold))
+        drawSongs(
             canvas = canvas,
-            area = RectF(640f, top + 40f, CARD_RIGHT - 4f, heroBottom - 40f),
-            heights = AtMusicGraph.barHeights(days, snapshot.totalSeconds),
-            palette = palette
+            songs = songs,
+            startY = layout.songsStartY,
+            rowStep = layout.songRowStep,
+            badgeSize = layout.songBadgeSize,
+            font = regular,
+            bold = bold,
+            anton = anton,
+            theme = theme,
+            rankShapes = rankShapes
         )
 
-        // ---- よく聴いた曲 ----
-        drawCard(canvas, songsTop, songsTop + songsHeight, palette)
-        canvas.drawText(text.songsTitle, CARD_LEFT + 40f, songsTop + 72f, paint(42f, palette.ink, bold))
-        drawSongs(canvas, songs, songsTop + 100f, medium, bold, palette)
+        // ---- よく聴いたアーティスト（トップ3・細い区切り線） ----
+        canvas.drawText(text.artistsTitle, MARGIN + 3f, layout.artistsTitleBaseline, paint(52f, theme.ink, bold))
+        if (artists.isEmpty()) {
+            canvas.drawText(
+                "まだ記録がありません", MARGIN + 3f, layout.artistsStartY + 54f,
+                paint(36f, theme.subInk, regular)
+            )
+        } else {
+            drawArtists(canvas, artists, layout.artistsStartY, layout.artistRowStep, regular, bold, theme)
+        }
 
-        // ---- よく聴いたアーティスト ----
-        drawCard(canvas, artistsTop, artistsTop + artistsHeight, palette)
-        canvas.drawText(text.artistsTitle, CARD_LEFT + 40f, artistsTop + 72f, paint(42f, palette.ink, bold))
-        drawArtists(canvas, artists, artistsTop + 100f, medium, bold, palette)
-
-        canvas.drawText(text.footer, MARGIN, footerY, paint(30f, palette.footer, medium))
+        // ---- フッター ----
+        canvas.drawText(
+            text.footer, MARGIN + 2f, layout.footerBaseline,
+            paint(30f, theme.mutedInk, medium)
+        )
         return bitmap
-    }
-
-    private fun drawCard(canvas: Canvas, top: Float, bottom: Float, palette: Palette) {
-        canvas.drawRoundRect(
-            RectF(CARD_LEFT, top, CARD_RIGHT, bottom),
-            CARD_RADIUS,
-            CARD_RADIUS,
-            paint(0f, palette.card, Typeface.DEFAULT).apply { style = Paint.Style.FILL }
-        )
     }
 
     private fun drawSongs(
         canvas: Canvas,
-        songs: List<com.umeonigiri.chargescreensaver.data.AtMusicSong>,
+        songs: List<AtMusicSong>,
         startY: Float,
-        medium: Typeface,
+        rowStep: Float,
+        badgeSize: Float,
+        font: Typeface,
         bold: Typeface,
-        palette: Palette
+        anton: Typeface?,
+        theme: AtMusicThemeColors,
+        rankShapes: List<String>
     ) {
         if (songs.isEmpty()) {
-            canvas.drawText("まだ記録がありません", CARD_LEFT + 40f, startY + 56f, paint(34f, palette.sub, medium))
+            canvas.drawText("まだ記録がありません", MARGIN + 3f, startY + 54f, paint(36f, theme.subInk, font))
             return
         }
-        val rankPaint = paint(34f, palette.sub, bold)
-        val titlePaint = paint(36f, palette.ink, bold)
-        val artistPaint = paint(28f, palette.sub, medium)
-        val playsPaint = paint(32f, palette.accent, bold).apply { textAlign = Paint.Align.RIGHT }
-        val rowStep = 96f
-        val playsLeft = CARD_RIGHT - 40f - 110f
-        val textLeft = CARD_LEFT + 84f
-        val textMax = playsLeft - 20f - textLeft
+        val textLeft = MARGIN + 4f + badgeSize + 28f
+        val playsPaint = paint(42f, theme.mutedInk, bold).apply { textAlign = Paint.Align.RIGHT }
+        val playsWidth = playsPaint.measureText("9999回") + 28f
+        val textMax = CARD_RIGHT - playsWidth - textLeft
         songs.forEachIndexed { index, song ->
-            val y = startY + 62f + index * rowStep
-            canvas.drawText(
-                "${index + 1}",
-                CARD_LEFT + 40f,
-                y,
-                rankPaint.apply { color = if (index == 0) palette.accent else palette.sub }
+            val rank = index + 1
+            val rowTop = startY + index * rowStep
+            val badgeRect = RectF(
+                MARGIN + 4f,
+                rowTop + (rowStep - badgeSize) / 2f,
+                MARGIN + 4f + badgeSize,
+                rowTop + (rowStep - badgeSize) / 2f + badgeSize
             )
-            canvas.drawText(ellipsize(titlePaint, song.title, textMax), textLeft, y, titlePaint)
+            val colors = rankBadgeColors(rank, theme)
+            RankBadgeShapes.draw(
+                canvas = canvas,
+                id = rankShapes.getOrElse(index) { RankBadgeShapes.IDS[index % RankBadgeShapes.IDS.size] },
+                rect = badgeRect,
+                fillColor = colors.fill,
+                number = rank.toString(),
+                numberColor = colors.ink,
+                rotationDeg = 0f,
+                numberScale = 0.84f,
+                strokeColor = if (colors.stroke != 0) colors.stroke else null,
+                strokeWidth = if (colors.stroke != 0) 8f else 0f,
+                numberTypeface = anton
+            )
+            val baseline = rowTop + 68f
+            val titlePaint = paint(if (rank == 1) 50f else 48f, theme.ink, bold)
+            fitTextSize(titlePaint, song.title, textMax, 24f)
+            canvas.drawText(ellipsize(titlePaint, song.title, textMax), textLeft, baseline, titlePaint)
+            val artistPaint = paint(34f, theme.subInk, font)
             canvas.drawText(
                 ellipsize(artistPaint, song.artist, textMax),
-                textLeft,
-                y + 30f,
-                artistPaint
+                textLeft, baseline + 46f, artistPaint
             )
-            canvas.drawText(AtMusicText.playsText(song.plays), CARD_RIGHT - 40f, y, playsPaint)
+            playsPaint.color = if (rank == 1) theme.accent else theme.mutedInk
+            canvas.drawText(
+                AtMusicText.playsText(song.plays), CARD_RIGHT - 4f, baseline + 2f, playsPaint
+            )
         }
     }
 
     private fun drawArtists(
         canvas: Canvas,
-        artists: List<com.umeonigiri.chargescreensaver.data.AtMusicArtist>,
+        artists: List<AtMusicArtist>,
         startY: Float,
-        medium: Typeface,
+        rowStep: Float,
+        font: Typeface,
         bold: Typeface,
-        palette: Palette
+        theme: AtMusicThemeColors
     ) {
-        if (artists.isEmpty()) {
-            canvas.drawText("まだ記録がありません", CARD_LEFT + 40f, startY + 56f, paint(34f, palette.sub, medium))
-            return
+        val rankPaint = paint(46f, theme.mutedInk, bold)
+        val namePaint = paint(48f, theme.ink, bold)
+        val detailPaint = paint(34f, theme.subInk, Typeface.create("sans-serif-medium", Typeface.NORMAL))
+            .apply { textAlign = Paint.Align.RIGHT }
+        val divider = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.divider
+            strokeWidth = 2f
         }
-        val rankPaint = paint(34f, palette.sub, bold)
-        val namePaint = paint(36f, palette.ink, bold)
-        val detailPaint = paint(28f, palette.sub, medium).apply { textAlign = Paint.Align.RIGHT }
-        val rowStep = 96f
         artists.forEachIndexed { index, artist ->
-            val y = startY + 62f + index * rowStep
-            canvas.drawText(
-                "${index + 1}",
-                CARD_LEFT + 40f,
-                y,
-                rankPaint.apply { color = if (index == 0) palette.accent else palette.sub }
-            )
-            val detail = AtMusicText.playsAndTimeText(artist.plays, artist.seconds)
-            val detailWidth = detailPaint.measureText(detail)
-            canvas.drawText(detail, CARD_RIGHT - 40f, y, detailPaint)
-            val nameMax = CARD_RIGHT - 40f - detailWidth - 24f - (CARD_LEFT + 84f)
-            canvas.drawText(ellipsize(namePaint, artist.artist, nameMax), CARD_LEFT + 84f, y, namePaint)
-        }
-    }
-
-    /** 隙間なしの棒グラフ＋上をなぞる折れ線（画面と同じ考え方）。 */
-    private fun drawChart(canvas: Canvas, area: RectF, heights: List<Float>, palette: Palette) {
-        val count = heights.size.coerceAtLeast(1)
-        val barWidth = area.width() / count
-        val bottom = area.bottom
-        val maxBar = area.height() * 0.76f
-        val barPaint = paint(0f, palette.track, Typeface.DEFAULT).apply { alpha = 70 }
-        val points = ArrayList<Pair<Float, Float>>(count)
-        heights.forEachIndexed { index, value ->
-            val barHeight = (maxBar * value).coerceAtLeast(6f)
-            val left = area.left + index * barWidth
-            val top = bottom - barHeight
-            val radius = minOf(barWidth * 0.5f, 10f)
-            val path = Path().apply {
-                moveTo(left, bottom)
-                lineTo(left, top + radius)
-                quadTo(left, top, left + radius, top)
-                lineTo(left + barWidth - radius, top)
-                quadTo(left + barWidth, top, left + barWidth, top + radius)
-                lineTo(left + barWidth, bottom)
-                close()
+            val rank = index + 1
+            val rowTop = startY + index * rowStep
+            if (index > 0) {
+                canvas.drawLine(MARGIN + 2f, rowTop, CARD_RIGHT - 2f, rowTop, divider)
             }
-            canvas.drawPath(path, barPaint)
-            points += (left + barWidth * 0.5f) to (top - area.height() * 0.04f)
-        }
-        if (points.size < 2) return
-        val line = Path().apply {
-            moveTo(points.first().first, points.first().second)
-            for (i in 1 until points.size) lineTo(points[i].first, points[i].second)
-        }
-        val arrowPaint = paint(0f, palette.accent, Typeface.DEFAULT).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 8f
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            shader = LinearGradient(
-                points.first().first,
-                points.first().second,
-                points.last().first,
-                points.last().second,
-                palette.accent,
-                palette.accentEnd,
-                Shader.TileMode.CLAMP
+            val baseline = rowTop + 88f
+            rankPaint.color = if (rank == 1) theme.accent else theme.mutedInk
+            canvas.drawText(rank.toString(), MARGIN + 4f, baseline, rankPaint)
+            val detail = "${artist.plays}回・${AtMusicText.durationText(artist.seconds)}"
+            val detailWidth = detailPaint.measureText(detail)
+            canvas.drawText(detail, CARD_RIGHT - 4f, baseline, detailPaint)
+            val nameMax = CARD_RIGHT - 4f - detailWidth - 30f - (MARGIN + 62f)
+            canvas.drawText(
+                ellipsize(namePaint, artist.artist, nameMax), MARGIN + 62f, baseline, namePaint
             )
         }
-        canvas.drawPath(line, arrowPaint)
     }
 
     private fun paint(size: Float, color: Int, typeface: Typeface): Paint =
@@ -281,14 +419,14 @@ internal object AtMusicShareCard {
         return text.substring(0, end) + "…"
     }
 
-    /** 文字が大きすぎてはみ出すときだけ縮める（拡大はしない）。 */
-    private fun shrink(paint: Paint, text: String, maxWidth: Float): Paint {
+    /** 1行に収まるよう文字サイズを縮小する（[minSize] 未満にはしない）。 */
+    private fun fitTextSize(paint: Paint, text: String, maxWidth: Float, minSize: Float) {
+        if (maxWidth <= 0f) return
         var size = paint.textSize
-        while (size > 40f && paint.measureText(text) > maxWidth) {
-            size -= 4f
+        while (size > minSize && paint.measureText(text) > maxWidth) {
+            size -= 1f
             paint.textSize = size
         }
-        return paint
     }
 
     // ------------------------------------------------------------ 保存・共有 --

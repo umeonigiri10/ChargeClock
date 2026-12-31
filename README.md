@@ -16,7 +16,7 @@ Android 標準の `DreamService` を使い、充電中に自動で起動しま�
 - **オーディオビジュアライザー** — Android 標準 `Visualizer` による対数バンド FFT（曲タブと通常画面）
 - **通知カード** — 選択したアプリの通知をカード表示。アプリ・会話単位のまとめ、スワイプ削除／保留
 - **RSS ニュース** — RSS 2.0 / RSS 1.0 / Atom の汎用ビューア（カード／テロップ）。フィードは利用者が登録
-- **at Music（再生統計）** — 再生時間・回数、月別／年別、よく聴いた曲・アーティスト（詳細は2タブ横スワイプ＋検索、再生中の行をピルで強調）、共有カード（画像共有・X で共有）
+- **at Music（再生統計）** — 再生時間・回数、月別／年別、よく聴いた曲・アーティスト（テーマ連動の M3 図形バッジ・Anton フォントの見出しと数字、詳細は2タブ横スワイプ＋検索、再生中の行をピルで強調）、共有カード（9:16・画像共有・X で共有）
 - **デザイン・明るさ** — Material You ダイナミックカラー、モノクロ表示、ジャケット連動の配色、画面輝度の自動（OS 追従）・夜間減光、焼き付き防止、充電ケーブル抜去での終了
 - **診断** — メディアセッション、歌詞取得、更新チェック・通知の状態を画面で確認
 
@@ -144,3 +144,8 @@ gradle testDebugUnitTest
 詳細は [`LICENSE`](LICENSE) を参照してください（`Copyright (C) 2026 umeonigiri10`）。
 
 - **歌詞本文・楽曲・提供元データ・商標**はこのライセンスに含まれず、各権利者・提供元の条件に従います（[`docs/LYRICS_AUDIT.md`](docs/LYRICS_AUDIT.md)・[`docs/LICENSES_AUDIT.md`](docs/LICENSES_AUDIT.md)）。
+
+## クレジット・謝辞
+
+- **at Music のデザイン・UI**: うらん（`@zip629`）の『Music Widget』（v4.0.2）の at Music 画面・共有カードのデザインと実装を、本人の承諾を得て ChargeClock 用に取り込んでいます。
+- **Anton フォント**（`app/src/main/res/font/anton_regular.ttf`、at Music の見出しと数字）: Copyright 2020 The Anton Project Authors、SIL Open Font License 1.1（[`licenses/Anton-OFL.txt`](licenses/Anton-OFL.txt)）。

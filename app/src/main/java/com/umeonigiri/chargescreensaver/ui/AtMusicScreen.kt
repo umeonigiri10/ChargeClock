@@ -2,16 +2,13 @@
 
 package com.umeonigiri.chargescreensaver.ui
 
+import android.graphics.Typeface
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -20,14 +17,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,7 +42,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -57,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,22 +68,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.umeonigiri.chargescreensaver.data.AtMusicArtCache
@@ -101,27 +104,39 @@ import com.umeonigiri.chargescreensaver.service.MediaSessionHolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.random.Random
+import kotlin.math.roundToInt
 
 /**
- * v2.5.27: 設定カテゴリー「at Music」の画面（再生統計）。
+ * v2.5.28: 設定カテゴリー「at Music」の画面（再生統計）。
  *
- * 本家『Music Widget』（うらん @zip629）の at Music の最新デザインに合わせて作り直した:
- *  - 背景はテーマ色の暗色＋半透明の有機シェイプ＋極細の波線（シードは画面を開くたびランダム）
- *  - ヘッダーは極太の「at Music」＋右上に「2026/12 ⌄」の期間ドロップダウン
- *  - 「再生時間」＋超大きな数字のヒーロー（7日グラフは廃止）
- *  - 「よく聴いた曲」（1〜3位は M3E シェイプバッジ）と「よく聴いたアーティスト」＋「全て見る ›」
- *  - 詳細画面は「よく聴いた曲」「よく聴いたアーティスト」の2タブを横スワイプ（HorizontalPager）で切替、
- *    再生中の曲・アーティストの行はピルで強調
- *  - 下部ドックはタブ＋検索（押すと検索バーへモーフ）、右下に丸い共有ボタン（X で共有にも対応）
- *  - フッターに実際のカウント基準を表示
- * 既存の集計ロジック・保存形式は変えない（AtMusicRepository / AtMusicTracker）。
+ * うらん（@zip629）の『Music Widget』v4.0.2 の at Music UI コード一式
+ * （MusicNowScreen.kt / AtMusicTheme.kt / RankBadgeShapes.kt / ShareCard.kt / Anton フォント）を
+ * 承諾を得て ChargeClock 用に移植したもの:
+ *  - テーマ連動（モノクロ＋差し色1色）。背景は大きなランダム M3 Expressive 図形
+ *    （25種のシェイプをセッション＋期間のシードで配置。同じ期間では変わらない）
+ *  - 見出し「at Music」・年月・再生時間の大きな数字・順位バッジの数字は Anton（SIL OFL）
+ *  - ヒーローは「再生時間」＋大きな数字（時間／分）。7日グラフは廃止
+ *  - 「よく聴いた曲」は 1〜3位を 25種の M3 シェイプバッジ（RankBadgeShapes）で表示、
+ *    「よく聴いたアーティスト」は縦並び・細い区切り線・右揃えの回数と時間
+ *  - 詳細画面は「よく聴いた曲」「よく聴いたアーティスト」の2タブ（横スワイプの
+ *    HorizontalPager と同期）＋再生中の行をピルで強調
+ *  - v2.5.28: 下部タブドックは廃止し、右下の丸い共有ボタンのみ残す。
+ *    検索は詳細画面の上部バーの検索アイコン→検索バーへモーフ。詳細リストの順位は
+ *    58.dp の固定幅にして3〜4桁でも改行せず（maxLines = 1, softWrap = false）、
+ *    曲名・サムネイル・アーティスト名の左端をすべての行で揃える。
+ *  - 既存の集計ロジック・保存形式は変えない（AtMusicRepository / AtMusicTracker）。
  */
 internal enum class AtMusicPane { SUMMARY, DETAIL }
+
+/** 詳細リストの順位列の幅（1〜3位の 58dp バッジと 4位以降の数字を同じ幅に揃え、3〜4桁でも改行しない）。 */
+private val DetailRankColumnWidth = 58.dp
+
+/** 概要画面のスクロール末尾の余白（右下の共有ボタン 62dp＋余白の上にフッター注記が収まる）。 */
+private val SummaryBottomPadding = 120.dp
+
+/** 詳細画面のスクロール末尾の余白（右下の共有ボタン＋余白）。 */
+private val DetailBottomPadding = 108.dp
 
 @Composable
 internal fun AtMusicScreen(
@@ -158,27 +173,35 @@ internal fun AtMusicScreen(
     var shareNote by remember { mutableStateOf<String?>(null) }
     var shareMenuOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    // 共有カードの色は、テーマの色から先に作っておく（クリック時には @Composable を呼べない）。
-    val sharePalette = atMusicSharePalette()
-    // 背景のシードは画面を開くたびにランダム（曲ごとに固定しない）。
-    val backdropSeed = remember { Random.nextInt() }
-    val pagerState = rememberPagerState(pageCount = { 2 })
 
-    // 詳細画面のタブ位置（ドックの選択状態に使う）。
-    val detailTab = pagerState.currentPage
+    // v2.5.28: 本家 v4.0.2 の AtMusicTheme（テーマ連動・モノクロ＋差し色1色）。
+    // 実際に画面へ適用されている MaterialTheme の accent 色と背景の明暗から組み立てる。
+    val dark = SystemBarAppearance.isDarkBackground(colorScheme.background.toArgb())
+    val primaryArgb = colorScheme.primary.toArgb()
+    val theme = remember(primaryArgb, dark) { AtMusicTheme.fromPrimary(primaryArgb, dark) }
+
+    // 背景の図形・順位バッジのシェイプはセッション中は固定し、期間を切り替えたときだけ変える。
+    val sessionSeed = AtMusicSeed.session
+    val shapeSeed = remember(sessionSeed, period.id) { atMusicShapeSeed(sessionSeed, period.id) }
+    val backdropShapes = remember(shapeSeed) { AtMusicShapes.backdrop(shapeSeed) }
+    val rankShapes = remember(shapeSeed) { RankBadgeShapes.shuffled(shapeSeed) }
+    val pagerState = rememberPagerState(pageCount = { 2 })
 
     fun openDetail(tab: Int) {
         detailStartPage = tab
+        searchActive = false
+        query = ""
         pane = AtMusicPane.DETAIL
     }
 
     fun shareStats(toX: Boolean) {
         scope.launch {
             shareNote = "画像を作っています…"
-            val palette = sharePalette
             val snap = snapshot
+            val themeColors = theme
+            val seed = shapeSeed
             val bitmap = withContext(Dispatchers.IO) {
-                AtMusicShareCard.render(snap, emptyList(), palette)
+                AtMusicShareCard.render(context, snap, themeColors, seed)
             }
             val file = withContext(Dispatchers.IO) {
                 AtMusicShareCard.save(context, bitmap, snap.period)
@@ -203,68 +226,61 @@ internal fun AtMusicScreen(
         pane = AtMusicPane.SUMMARY
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(colorScheme.surface)) {
-        // 背景（テーマ色＋有機シェイプ＋波線）。
-        AtMusicBackdrop(seed = backdropSeed, modifier = Modifier.fillMaxSize())
+    CompositionLocalProvider(LocalAtMusicTheme provides theme) {
+        Box(modifier = Modifier.fillMaxSize().background(Color(theme.background))) {
+            // 背景（テーマ色のマット地＋大きなランダム M3 図形）。
+            AtMusicBackdrop(shapes = backdropShapes, modifier = Modifier.fillMaxSize())
 
-        if (pane == AtMusicPane.SUMMARY) {
-            SummaryPane(
-                snapshot = snapshot,
-                period = period,
-                periods = periods,
-                enabled = enabled,
-                hasNotificationAccess = hasNotificationAccess,
-                periodMenuOpen = periodMenuOpen,
-                onPeriodMenuOpenChange = { periodMenuOpen = it },
-                onSelectPeriod = { next -> period = next; periodMenuOpen = false },
-                onBack = onBack,
-                onOpenSettings = { showSettings = true },
-                onOpenSongs = { openDetail(0) },
-                onOpenArtists = { openDetail(1) }
-            )
-        } else {
-            DetailPane(
-                snapshot = snapshot,
-                query = query,
-                showArt = showArt,
-                currentTitle = currentTitle,
-                currentArtist = currentArtist,
-                pagerState = pagerState,
-                startPage = detailStartPage,
-                onBackToSummary = { pane = AtMusicPane.SUMMARY }
+            if (pane == AtMusicPane.SUMMARY) {
+                SummaryPane(
+                    snapshot = snapshot,
+                    period = period,
+                    periods = periods,
+                    enabled = enabled,
+                    hasNotificationAccess = hasNotificationAccess,
+                    periodMenuOpen = periodMenuOpen,
+                    onPeriodMenuOpenChange = { periodMenuOpen = it },
+                    onSelectPeriod = { next -> period = next; periodMenuOpen = false },
+                    rankShapes = rankShapes,
+                    onBack = onBack,
+                    onOpenSettings = { showSettings = true },
+                    onOpenSongs = { openDetail(0) },
+                    onOpenArtists = { openDetail(1) }
+                )
+            } else {
+                DetailPane(
+                    snapshot = snapshot,
+                    query = query,
+                    showArt = showArt,
+                    currentTitle = currentTitle,
+                    currentArtist = currentArtist,
+                    pagerState = pagerState,
+                    startPage = detailStartPage,
+                    searchActive = searchActive,
+                    rankShapes = rankShapes,
+                    onToggleSearch = { active ->
+                        searchActive = active
+                        if (!active) query = ""
+                    },
+                    onQueryChange = { query = it },
+                    onBackToSummary = {
+                        searchActive = false
+                        query = ""
+                        pane = AtMusicPane.SUMMARY
+                    }
+                )
+            }
+
+            // 右下の丸い共有ボタン（画像を共有／X で共有）。下部タブドックは v2.5.28 で廃止。
+            AtMusicShareButton(
+                modifier = Modifier.align(Alignment.BottomEnd),
+                shareNote = shareNote,
+                shareMenuOpen = shareMenuOpen,
+                onShareMenuOpenChange = { shareMenuOpen = it },
+                onShareImage = { shareStats(false) },
+                onShareX = { shareStats(true) }
             )
         }
-
-        // 下部ドック（タブ＋検索のモーフ検索バー）＋共有ボタン。
-        AtMusicBottomBar(
-            modifier = Modifier.align(Alignment.BottomCenter),
-            pane = pane,
-            detailTab = detailTab,
-            searchActive = searchActive,
-            query = query,
-            shareNote = shareNote,
-            shareMenuOpen = shareMenuOpen,
-            onShareMenuOpenChange = { shareMenuOpen = it },
-            onShareImage = { shareStats(false) },
-            onShareX = { shareStats(true) },
-            onToggleSearch = { active ->
-                searchActive = active
-                if (active) {
-                    if (pane == AtMusicPane.SUMMARY) openDetail(detailTab)
-                } else {
-                    query = ""
-                }
-            },
-            onQueryChange = { query = it },
-            onSelectSummary = { pane = AtMusicPane.SUMMARY },
-            onSelectTab = { tab ->
-                if (pane == AtMusicPane.SUMMARY) {
-                    openDetail(tab)
-                } else {
-                    scope.launch { pagerState.animateScrollToPage(tab) }
-                }
-            }
-        )
     }
 
     // 設定ダイアログ（集計 ON/OFF・ジャケット・通知アクセス・リセット）。
@@ -334,470 +350,632 @@ private fun SummaryPane(
     periodMenuOpen: Boolean,
     onPeriodMenuOpenChange: (Boolean) -> Unit,
     onSelectPeriod: (AtMusicPeriod) -> Unit,
+    rankShapes: List<String>,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSongs: () -> Unit,
     onOpenArtists: () -> Unit
 ) {
-    val colorScheme = MaterialTheme.colorScheme
+    val theme = LocalAtMusicTheme.current
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 128.dp)
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, top = 0.dp, bottom = SummaryBottomPadding)
     ) {
-        // 上段: 設定へ戻る＋at Music の設定。
+        // 上段: 設定へ戻る＋at Music の設定（右上の歯車）。
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                onClick = onBack,
-                shape = CircleShape,
-                color = colorScheme.surfaceContainerHigh
-            ) {
+            CircleIconButton(onClick = onBack) {
                 Icon(
                     imageVector = AppIcons.ArrowBack,
                     contentDescription = "設定に戻る",
-                    tint = colorScheme.onSurface,
-                    modifier = Modifier.padding(10.dp).size(22.dp)
+                    tint = Color(theme.ink),
+                    modifier = Modifier.size(22.dp)
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
-            Surface(
-                onClick = onOpenSettings,
-                shape = CircleShape,
-                color = colorScheme.surfaceContainerHigh
-            ) {
+            CircleIconButton(onClick = onOpenSettings) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = "at Music の設定",
-                    tint = colorScheme.onSurface,
-                    modifier = Modifier.padding(10.dp).size(22.dp)
+                    tint = Color(theme.ink),
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        AtMusicHeader(
+            period = period,
+            periods = periods,
+            periodMenuOpen = periodMenuOpen,
+            onPeriodMenuOpenChange = onPeriodMenuOpenChange,
+            onSelectPeriod = onSelectPeriod
+        )
 
-        // ヘッダー: 極太「at Music」＋右上に年月ドロップダウン。
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "at Music",
-                color = colorScheme.onSurface,
-                fontSize = 40.sp,
-                lineHeight = 44.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-1.4).sp,
-                maxLines = 1,
-                modifier = Modifier.weight(1f)
-            )
-            Box {
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { onPeriodMenuOpenChange(true) }
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = AtMusicText.shortPeriodText(period),
-                        color = colorScheme.onSurface,
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = (-0.5).sp,
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Icon(
-                        imageVector = AppIcons.ChevronDown,
-                        contentDescription = "期間を選ぶ",
-                        tint = colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                DropdownMenu(
-                    expanded = periodMenuOpen,
-                    onDismissRequest = { onPeriodMenuOpenChange(false) },
-                    containerColor = colorScheme.surfaceContainerHighest
-                ) {
-                    for (entry in periods) {
-                        PeriodMenuItem(
-                            entry = entry,
-                            selected = entry.period == period,
-                            onClick = { onSelectPeriod(entry.period) }
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // 再生時間（ヘッドホン＋ラベル＋超大きな数字）。
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = AppIcons.Headphones,
-                contentDescription = null,
-                tint = colorScheme.onSurface,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "再生時間",
-                color = colorScheme.onSurface,
-                fontSize = 14.sp
-            )
-        }
-        Spacer(modifier = Modifier.height(2.dp))
-        HeroDuration(snapshot.totalSeconds)
-
+        // 集計が OFF のときの案内（本家 v4.0.2 の AtMusicOffNotice と同じ見た目）。
         if (!enabled) {
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "集計 OFF",
-                color = colorScheme.error,
-                fontSize = 13.sp
-            )
+            AtMusicOffNotice()
         }
 
         if (!hasNotificationAccess) {
-            Spacer(modifier = Modifier.height(10.dp))
             NotificationAccessBanner(onOpen = onOpenSettings)
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        MusicNowHero(snapshot = snapshot)
 
-        // よく聴いた曲（1〜3位をシェイプバッジで）。
-        SectionHeader(title = "よく聴いた曲", onClick = onOpenSongs)
-        Spacer(modifier = Modifier.height(4.dp))
-        if (snapshot.songs.isEmpty()) {
-            EmptyListRow()
+        if (snapshot.isEmpty) {
+            MusicNowEmpty()
         } else {
-            snapshot.songs.take(3).forEachIndexed { index, song ->
-                SummarySongRow(rankIndex = index, song = song)
-            }
+            Spacer(modifier = Modifier.height(6.dp))
+            TopSongsSection(
+                snapshot = snapshot,
+                rankShapes = rankShapes,
+                onSeeAll = onOpenSongs
+            )
+            Spacer(modifier = Modifier.height(22.dp))
+            TopArtistsSection(
+                snapshot = snapshot,
+                onSeeAll = onOpenArtists
+            )
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // よく聴いたアーティスト（数字＋回数・時間）。
-        SectionHeader(title = "よく聴いたアーティスト", onClick = onOpenArtists)
-        Spacer(modifier = Modifier.height(2.dp))
-        if (snapshot.artists.isEmpty()) {
-            EmptyListRow()
-        } else {
-            val shown = snapshot.artists.take(3)
-            shown.forEachIndexed { index, artist ->
-                SummaryArtistRow(
-                    index = index,
-                    artist = artist,
-                    showDivider = index < shown.lastIndex
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         // フッター注記: ChargeClock の実際のカウント基準。
         Text(
             text = AtMusicText.COUNTING_NOTE,
-            color = colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            lineHeight = 17.sp
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(theme.mutedInk),
+            modifier = Modifier.padding(start = 2.dp)
         )
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+/** v4.0.2: at Music の見出し（Anton の太字コンデンスド）＋右上に期間のドロップダウン。 */
+@Composable
+private fun AtMusicHeader(
+    period: AtMusicPeriod,
+    periods: List<AtMusicPeriodLabel>,
+    periodMenuOpen: Boolean,
+    onPeriodMenuOpenChange: (Boolean) -> Unit,
+    onSelectPeriod: (AtMusicPeriod) -> Unit
+) {
+    val theme = LocalAtMusicTheme.current
+    val anton = remember { AtMusicFont.family() }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Text(
+            text = "at Music",
+            style = TextStyle(
+                fontFamily = anton,
+                fontSize = 40.sp,
+                lineHeight = 44.sp,
+                letterSpacing = 0.2.sp
+            ),
+            color = Color(theme.ink),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.weight(1f)
+        )
+        Box {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { onPeriodMenuOpenChange(true) }
+                    .padding(start = 8.dp, end = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = AtMusicText.shortPeriodText(period),
+                    style = TextStyle(
+                        fontFamily = anton,
+                        fontSize = 24.sp,
+                        lineHeight = 26.sp,
+                        letterSpacing = 0.4.sp
+                    ),
+                    color = Color(theme.ink),
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Icon(
+                    imageVector = AppIcons.ChevronDown,
+                    contentDescription = "期間を選ぶ",
+                    tint = Color(theme.subInk),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            DropdownMenu(
+                expanded = periodMenuOpen,
+                onDismissRequest = { onPeriodMenuOpenChange(false) },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            ) {
+                for (entry in periods) {
+                    PeriodMenuItem(
+                        entry = entry,
+                        selected = entry.period == period,
+                        onClick = { onSelectPeriod(entry.period) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** v4.0.2: 集計が OFF のときの控えめな案内カード。 */
+@Composable
+private fun AtMusicOffNotice() {
+    val theme = LocalAtMusicTheme.current
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color(theme.ink).copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, Color(theme.divider)),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = AppIcons.MusicNote,
+                contentDescription = null,
+                tint = Color(theme.ink),
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "集計はオフです",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(theme.ink)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "右上の歯車から自動集計をオンにできます",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(theme.subInk)
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun NotificationAccessBanner(onOpen: () -> Unit) {
+    val theme = LocalAtMusicTheme.current
     val colorScheme = MaterialTheme.colorScheme
-    Column {
-        Text(
-            text = "集計には「通知へのアクセス」が必要です",
-            color = colorScheme.error,
-            fontSize = 12.sp,
-            lineHeight = 17.sp
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        FilledTonalButton(
-            onClick = onOpen,
-            shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.fillMaxWidth().height(44.dp)
-        ) {
-            Text("通知アクセスを許可", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color(theme.ink).copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, Color(theme.divider)),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = "集計には「通知へのアクセス」が必要です",
+                color = colorScheme.error,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FilledTonalButton(
+                onClick = onOpen,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth().height(44.dp)
+            ) {
+                Text("通知アクセスを許可", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
 
-/** 見出し（左）と「全て見る ›」（右）。 */
+/** v4.0.2: 「再生時間」＋超大きな数字のヒーロー（時間・分を別々に、Anton）。 */
 @Composable
-private fun SectionHeader(title: String, onClick: () -> Unit) {
-    val colorScheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            color = colorScheme.onSurface,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f)
-        )
-        Surface(onClick = onClick, shape = CircleShape, color = Color.Transparent) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("全て見る", color = colorScheme.onSurfaceVariant, fontSize = 13.sp)
+private fun MusicNowHero(snapshot: AtMusicSnapshot) {
+    val theme = LocalAtMusicTheme.current
+    val anton = remember { AtMusicFont.family() }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+        Spacer(modifier = Modifier.height(2.dp))
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = AppIcons.ChevronRight,
+                    imageVector = AppIcons.Headphones,
                     contentDescription = null,
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
+                    tint = Color(theme.subInk),
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "再生時間",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(theme.subInk)
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            val parts = AtMusicText.heroParts(snapshot.totalSeconds)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = parts.first.toString(),
+                    style = TextStyle(
+                        fontFamily = anton,
+                        fontSize = 56.sp,
+                        lineHeight = 58.sp
+                    ),
+                    color = Color(theme.ink),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.alignByBaseline()
+                )
+                Text(
+                    text = "時間",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(theme.subInk),
+                    modifier = Modifier.padding(start = 3.dp).alignByBaseline()
+                )
+                Text(
+                    text = parts.second.toString(),
+                    style = TextStyle(
+                        fontFamily = anton,
+                        fontSize = 44.sp,
+                        lineHeight = 46.sp
+                    ),
+                    color = Color(theme.ink),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(start = 10.dp).alignByBaseline()
+                )
+                Text(
+                    text = "分",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(theme.subInk),
+                    modifier = Modifier.padding(start = 3.dp).alignByBaseline()
                 )
             }
         }
     }
 }
 
+/** v4.0.2: まだ記録が無いときの空表示カード。 */
 @Composable
-private fun EmptyListRow() {
-    Text(
-        text = "まだ記録がありません",
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 13.sp,
-        modifier = Modifier.padding(vertical = 10.dp)
-    )
-}
-
-/** 概要「よく聴いた曲」の1行（シェイプバッジ＋曲名／アーティスト＋回数）。 */
-@Composable
-private fun SummarySongRow(rankIndex: Int, song: AtMusicSong) {
-    val colorScheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun MusicNowEmpty() {
+    val theme = LocalAtMusicTheme.current
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = Color(theme.ink).copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, Color(theme.divider)),
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
     ) {
-        RankBadge(rank = rankIndex + 1)
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(Color(theme.accent)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = AppIcons.MusicNote,
+                    contentDescription = null,
+                    tint = Color(theme.accentInk),
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = song.title,
-                color = colorScheme.onSurface,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                text = "まだ記録がありません",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(theme.ink)
             )
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = song.artist,
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                text = "音楽を聴くと、ここに再生時間とランキングがたまります",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(theme.subInk),
+                textAlign = TextAlign.Center
             )
         }
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = AtMusicText.playsText(song.plays),
-            color = if (rankIndex == 0) colorScheme.primary else colorScheme.onSurfaceVariant,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold
-        )
     }
 }
 
-/** 概要「よく聴いたアーティスト」の1行（数字＋名前＋回数・時間）。 */
+// --------------------------------------------------------------- トップソング --
+
+/** v4.0.2: 見出し（左）と「全て見る ›」（右）。 */
 @Composable
-private fun SummaryArtistRow(index: Int, artist: AtMusicArtist, showDivider: Boolean) {
-    val colorScheme = MaterialTheme.colorScheme
-    Column {
+private fun SectionHeader(title: String, onSeeAll: () -> Unit) {
+    val theme = LocalAtMusicTheme.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = Color(theme.ink),
+            modifier = Modifier.weight(1f)
+        )
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onSeeAll)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${index + 1}",
-                color = if (index == 0) colorScheme.primary else colorScheme.onSurfaceVariant,
-                fontSize = 16.sp,
-                fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Medium,
-                modifier = Modifier.width(28.dp)
+                text = "全て見る",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(theme.subInk)
             )
-            Text(
-                text = artist.artist,
-                color = colorScheme.onSurface,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = AtMusicText.playsAndTimeText(artist.plays, artist.seconds),
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
+            Spacer(modifier = Modifier.width(2.dp))
+            Icon(
+                imageVector = AppIcons.ChevronDown,
+                contentDescription = null,
+                tint = Color(theme.subInk),
+                modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = -90f }
             )
         }
-        if (showDivider) {
-            HorizontalDivider(color = colorScheme.onSurface.copy(alpha = 0.08f))
+    }
+}
+
+/** v4.0.2: 順位バッジの色（1位=アクセント、2位=中間トーン、3位=淡いティント＋枠線）。 */
+internal data class RankBadgeColors(val fill: Int, val ink: Int, val stroke: Int)
+
+internal fun rankBadgeColors(rank: Int, theme: AtMusicThemeColors): RankBadgeColors = when (rank) {
+    1 -> RankBadgeColors(theme.accent, theme.accentInk, 0)
+    2 -> RankBadgeColors(theme.rank2Fill, theme.rank2Ink, 0)
+    3 -> RankBadgeColors(theme.rank3Fill, theme.rank3Ink, theme.rank3Stroke)
+    else -> RankBadgeColors(theme.rank3Fill, theme.rank3Ink, theme.rank3Stroke)
+}
+
+/** v4.0.2: 1〜3位だけ M3 図形の背景バッジを使う。4位以降は図形なしの数字。 */
+internal fun isShapeBadgeRank(rank: Int): Boolean = rank in 1..3
+
+/** v4.0.2: 25種の M3 シェイプの上に順位数字（Anton）を描くバッジ。 */
+@Composable
+private fun ShapeRankBadge(
+    rank: Int,
+    shapeId: String,
+    typeface: Typeface?,
+    modifier: Modifier = Modifier
+) {
+    val theme = LocalAtMusicTheme.current
+    val badge = rankBadgeColors(rank, theme)
+    Canvas(modifier.size(58.dp)) {
+        val w = size.width
+        val h = size.height
+        val strokePx = 2.2.dp.toPx()
+        drawIntoCanvas { canvas ->
+            RankBadgeShapes.draw(
+                canvas = canvas.nativeCanvas,
+                id = shapeId,
+                rect = android.graphics.RectF(0f, 0f, w, h),
+                fillColor = badge.fill,
+                number = rank.toString(),
+                numberColor = badge.ink,
+                rotationDeg = 0f,
+                numberScale = 0.82f,
+                strokeColor = if (badge.stroke != 0) badge.stroke else null,
+                strokeWidth = if (badge.stroke != 0) strokePx else 0f,
+                numberTypeface = typeface
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopSongsSection(
+    snapshot: AtMusicSnapshot,
+    rankShapes: List<String>,
+    onSeeAll: () -> Unit
+) {
+    val context = LocalContext.current
+    val typeface = remember { AtMusicFont.typeface(context) }
+    val songs = snapshot.songs.take(3)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SectionHeader(title = "よく聴いた曲", onSeeAll = onSeeAll)
+        Spacer(modifier = Modifier.height(10.dp))
+        for ((index, song) in songs.withIndex()) {
+            val rank = index + 1
+            SongRowV5(
+                rank = rank,
+                song = song,
+                shapeId = rankShapes.getOrElse(index) { RankBadgeShapes.IDS[index % RankBadgeShapes.IDS.size] },
+                typeface = typeface,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (index != songs.lastIndex) Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }
 
 /**
- * ランキング上位の M3E シェイプバッジ（本家 at Music の見た目に合わせた）。
- *  1位: 4葉のクローバー型（アクセント色の塗り）
- *  2位: アーチ（ドーム）型（中間トーンの塗り）
- *  3位: 八角形（細い枠線・中空）
+ * v4.0.2: よく聴いた曲の行（1〜3位の M3 図形バッジ＋曲名／アーティスト＋回数）。
+ * 曲名は1行に自動縮小して収める（1文字だけの孤立改行を防ぐ）。
  */
 @Composable
-private fun RankBadge(rank: Int, modifier: Modifier = Modifier) {
-    val colorScheme = MaterialTheme.colorScheme
-    val numberColor = when (rank) {
-        1 -> colorScheme.onPrimary
-        2 -> colorScheme.onSurface
-        else -> colorScheme.onSurface
-    }
-    Box(modifier = modifier.size(48.dp), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            when (rank) {
-                1 -> {
-                    // 4葉のクローバー（上下左右の4つの丸＋中央）。
-                    val petal = w * 0.25f
-                    val c = Offset(w / 2f, h / 2f)
-                    val d = w * 0.22f
-                    drawCircle(colorScheme.primary, radius = petal, center = Offset(c.x, c.y - d))
-                    drawCircle(colorScheme.primary, radius = petal, center = Offset(c.x, c.y + d))
-                    drawCircle(colorScheme.primary, radius = petal, center = Offset(c.x - d, c.y))
-                    drawCircle(colorScheme.primary, radius = petal, center = Offset(c.x + d, c.y))
-                    drawCircle(colorScheme.primary, radius = w * 0.24f, center = c)
-                }
-                2 -> {
-                    // アーチ（ドーム）型。
-                    val left = w * 0.14f
-                    val right = w * 0.86f
-                    val top = h * 0.12f
-                    val bottom = h * 0.90f
-                    val radius = (right - left) / 2f
-                    val path = Path().apply {
-                        moveTo(left, bottom)
-                        lineTo(left, top + radius)
-                        arcTo(Rect(left, top, right, top + radius * 2f), 180f, 180f, false)
-                        lineTo(right, bottom)
-                        close()
-                    }
-                    drawPath(path, lerp(colorScheme.surface, colorScheme.primary, 0.55f))
-                }
-                else -> {
-                    // 八角形の枠線（中空）。
-                    val path = Path()
-                    val c = Offset(w / 2f, h / 2f)
-                    val r = w * 0.40f
-                    for (i in 0 until 8) {
-                        val angle = (PI / 8.0 + i * PI / 4.0).toFloat()
-                        val p = Offset(c.x + cos(angle) * r, c.y + sin(angle) * r)
-                        if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-                    }
-                    path.close()
-                    drawPath(
-                        path,
-                        colorScheme.primary,
-                        style = Stroke(width = 2.5.dp.toPx(), join = StrokeJoin.Round)
-                    )
-                }
+private fun SongRowV5(
+    rank: Int,
+    song: AtMusicSong,
+    shapeId: String,
+    typeface: Typeface?,
+    modifier: Modifier = Modifier
+) {
+    val theme = LocalAtMusicTheme.current
+    Row(
+        modifier = modifier.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (isShapeBadgeRank(rank)) {
+            ShapeRankBadge(rank = rank, shapeId = shapeId, typeface = typeface)
+        } else {
+            Box(modifier = Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    text = rank.toString(),
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(theme.mutedInk),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            SingleLineShrinkText(
+                text = song.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (rank == 1) FontWeight.Bold else FontWeight.SemiBold,
+                color = Color(theme.ink),
+                maxFontSize = 17.sp,
+                minFontSize = 10.5.sp,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = song.artist,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(theme.subInk),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = "$rank",
-            color = numberColor,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Black
+            text = AtMusicText.playsText(song.plays),
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = if (rank == 1) Color(theme.accent) else Color(theme.mutedInk),
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
 
-/** 「53 時間 30 分」のヒーロー（数字は極大・単位は小さくベースライン付近）。 */
+/**
+ * v4.0.2: 1行に収まるよう文字サイズを自動縮小するテキスト。
+ * 「〜パン／ク」のような1文字だけの孤立改行を防ぐ（改行しない・必要なら縮小・最後は…）。
+ */
 @Composable
-private fun HeroDuration(totalSeconds: Long) {
-    val colorScheme = MaterialTheme.colorScheme
-    val (hours, minutes) = AtMusicText.heroParts(totalSeconds)
-    AnimatedContent(
-        targetState = hours to minutes,
-        transitionSpec = {
-            (fadeIn(tween(260.motionMillis())) +
-                slideInVertically(tween(300.motionMillis(), easing = FastOutSlowInEasing)) { it / 3 } +
-                scaleIn(initialScale = 0.94f)) togetherWith
-                (fadeOut(tween(160.motionMillis())) +
-                    slideOutVertically(tween(220.motionMillis())) { -it / 3 })
-        },
-        label = "heroDuration"
-    ) { shown ->
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = shown.first.toString(),
-                color = colorScheme.onSurface,
-                fontSize = 72.sp,
-                lineHeight = 72.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-2).sp
-            )
-            Text(
-                text = "時間",
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 15.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 13.dp)
-            )
-            Text(
-                text = shown.second.toString(),
-                color = colorScheme.onSurface,
-                fontSize = 48.sp,
-                lineHeight = 48.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-1).sp,
-                modifier = Modifier.padding(start = 14.dp)
-            )
-            Text(
-                text = "分",
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 15.sp,
-                modifier = Modifier.padding(start = 3.dp, bottom = 9.dp)
-            )
+internal fun SingleLineShrinkText(
+    text: String,
+    style: TextStyle,
+    fontWeight: FontWeight,
+    color: Color,
+    maxFontSize: TextUnit,
+    minFontSize: TextUnit,
+    modifier: Modifier = Modifier
+) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val maxWidthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val chosenSize = remember(text, maxWidthPx, style, fontWeight, maxFontSize, minFontSize) {
+            var size = maxFontSize.value
+            var chosen = minFontSize.value
+            while (size >= minFontSize.value) {
+                val probe = style.copy(
+                    fontSize = size.sp,
+                    fontWeight = fontWeight,
+                    fontFeatureSettings = ""
+                )
+                val measured = measurer.measure(text = text, style = probe, maxLines = 1, softWrap = false)
+                if (measured.size.width <= maxWidthPx) {
+                    chosen = size
+                    break
+                }
+                size -= 0.5f
+            }
+            chosen
+        }
+        Text(
+            text,
+            style = style.copy(fontSize = chosenSize.sp),
+            fontWeight = fontWeight,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+// ------------------------------------------------------------ トップアーティスト --
+
+/** v4.0.2: 縦並び・細い区切り線・右揃え数字のすっきりした行。 */
+@Composable
+private fun TopArtistsSection(
+    snapshot: AtMusicSnapshot,
+    onSeeAll: () -> Unit
+) {
+    val theme = LocalAtMusicTheme.current
+    val artists = snapshot.artists.take(3)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SectionHeader(title = "よく聴いたアーティスト", onSeeAll = onSeeAll)
+        Spacer(modifier = Modifier.height(4.dp))
+        for ((index, artist) in artists.withIndex()) {
+            if (index > 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color(theme.divider))
+                )
+            }
+            ArtistRowV5(rank = index + 1, artist = artist)
         }
     }
 }
 
 @Composable
-private fun PeriodMenuItem(
-    entry: AtMusicPeriodLabel,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    DropdownMenuItem(
-        text = {
-            Column {
-                Text(
-                    text = entry.title,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                )
-                Text(
-                    text = entry.subtitle,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        onClick = onClick
-    )
+private fun ArtistRowV5(rank: Int, artist: AtMusicArtist) {
+    val theme = LocalAtMusicTheme.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = rank.toString(),
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = if (rank == 1) Color(theme.accent) else Color(theme.mutedInk),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(30.dp)
+        )
+        Text(
+            text = artist.artist,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (rank == 1) FontWeight.Bold else FontWeight.Medium,
+            color = Color(theme.ink),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = AtMusicText.playsAndTimeText(artist.plays, artist.seconds),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = Color(theme.subInk),
+            maxLines = 1,
+            softWrap = false
+        )
+    }
 }
 
 // ------------------------------------------------------------------ 詳細画面 --
@@ -813,9 +991,16 @@ private fun DetailPane(
     currentArtist: String?,
     pagerState: PagerState,
     startPage: Int,
+    searchActive: Boolean,
+    rankShapes: List<String>,
+    onToggleSearch: (Boolean) -> Unit,
+    onQueryChange: (String) -> Unit,
     onBackToSummary: () -> Unit
 ) {
+    val theme = LocalAtMusicTheme.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val typeface = remember { AtMusicFont.typeface(context) }
     // 概要の「全て見る ›」から来たときは、そのタブへ移る。
     LaunchedEffect(startPage) {
         if (pagerState.currentPage != startPage) pagerState.scrollToPage(startPage.coerceIn(0, 1))
@@ -827,92 +1012,255 @@ private fun DetailPane(
         val songs = remember(query, snapshot) { AtMusicQuery.filterSongs(snapshot.songs, query) }
         val artists = remember(query, snapshot) { AtMusicQuery.filterArtists(snapshot.artists, query) }
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
                 top = 0.dp,
-                bottom = 136.dp
+                bottom = DetailBottomPadding
             )
         ) {
-            // ヘッダー＋タブピルはリストの先頭にあり、スクロールで一緒に流れる。
-            item { DetailHeader(pagerState = pagerState, onBackToSummary = onBackToSummary, onSelectTab = { tab -> scope.launch { pagerState.animateScrollToPage(tab) } }) }
+            // ヘッダー＋タブはリストの先頭にあり、スクロールで一緒に流れる。
+            item(key = "detail-header") {
+                DetailHeader(
+                    pagerState = pagerState,
+                    searchActive = searchActive,
+                    query = query,
+                    onToggleSearch = onToggleSearch,
+                    onQueryChange = onQueryChange,
+                    onBackToSummary = onBackToSummary,
+                    onSelectTab = { tab -> scope.launch { pagerState.animateScrollToPage(tab) } }
+                )
+            }
             if (page == 0) {
                 if (songs.isEmpty()) {
-                    item { DetailEmptyRow(if (query.isBlank()) "まだ記録がありません" else "一致する曲がありません") }
+                    item(key = "songs-empty") {
+                        DetailEmptyRow(if (query.isBlank()) "まだ記録がありません" else "一致する曲がありません")
+                    }
                 } else {
                     items(count = songs.size, key = { index -> "song-$index" }) { index ->
                         val song = songs[index]
+                        val rank = snapshot.songs.indexOf(song) + 1
                         DetailSongRow(
-                            rank = snapshot.songs.indexOf(song) + 1,
+                            rank = rank,
                             song = song,
                             showArt = showArt,
-                            highlighted = AtMusicHighlight.isPlayingSong(song, currentTitle)
+                            highlighted = AtMusicHighlight.isPlayingSong(song, currentTitle),
+                            shapeId = rankShapeFor(rank, rankShapes),
+                            typeface = typeface
                         )
                     }
                 }
             } else {
                 if (artists.isEmpty()) {
-                    item { DetailEmptyRow(if (query.isBlank()) "まだ記録がありません" else "一致するアーティストがありません") }
+                    item(key = "artists-empty") {
+                        DetailEmptyRow(if (query.isBlank()) "まだ記録がありません" else "一致するアーティストがありません")
+                    }
                 } else {
                     items(count = artists.size, key = { index -> "artist-$index" }) { index ->
                         val artist = artists[index]
+                        val rank = snapshot.artists.indexOf(artist) + 1
                         DetailArtistRow(
-                            rank = snapshot.artists.indexOf(artist) + 1,
+                            rank = rank,
                             artist = artist,
                             showDivider = index < artists.lastIndex,
-                            highlighted = AtMusicHighlight.isPlayingArtist(artist, currentArtist)
+                            highlighted = AtMusicHighlight.isPlayingArtist(artist, currentArtist),
+                            shapeId = rankShapeFor(rank, rankShapes),
+                            typeface = typeface
                         )
                     }
                 }
+            }
+            item(key = "detail-note") {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = AtMusicText.COUNTING_NOTE,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(theme.mutedInk),
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
             }
         }
     }
 }
 
+/** 順位（1〜3位）に対応するシェイプを返す（4位以降は使わない）。 */
+private fun rankShapeFor(rank: Int, rankShapes: List<String>): String {
+    val index = (rank - 1).coerceAtLeast(0)
+    return rankShapes.getOrElse(index) { RankBadgeShapes.IDS[index % RankBadgeShapes.IDS.size] }
+}
+
 @Composable
 private fun DetailHeader(
     pagerState: PagerState,
+    searchActive: Boolean,
+    query: String,
+    onToggleSearch: (Boolean) -> Unit,
+    onQueryChange: (String) -> Unit,
     onBackToSummary: () -> Unit,
     onSelectTab: (Int) -> Unit
 ) {
-    val colorScheme = MaterialTheme.colorScheme
+    val theme = LocalAtMusicTheme.current
+    val anton = remember { AtMusicFont.family() }
+    val focusRequester = remember { FocusRequester() }
     Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                onClick = onBackToSummary,
-                shape = CircleShape,
-                color = colorScheme.surfaceContainerHigh
-            ) {
+            CircleIconButton(onClick = onBackToSummary) {
                 Icon(
                     imageVector = AppIcons.ArrowBack,
                     contentDescription = "at Music へ戻る",
-                    tint = colorScheme.onSurface,
-                    modifier = Modifier.padding(10.dp).size(22.dp)
+                    tint = Color(theme.ink),
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "at Music",
-                color = colorScheme.onSurface,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-0.4).sp
-            )
+            Spacer(modifier = Modifier.width(12.dp))
+            // v2.5.28: 下部ドックを廃止し、検索は上部バーの検索アイコン→検索バーへモーフに整理。
+            AnimatedContent(
+                targetState = searchActive,
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    fadeIn(tween(180.motionMillis(), easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(120.motionMillis()))
+                },
+                label = "detailSearchMorph"
+            ) { searching ->
+                if (searching) {
+                    LaunchedEffect(Unit) {
+                        runCatching { focusRequester.requestFocus() }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(theme.ink).copy(alpha = 0.08f),
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(start = 12.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = Color(theme.subInk),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            BasicTextField(
+                                value = query,
+                                onValueChange = onQueryChange,
+                                singleLine = true,
+                                textStyle = TextStyle(color = Color(theme.ink), fontSize = 14.sp),
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(theme.accent)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 8.dp)
+                                    .focusRequester(focusRequester),
+                                decorationBox = { inner ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (query.isEmpty()) {
+                                            Text(
+                                                text = "曲・アーティストを検索",
+                                                color = Color(theme.subInk),
+                                                fontSize = 14.sp,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                }
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onToggleSearch(false) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Close,
+                                    contentDescription = "検索を閉じる",
+                                    tint = Color(theme.subInk),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "at Music",
+                            style = TextStyle(
+                                fontFamily = anton,
+                                fontSize = 26.sp,
+                                lineHeight = 30.sp,
+                                letterSpacing = 0.2.sp
+                            ),
+                            color = Color(theme.ink),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CircleIconButton(onClick = { onToggleSearch(true) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "検索",
+                                tint = Color(theme.ink),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
         Spacer(modifier = Modifier.height(14.dp))
-        // タブピル（左右スワイプの位置に合わせて色と太さが滑らかに移る）。
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DetailPageTitles.forEachIndexed { index, title ->
-                TabPill(
-                    label = title,
-                    index = index,
-                    pagerState = pagerState,
-                    onClick = { onSelectTab(index) }
-                )
+        // v4.0.2: 「よく聴いた曲」「よく聴いたアーティスト」のセグメント（選択ピルはスワイプに連動して滑る）。
+        val slide = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(theme.ink).copy(alpha = 0.06f))
+                .padding(4.dp)
+        ) {
+            val safeW = if (maxWidth.value.isFinite()) maxWidth else 0.dp
+            val half = (safeW / 2).coerceAtLeast(0.dp)
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((half * slide).roundToPx().coerceAtLeast(0), 0) }
+                    .width(half)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(theme.accent))
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().height(42.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DetailPageTitles.forEachIndexed { index, label ->
+                    val selectedAmount = (1f - abs(slide - index)).coerceIn(0f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectTab(index) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selectedAmount > 0.5f) FontWeight.Bold else FontWeight.Medium,
+                            color = lerp(Color(theme.subInk), Color(theme.accentInk), selectedAmount),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
@@ -920,27 +1268,17 @@ private fun DetailHeader(
 }
 
 @Composable
-private fun TabPill(
-    label: String,
-    index: Int,
-    pagerState: PagerState,
-    onClick: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    // スワイプ中のページ位置（0..1 の間をなめらかに動く）。
-    val position = pagerState.currentPage + pagerState.currentPageOffsetFraction
-    val selected = (1f - abs(position - index)).coerceIn(0f, 1f)
-    val container = lerp(colorScheme.surfaceContainerHigh, colorScheme.primary, selected)
-    val content = lerp(colorScheme.onSurfaceVariant, colorScheme.onPrimary, selected)
-    Surface(onClick = onClick, shape = CircleShape, color = container) {
-        Text(
-            text = label,
-            color = content,
-            fontSize = 13.sp,
-            fontWeight = if (selected > 0.5f) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-        )
+private fun CircleIconButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    val theme = LocalAtMusicTheme.current
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(Color(theme.ink).copy(alpha = 0.08f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
     }
 }
 
@@ -948,99 +1286,123 @@ private fun TabPill(
 private fun DetailEmptyRow(text: String) {
     Text(
         text = text,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 13.sp,
-        modifier = Modifier.padding(vertical = 18.dp)
+        color = Color(LocalAtMusicTheme.current.subInk),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 18.dp)
     )
 }
 
+/**
+ * 詳細「よく聴いた曲」の1行。
+ * 先頭の順位列は [DetailRankColumnWidth]（58dp）に固定し、1〜3位は M3 図形バッジ、
+ * 4位以降は数字を1行（maxLines = 1, softWrap = false）で表示する。
+ * これにより3〜4桁の順位でも改行せず、曲名・サムネイルの左端がすべての行で揃う。
+ */
 @Composable
 private fun DetailSongRow(
     rank: Int,
     song: AtMusicSong,
     showArt: Boolean,
-    highlighted: Boolean
+    highlighted: Boolean,
+    shapeId: String,
+    typeface: Typeface?
 ) {
-    val colorScheme = MaterialTheme.colorScheme
+    val theme = LocalAtMusicTheme.current
     val content: @Composable () -> Unit = {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (rank in 1..3) {
-                RankBadge(rank = rank, modifier = Modifier.size(42.dp))
-            } else {
-                Text(
-                    text = "$rank",
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.width(26.dp)
-                )
+            Box(
+                modifier = Modifier.width(DetailRankColumnWidth),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (isShapeBadgeRank(rank)) {
+                    ShapeRankBadge(rank = rank, shapeId = shapeId, typeface = typeface)
+                } else {
+                    Text(
+                        text = rank.toString(),
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(theme.mutedInk),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
             if (showArt) {
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 SongArtThumbnail(title = song.title, artist = song.artist)
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                SingleLineShrinkText(
                     text = song.title,
-                    color = colorScheme.onSurface,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (rank == 1) FontWeight.Bold else FontWeight.SemiBold,
+                    color = Color(theme.ink),
+                    maxFontSize = 15.sp,
+                    minFontSize = 10.sp,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = song.artist,
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(theme.subInk),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = AtMusicText.playsText(song.plays),
-                    color = if (rank == 1) colorScheme.primary else colorScheme.onSurface,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = AtMusicText.durationText(song.seconds),
-                    color = colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp
-                )
-            }
+            Text(
+                text = AtMusicText.playsText(song.plays),
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold,
+                color = if (rank == 1) Color(theme.accent) else Color(theme.mutedInk),
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
     HighlightRow(highlighted = highlighted, content = content)
 }
 
+/**
+ * 詳細「よく聴いたアーティスト」の1行。
+ * 順位列は曲リストと同じ 58dp 固定（1〜3位は M3 図形バッジ、4位以降は改行しない数字）。
+ */
 @Composable
 private fun DetailArtistRow(
     rank: Int,
     artist: AtMusicArtist,
     showDivider: Boolean,
-    highlighted: Boolean
+    highlighted: Boolean,
+    shapeId: String,
+    typeface: Typeface?
 ) {
-    val colorScheme = MaterialTheme.colorScheme
+    val theme = LocalAtMusicTheme.current
     val content: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "$rank",
-                color = if (rank == 1) colorScheme.primary else colorScheme.onSurfaceVariant,
-                fontSize = 15.sp,
-                fontWeight = if (rank == 1) FontWeight.Bold else FontWeight.Medium,
-                modifier = Modifier.width(28.dp)
-            )
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.width(DetailRankColumnWidth),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (isShapeBadgeRank(rank)) {
+                    ShapeRankBadge(rank = rank, shapeId = shapeId, typeface = typeface)
+                } else {
+                    Text(
+                        text = rank.toString(),
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(theme.mutedInk),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = artist.artist,
-                color = colorScheme.onSurface,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (rank == 1) FontWeight.Bold else FontWeight.Medium,
+                color = Color(theme.ink),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -1048,15 +1410,22 @@ private fun DetailArtistRow(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = AtMusicText.playsAndTimeText(artist.plays, artist.seconds),
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = Color(theme.subInk),
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
     Column {
         HighlightRow(highlighted = highlighted, content = content)
         if (showDivider && !highlighted) {
-            HorizontalDivider(color = colorScheme.onSurface.copy(alpha = 0.08f))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color(theme.divider))
+            )
         }
     }
 }
@@ -1129,250 +1498,85 @@ private fun SongArtThumbnail(title: String, artist: String) {
     }
 }
 
-// ------------------------------------------------------------- 下部ドック --
+// ------------------------------------------------------------- 共有ボタン --
 
+/**
+ * 右下の丸い共有ボタン（画像を共有／X で共有）（v2.5.28）。
+ * 下部タブドックを廃止したため、共有ボタンだけを画面右下に浮かせる。
+ */
 @Composable
-private fun AtMusicBottomBar(
+private fun AtMusicShareButton(
     modifier: Modifier = Modifier,
-    pane: AtMusicPane,
-    detailTab: Int,
-    searchActive: Boolean,
-    query: String,
     shareNote: String?,
     shareMenuOpen: Boolean,
     onShareMenuOpenChange: (Boolean) -> Unit,
     onShareImage: () -> Unit,
-    onShareX: () -> Unit,
-    onToggleSearch: (Boolean) -> Unit,
-    onQueryChange: (String) -> Unit,
-    onSelectSummary: () -> Unit,
-    onSelectTab: (Int) -> Unit
+    onShareX: () -> Unit
 ) {
+    val theme = LocalAtMusicTheme.current
     val colorScheme = MaterialTheme.colorScheme
     Column(
         modifier = modifier
-            .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(end = 16.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.End
     ) {
         if (shareNote != null) {
             Text(
                 text = shareNote,
-                color = colorScheme.onSurfaceVariant,
+                color = Color(theme.mutedInk),
                 fontSize = 11.sp,
-                modifier = Modifier.padding(bottom = 6.dp)
+                modifier = Modifier.padding(bottom = 6.dp, end = 4.dp)
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // ドック本体: タブ＋検索（検索を押すと検索バーへモーフ）。
+        Box {
             Surface(
+                onClick = { onShareMenuOpenChange(true) },
                 shape = CircleShape,
-                color = colorScheme.surfaceContainerHigh,
-                tonalElevation = 3.dp,
+                color = Color(theme.accent),
                 shadowElevation = 6.dp,
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .animateContentSize(tween(280.motionMillis(), easing = FastOutSlowInEasing))
+                modifier = Modifier.size(62.dp)
             ) {
-                AnimatedContent(
-                    targetState = searchActive,
-                    transitionSpec = {
-                        fadeIn(tween(180.motionMillis(), easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(120.motionMillis()))
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = AppIcons.Share,
+                        contentDescription = "統計カードを共有",
+                        tint = Color(theme.accentInk),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+            DropdownMenu(
+                expanded = shareMenuOpen,
+                onDismissRequest = { onShareMenuOpenChange(false) },
+                containerColor = colorScheme.surfaceContainerHighest
+            ) {
+                DropdownMenuItem(
+                    text = { Text("画像を共有") },
+                    leadingIcon = {
+                        Icon(imageVector = AppIcons.Share, contentDescription = null)
                     },
-                    label = "dockMorph"
-                ) { searching ->
-                    if (searching) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(62.dp)
-                                .padding(horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 10.dp).size(22.dp)
-                            )
-                            BasicTextField(
-                                value = query,
-                                onValueChange = onQueryChange,
-                                singleLine = true,
-                                textStyle = TextStyle(
-                                    color = colorScheme.onSurface,
-                                    fontSize = 15.sp
-                                ),
-                                cursorBrush = SolidColor(colorScheme.primary),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 10.dp),
-                                decorationBox = { inner ->
-                                    Box(contentAlignment = Alignment.CenterStart) {
-                                        if (query.isEmpty()) {
-                                            Text(
-                                                text = "曲・アーティストを検索",
-                                                color = colorScheme.onSurfaceVariant,
-                                                fontSize = 15.sp,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        inner()
-                                    }
-                                }
-                            )
-                            Surface(
-                                onClick = { onToggleSearch(false) },
-                                shape = CircleShape,
-                                color = Color.Transparent
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Close,
-                                    contentDescription = "検索を閉じる",
-                                    tint = colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(10.dp).size(20.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.height(62.dp).padding(horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            DockTab(
-                                icon = AppIcons.MusicNote,
-                                label = "at Music",
-                                selected = pane == AtMusicPane.SUMMARY,
-                                onClick = onSelectSummary
-                            )
-                            DockTab(
-                                icon = AppIcons.MusicNote,
-                                label = "曲",
-                                selected = pane == AtMusicPane.DETAIL && detailTab == 0,
-                                onClick = { onSelectTab(0) }
-                            )
-                            DockTab(
-                                icon = Icons.Rounded.Person,
-                                label = "アーティスト",
-                                selected = pane == AtMusicPane.DETAIL && detailTab == 1,
-                                onClick = { onSelectTab(1) }
-                            )
-                            DockTab(
-                                icon = Icons.Rounded.Search,
-                                label = "検索",
-                                selected = false,
-                                onClick = { onToggleSearch(true) }
-                            )
-                        }
+                    onClick = {
+                        onShareMenuOpenChange(false)
+                        onShareImage()
                     }
-                }
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            // 右下の丸い共有ボタン（画像を共有／X で共有）。
-            Box {
-                Surface(
-                    onClick = { onShareMenuOpenChange(true) },
-                    shape = CircleShape,
-                    color = colorScheme.primary,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.size(62.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = AppIcons.Share,
-                            contentDescription = "統計カードを共有",
-                            tint = colorScheme.onPrimary,
-                            modifier = Modifier.size(26.dp)
-                        )
+                )
+                DropdownMenuItem(
+                    text = { Text("X で共有") },
+                    leadingIcon = {
+                        Icon(imageVector = AppIcons.XLogo, contentDescription = null)
+                    },
+                    onClick = {
+                        onShareMenuOpenChange(false)
+                        onShareX()
                     }
-                }
-                DropdownMenu(
-                    expanded = shareMenuOpen,
-                    onDismissRequest = { onShareMenuOpenChange(false) },
-                    containerColor = colorScheme.surfaceContainerHighest
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("画像を共有") },
-                        leadingIcon = {
-                            Icon(imageVector = AppIcons.Share, contentDescription = null)
-                        },
-                        onClick = {
-                            onShareMenuOpenChange(false)
-                            onShareImage()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("X で共有") },
-                        leadingIcon = {
-                            Icon(imageVector = AppIcons.XLogo, contentDescription = null)
-                        },
-                        onClick = {
-                            onShareMenuOpenChange(false)
-                            onShareX()
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DockTab(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    if (selected) {
-        Surface(onClick = onClick, shape = CircleShape, color = colorScheme.primary) {
-            Row(
-                modifier = Modifier
-                    .height(46.dp)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = colorScheme.onPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = label,
-                    color = colorScheme.onPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-        }
-    } else {
-        Surface(onClick = onClick, shape = CircleShape, color = Color.Transparent) {
-            Box(
-                modifier = Modifier.size(46.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
                 )
             }
         }
     }
 }
 
-// ------------------------------------------------------------------ 設定 -- 
+// ------------------------------------------------------------------ 設定 --
 
 @Composable
 private fun AtMusicSettingsDialog(
@@ -1450,119 +1654,55 @@ private fun AtMusicSettingsDialog(
     )
 }
 
-// ------------------------------------------------------------------ 背景 -- 
+@Composable
+private fun PeriodMenuItem(
+    entry: AtMusicPeriodLabel,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(
+                    text = entry.title,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                )
+                Text(
+                    text = entry.subtitle,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        onClick = onClick
+    )
+}
+
+// ------------------------------------------------------------------ 背景 --
 
 /**
- * テーマカラーベースの背景（有機シェイプ＋極細の波線）。
- *
- * シード [seed] は画面を開くたびにランダム。「曲ごとに固定しない」ため、
- * 画面の再構成では同じ形のまま（remember されたシード）、開き直すと変わる。
- * ライトテーマでも破綻しないよう、色はすべてテーマの primary / secondary / onSurface に
- * 薄い不透明度をかけて重ねる。
+ * v4.0.2: テーマ色のマット地＋大きなランダム M3 Expressive 図形（25種からシードで配置）。
+ * 同じシードなら同じ配置のまま（表示中はチラつかない）。画面端ではみ出して見切れる。
  */
 @Composable
-private fun AtMusicBackdrop(seed: Int, modifier: Modifier = Modifier) {
-    val colorScheme = MaterialTheme.colorScheme
-    val shapeTint = colorScheme.primary
-    val shapeTint2 = colorScheme.secondary
-    val lineTint = colorScheme.onSurface
-    Canvas(modifier = modifier) {
-        val rnd = Random(seed)
+private fun AtMusicBackdrop(shapes: List<AtMusicBackdropShape>, modifier: Modifier = Modifier) {
+    val theme = LocalAtMusicTheme.current
+    val density = LocalDensity.current.density
+    Canvas(modifier) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
-        // 大きな有機シェイプ（画面端へはみ出してよい）。
-        repeat(10) { i ->
-            val cx = rnd.nextFloat() * w
-            val cy = rnd.nextFloat() * h
-            val r = (0.16f + rnd.nextFloat() * 0.20f) * w
-            val tint = if (i % 3 == 0) shapeTint2 else shapeTint
-            val alpha = 0.05f + rnd.nextFloat() * 0.05f
-            val rotation = rnd.nextFloat() * 6.28f
-            when (rnd.nextInt(4)) {
-                0 -> drawPath(roundedPolygonPath(cx, cy, r, 5, rotation), tint.copy(alpha = alpha))
-                1 -> drawPath(roundedPolygonPath(cx, cy, r, 3, rotation), tint.copy(alpha = alpha))
-                2 -> drawPath(roundedPolygonPath(cx, cy, r, 4, rotation), tint.copy(alpha = alpha * 0.9f))
-                else -> {
-                    // 4葉のクローバー型のブロブ。
-                    val d = r * 0.52f
-                    val c = Offset(cx, cy)
-                    val petal = r * 0.55f
-                    drawCircle(tint.copy(alpha = alpha), radius = petal, center = Offset(c.x, c.y - d))
-                    drawCircle(tint.copy(alpha = alpha), radius = petal, center = Offset(c.x, c.y + d))
-                    drawCircle(tint.copy(alpha = alpha), radius = petal, center = Offset(c.x - d, c.y))
-                    drawCircle(tint.copy(alpha = alpha), radius = petal, center = Offset(c.x + d, c.y))
-                }
-            }
-        }
-        // 極細の波線を 3 本。
-        repeat(3) { line ->
-            val baseY = h * (0.10f + 0.34f * line + rnd.nextFloat() * 0.08f)
-            val path = Path()
-            var x = -w * 0.05f
-            var y = baseY
-            path.moveTo(x, y)
-            while (x < w * 1.06f) {
-                val step = w * (0.14f + rnd.nextFloat() * 0.08f)
-                val nx = x + step
-                val ny = baseY + (rnd.nextFloat() - 0.5f) * h * 0.16f
-                val c1x = x + step * 0.35f
-                val c1y = y + (rnd.nextFloat() - 0.5f) * h * 0.14f
-                val c2x = x + step * 0.65f
-                val c2y = ny + (rnd.nextFloat() - 0.5f) * h * 0.14f
-                path.cubicTo(c1x, c1y, c2x, c2y, nx, ny)
-                x = nx
-                y = ny
-            }
-            drawPath(
-                path,
-                lineTint.copy(alpha = 0.08f),
-                style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRect(color = Color(theme.background))
+        drawIntoCanvas { canvas ->
+            AtMusicShapes.drawBackdrop(
+                canvas = canvas.nativeCanvas,
+                width = w,
+                height = h,
+                shapes = shapes,
+                strokeColor = theme.shapeStroke,
+                fillColor = theme.shapeFill,
+                density = density
             )
         }
     }
-}
-
-/** 角の丸い正多角形のパスを作る（背景の有機シェイプ用）。 */
-private fun roundedPolygonPath(
-    cx: Float,
-    cy: Float,
-    radius: Float,
-    sides: Int,
-    rotation: Float
-): Path {
-    val path = Path()
-    val points = List(sides) { i ->
-        val angle = rotation + i * (2.0 * PI / sides).toFloat()
-        Offset(cx + cos(angle) * radius, cy + sin(angle) * radius)
-    }
-    val last = points.last()
-    val first = points.first()
-    path.moveTo((last.x + first.x) / 2f, (last.y + first.y) / 2f)
-    for (i in 0 until sides) {
-        val p = points[i]
-        val next = points[(i + 1) % sides]
-        path.quadraticTo(p.x, p.y, (p.x + next.x) / 2f, (p.y + next.y) / 2f)
-    }
-    path.close()
-    return path
-}
-
-/**
- * 背景を敷くときの下地色（テーマ色に少し寄せて、本家のような落ち着いた濃色にする）。
- * 描画には使っておらず、共有カードの色（[atMusicSharePalette]）と同じくテーマから作る。
- */
-@Composable
-private fun atMusicSharePalette(): AtMusicShareCard.Palette {
-    val scheme = MaterialTheme.colorScheme
-    return AtMusicShareCard.Palette(
-        background = scheme.surfaceContainerLowest.toArgb(),
-        card = scheme.surfaceContainer.toArgb(),
-        ink = scheme.onSurface.toArgb(),
-        sub = scheme.onSurfaceVariant.toArgb(),
-        accent = scheme.primary.toArgb(),
-        accentEnd = scheme.tertiary.toArgb(),
-        track = scheme.outlineVariant.toArgb(),
-        footer = scheme.outline.toArgb()
-    )
 }
