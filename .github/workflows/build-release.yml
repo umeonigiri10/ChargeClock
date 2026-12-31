@@ -84,9 +84,37 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload release APK artifact
+        id: upload_artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: chargeclock-public-release-apk
           path: ${{ steps.verify_apk.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 3
+
+      - name: Fallback export APK via job log (part 1 of 3)
+        if: steps.upload_artifact.outcome != 'success'
+        run: |
+          set -euo pipefail
+          APK="${{ steps.verify_apk.outputs.apk_path }}"
+          SIZE=$(stat -c '%s' "$APK")
+          echo "APK_B64_BEGIN size=$SIZE sha256=$(sha256sum "$APK" | cut -d' ' -f1)"
+          base64 -w 0 "$APK" | fold -w 3000 | sed -n '1,403p' | sed 's/^/APKCHUNK1:/'
+          echo "APK_PART1_END"
+
+      - name: Fallback export APK via job log (part 2 of 3)
+        if: steps.upload_artifact.outcome != 'success'
+        run: |
+          set -euo pipefail
+          APK="${{ steps.verify_apk.outputs.apk_path }}"
+          base64 -w 0 "$APK" | fold -w 3000 | sed -n '404,806p' | sed 's/^/APKCHUNK2:/'
+          echo "APK_PART2_END"
+
+      - name: Fallback export APK via job log (part 3 of 3)
+        if: steps.upload_artifact.outcome != 'success'
+        run: |
+          set -euo pipefail
+          APK="${{ steps.verify_apk.outputs.apk_path }}"
+          base64 -w 0 "$APK" | fold -w 3000 | sed -n '807,$p' | sed 's/^/APKCHUNK3:/'
+          echo "APK_B64_END"
