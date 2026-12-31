@@ -1,9 +1,7 @@
-name: Android CI (development debug build only)
+name: Android CI
 
-# このワークフローは、開発・内部確認用の Debug APK をビルドして
-# GitHub Actions の Artifact（リポジトリのコラボレーターのみ閲覧可）に保存するだけです。
-# 一般公開用の Release 作成、タグ付け、ダウンロードページへのアップロード、
-# 署名済み Release APK の配布は行いません（公開は別途、明示的な判断と手順で行います）。
+# push / pull request のたびに、ビルドが通ることを Debug APK で確かめます。
+# 署名済みの配布用 Release APK の作成や Release の公開は、ここでは行いません。
 on:
   push:
     branches: [main]
@@ -45,8 +43,8 @@ jobs:
 
       # 署名鍵はこのワークフローでは扱いません（Secrets も使いません）。
       # 固定鍵が無い環境では app/build.gradle.kts がデバッグ鍵／署名なしに切り替えます。
-      # ここで作るのは開発用の Debug APK であり、配布用の署名済み APK ではありません。
-      - name: Build Debug APK (development)
+      # ここで作るのはビルド確認用の Debug APK であり、配布用の署名済み APK ではありません。
+      - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
 
       - name: Verify Debug APK
@@ -63,25 +61,18 @@ jobs:
           echo "apk_name=$(basename "$APK")" >> "$GITHUB_OUTPUT"
           echo "apk_size=$(stat -c '%s' "$APK")" >> "$GITHUB_OUTPUT"
           {
-            echo "### Development Debug APK (not a public release)"
-            echo "- APK: \\`$(basename "$APK")\\` ($(stat -c '%s' "$APK") bytes)"
+            echo "### Debug APK (build check)"
+            echo "- APK: \`$(basename "$APK")\` ($(stat -c '%s' "$APK") bytes)"
             echo "- Actions Artifact への保存: 手動実行で upload_artifact=true のときだけ実行（既定はアカウント全体 0.5GB の保存枠を消費しないようスキップ）"
-            echo "- This build is for internal development checks only."
+            echo "- This build is for build checks only, not a signed release."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Artifact はリポジトリ内のコラボレーターだけが取得できる開発用の一時保存先です
-      # （Release ではないため、公開ページや一般向けダウンロード経路は作られません）。
-      # v2.5.14: GitHub Actions の Artifact 保存枠（GitHub Free はアカウント全体で 0.5 GB）を
-      #   使い切っていると upload-artifact が
-      #   「Artifact storage quota has been hit. Unable to upload any new artifacts.」で失敗する。
-      #   通常の push では実行せず、手動実行（workflow_dispatch）で upload_artifact=true の
-      #   ときだけアップロードする（本家 charge-screensaver の Build Android APK と同じ方針）。
-      - name: Upload development Debug APK artifact
+      - name: Upload Debug APK artifact
         if: ${{ inputs.upload_artifact == true }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: chargeclock-dev-debug-apk
+          name: chargeclock-debug-apk
           path: ${{ steps.verify_apk.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 7
