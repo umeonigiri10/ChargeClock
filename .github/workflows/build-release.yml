@@ -98,7 +98,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Fallback when artifact quota is full: save APK to Actions cache
+      - name: Fallback when artifact quota is full - save APK to Actions cache
         if: steps.upload_artifact.outcome != 'success'
         uses: actions/cache/save@v4
         with:
