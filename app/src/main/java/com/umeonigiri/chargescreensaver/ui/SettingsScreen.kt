@@ -724,6 +724,8 @@ internal fun SettingsHomeScreen(
     //   「更新を確認」からはキャッシュを無視して確認する。
     val updateState by UpdateRepository.state.collectAsState()
     var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
+    // v1.0.0: お問い合わせは、診断情報をコピーして開くか選んでから外部ブラウザを開く。
+    var showContactDialog by rememberSaveable { mutableStateOf(false) }
     var manualCheckPending by remember { mutableStateOf(false) }
     // v2.5.5: 更新の通知（バックグラウンドチェックで更新が見つかったら Android 通知）。
     var notifyEnabled by remember { mutableStateOf(UpdateNotification.isEnabled(appContext)) }
@@ -914,7 +916,7 @@ internal fun SettingsHomeScreen(
                 summary = "Googleフォームを開く",
                 onClick = {
                     haptics.click()
-                    openSupportContactForm(appContext)
+                    showContactDialog = true
                 }
             )
             SettingsGroupDivider()
@@ -1011,6 +1013,11 @@ internal fun SettingsHomeScreen(
             currentVersion = BuildConfig.VERSION_NAME,
             onDismiss = { showUpdateDialog = false }
         )
+    }
+
+    // v1.0.0: お問い合わせ（診断内容をコピーして開く／コピーせずに開く）の確認ダイアログ。
+    if (showContactDialog) {
+        SupportContactDialog(onDismiss = { showContactDialog = false })
     }
 }
 

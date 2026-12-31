@@ -39,8 +39,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -464,18 +462,8 @@ private fun MediaOperationDiagnosticsCard() {
                 onClick = {
                     haptics.click()
                     // 押した瞬間の状態で取り直してから、テキストにしてクリップボードへ入れる。
-                    runCatching { MediaSessionHolder.captureDiagnostics() }
-                    val copied = runCatching {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            ?: return@runCatching false
-                        clipboard.setPrimaryClip(
-                            ClipData.newPlainText(
-                                "ChargeClock メディア操作診断",
-                                MediaOperationDiagnostics.report(MediaNotificationActions.modeIntentStatuses())
-                            )
-                        )
-                        true
-                    }.getOrDefault(false)
+                    // v1.0.0: お問い合わせダイアログの「診断内容をコピーして開く」と同じ共通ヘルパーを使う。
+                    val copied = copySupportDiagnostics(context)
                     Toast.makeText(
                         context,
                         if (copied) "診断内容をコピーしました" else "コピーできませんでした",
