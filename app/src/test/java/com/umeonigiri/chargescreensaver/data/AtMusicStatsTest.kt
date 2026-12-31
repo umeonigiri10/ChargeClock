@@ -183,7 +183,7 @@ class AtMusicStatsTest {
     fun `回数の表記`() {
         assertEquals("128回", AtMusicText.playsText(128))
         assertEquals("0回", AtMusicText.playsText(-3))
-        assertEquals("12回 ・ 1時間2分", AtMusicText.playsAndTimeText(12, 3720L))
+        assertEquals("12回 · 1時間2分", AtMusicText.playsAndTimeText(12, 3720L))
     }
 
     @Test

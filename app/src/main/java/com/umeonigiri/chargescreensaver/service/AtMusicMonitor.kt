@@ -77,7 +77,8 @@ internal object AtMusicMonitor {
                 playing = true,
                 positionMs = state.positionMs,
                 positionUpdatedAtElapsedMs = state.lastPositionUpdateElapsedMs,
-                playbackSpeed = state.playbackSpeed
+                playbackSpeed = state.playbackSpeed,
+                mediaId = state.mediaId
             )
             // v1.8.3: 曲リスト用のジャケット。同じ曲は2回目以降何もしない（内部で省く）。
             AtMusicArtCache.capture(context, state.title, state.artist, state.albumArt)
@@ -154,7 +155,8 @@ internal object AtMusicMonitor {
             playing = state.playingStrict,
             positionMs = state.positionMs,
             positionUpdatedAtElapsedMs = state.lastPositionUpdateElapsedMs,
-            playbackSpeed = state.playbackSpeed
+            playbackSpeed = state.playbackSpeed,
+            mediaId = state.mediaId
         )
         AtMusicArtCache.capture(context, state.title, state.artist, state.albumArt)
     }

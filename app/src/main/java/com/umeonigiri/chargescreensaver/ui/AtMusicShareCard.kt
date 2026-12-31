@@ -75,7 +75,7 @@ internal object AtMusicShareCard {
         plays = "${AtMusicText.playsText(snapshot.totalPlays)} 再生",
         songsTitle = "よく聴いた曲",
         artistsTitle = "よく聴いたアーティスト",
-        footer = "ChargeClock · 再生統計",
+        footer = "ChargeClock · at Music",
         songLines = snapshot.songs.take(5).map { song ->
             "${song.title} · ${AtMusicText.playsText(song.plays)}"
         },
@@ -339,16 +339,54 @@ internal object AtMusicShareCard {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "再生統計")
+            putExtra(Intent.EXTRA_SUBJECT, CLIP_LABEL)
             clipData = clip
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(send, "再生統計を共有").apply {
+        return Intent.createChooser(send, "at Music を共有").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             clipData = clip
         }
     }
 
-    private const val CLIP_LABEL = "再生統計"
+    /** v2.5.27: X へ添える短い文面（画面の参考元 at Music と同じく画像＋ひとこと）。 */
+    fun shareText(snapshot: AtMusicSnapshot): String =
+        "at Musicレコード（${snapshot.title}）\n" +
+            "再生時間 ${AtMusicText.durationText(snapshot.totalSeconds)} · ${AtMusicText.playsText(snapshot.totalPlays)} 再生"
+
+    /**
+     * v2.5.27: 共有カードを X（旧 Twitter）アプリへ直接渡す Intent。
+     *
+     * X アプリが入っていない端末では、例外にせず通常の共有シートへフォールバックする。
+     */
+    fun xShareIntent(context: Context, file: File, text: String): Intent {
+        val uri: Uri = FileProvider.getUriForFile(
+            context, "${context.packageName}.fileprovider", file
+        )
+        val clip = ClipData.newUri(context.contentResolver, CLIP_LABEL, uri)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, text)
+            putExtra(Intent.EXTRA_SUBJECT, CLIP_LABEL)
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val xSend = Intent(send).apply {
+            `package` = X_PACKAGE
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val available = runCatching { xSend.resolveActivity(context.packageManager) != null }.getOrDefault(false)
+        return if (available) xSend else Intent.createChooser(send, "at Music を X で共有").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = clip
+        }
+    }
+
+    /** X アプリのパッケージ名。 */
+    private const val X_PACKAGE = "com.twitter.android"
+
+    private const val CLIP_LABEL = "at Music"
 }

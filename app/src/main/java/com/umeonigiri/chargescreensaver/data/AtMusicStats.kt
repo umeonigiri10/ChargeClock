@@ -179,9 +179,113 @@ internal object AtMusicText {
     /** 「128回」。 */
     fun playsText(plays: Int): String = "${plays.coerceAtLeast(0)}回"
 
-    /** 「128回 ・ 4時間38分」。 */
+    /** 「128回 · 4時間38分」（v2.5.27: 本家 at Music と同じ中黒区切り）。 */
     fun playsAndTimeText(plays: Int, seconds: Long): String =
-        "${playsText(plays)} ・ ${durationText(seconds)}"
+        "${playsText(plays)} · ${durationText(seconds)}"
+
+    /** v2.5.27: ヘッダーの期間ラベルの短い表記。月は「2026/12」、年は「2026年」。 */
+    fun shortPeriodText(period: AtMusicPeriod): String = when (period) {
+        is AtMusicPeriod.Month -> period.key.replace('-', '/')
+        is AtMusicPeriod.Year -> "${period.year}年"
+    }
+
+    /**
+     * v2.5.27: 画面フッターに出す、1再生の数え方の注記。
+     * 実装（[AtMusicTracker.PLAY_THRESHOLD_PERCENT] と曲の長さ不明時は回数に数えない扱い）と一致させる。
+     */
+    const val COUNTING_NOTE = "曲の長さの50%以上を聴くと1回として数えます（曲の長さを取得できないときは回数を数えません）"
+}
+
+/**
+ * v2.5.27: 広告セッションを集計から除外する（本家 at Music の最新仕様に合わせた追加）。
+ *
+ * Spotify などは広告の再生中にも「Advertisement」等のタイトルや `spotify:ad:` の
+ * mediaId を持つセッションを流す。これを曲として数えないよう、タイトル・アーティスト・
+ * mediaId を見て判定する（既存の集計データには触れない）。
+ */
+internal object AtMusicAdFilter {
+
+    /** 広告ラベルとして現れる語（多言語）。曲名に紛れやすい短い "ad" 等は入れない。 */
+    private val LABELS = listOf(
+        "advertisement",
+        "advertising",
+        "advert",
+        "sponsored",
+        "sponsor",
+        "広告",
+        "スポンサー",
+        "广告",
+        "廣告",
+        "광고",
+        "реклама",
+        "anuncio",
+        "publicidad",
+        "publicité",
+        "publicite",
+        "werbung",
+        "reklame",
+        "reclame",
+        "reklam",
+        "reklama",
+        "advertentie",
+        "reclamação",
+        "propaganda",
+        "pubblicità",
+        "pubblicita",
+        "โฆษณา",
+        "quảng cáo",
+        "iklan",
+        "commercial"
+    )
+
+    /** 判定に使う mediaId の接頭辞。 */
+    private val MEDIA_ID_PREFIXES = listOf("spotify:ad:", "spotify:advert", "spotify:advertisement")
+
+    fun isAd(title: String, artist: String = "", mediaId: String = ""): Boolean {
+        val id = mediaId.trim().lowercase(Locale.ROOT)
+        if (id.isNotEmpty() && MEDIA_ID_PREFIXES.any { id.startsWith(it) }) return true
+        return containsLabel(title) || containsLabel(artist)
+    }
+
+    private fun containsLabel(text: String): Boolean {
+        val normalized = text.trim().lowercase(Locale.ROOT)
+        if (normalized.isEmpty()) return false
+        return LABELS.any { label -> normalized.contains(label) }
+    }
+}
+
+/** v2.5.27: 詳細画面の検索（曲名・アーティスト名の部分一致・大文字小文字を無視）。 */
+internal object AtMusicQuery {
+
+    fun filterSongs(songs: List<AtMusicSong>, query: String): List<AtMusicSong> {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) return songs
+        return songs.filter {
+            it.title.lowercase(Locale.ROOT).contains(q) || it.artist.lowercase(Locale.ROOT).contains(q)
+        }
+    }
+
+    fun filterArtists(artists: List<AtMusicArtist>, query: String): List<AtMusicArtist> {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) return artists
+        return artists.filter { it.artist.lowercase(Locale.ROOT).contains(q) }
+    }
+}
+
+/** v2.5.27: 詳細画面で「再生中の曲・アーティスト」の行をピルで強調するかの判定。 */
+internal object AtMusicHighlight {
+
+    fun isPlayingSong(song: AtMusicSong, currentTitle: String?): Boolean {
+        val title = currentTitle?.trim().orEmpty()
+        if (title.isEmpty()) return false
+        return song.title.trim().equals(title, ignoreCase = true)
+    }
+
+    fun isPlayingArtist(artist: AtMusicArtist, currentArtist: String?): Boolean {
+        val name = currentArtist?.trim().orEmpty()
+        if (name.isEmpty()) return false
+        return artist.artist.trim().equals(name, ignoreCase = true)
+    }
 }
 
 /**

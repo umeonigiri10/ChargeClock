@@ -147,7 +147,7 @@ private fun NotificationAccessDiagnosticsCard(
             } else {
                 "通知へのアクセス: 未許可"
             },
-            subtitle = if (hasNotificationAccess) null else "許可されていないとメディア情報・歌詞・通知カード・再生統計が動きません。"
+            subtitle = if (hasNotificationAccess) null else "許可されていないとメディア情報・歌詞・通知カード・at Music が動きません。"
         )
         Column(modifier = Modifier.padding(vertical = 4.dp)) {
             FilledTonalButton(

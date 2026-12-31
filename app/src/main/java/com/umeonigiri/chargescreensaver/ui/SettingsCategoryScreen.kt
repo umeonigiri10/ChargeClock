@@ -175,15 +175,17 @@ internal fun SettingsCategoryScreen(
     onNavigateCategory: (SettingsCategory) -> Unit,
     onBack: () -> Unit
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    // v1.8.2: 「at Music」の見出しの下にも、設定トップと同じ今月の集計を出す。
-    val appContext = LocalContext.current
-    val atMusicVersion by com.umeonigiri.chargescreensaver.data.AtMusicRepository.version.collectAsState()
-    val atMusicSummary = remember(atMusicVersion) {
-        runCatching {
-            com.umeonigiri.chargescreensaver.data.AtMusicRepository.categorySummary(appContext)
-        }.getOrNull()
+    // v2.5.27: at Music は本家『Music Widget』と同じ専用画面（背景・極太ヘッダー・下部ドック・
+    // 詳細タブ）で描く。設定の共通ヘッダー（戻るピル＋カテゴリー名）は使わない。
+    if (category == SettingsCategory.AT_MUSIC) {
+        AtMusicScreen(
+            hasNotificationAccess = hasNotificationAccess,
+            onOpenNotificationAccessSettings = onOpenNotificationAccessSettings,
+            onBack = onBack
+        )
+        return
     }
+    val colorScheme = MaterialTheme.colorScheme
     // v2.1.0: 編集画面に埋め込むインラインプレビュー用（終了コールバックは使わない）
     // v2.1.13: カードをタップしたときの設定移動と、背景タップでの全画面プレビューも渡す。
     val inlineLayoutPreview: (@Composable (LayoutDefinition, ((WidgetId) -> Unit)?, (() -> Unit)?) -> Unit)? = layoutPreviewContent?.let { content ->
@@ -246,10 +248,10 @@ internal fun SettingsCategoryScreen(
             modifier = Modifier.padding(horizontal = CcSpace.S)
         )
         // v2.5.1: 説明だけのサマリーは見出し直下に出さない（状態を示すものだけ）。
-        if (category == SettingsCategory.SYSTEM || category == SettingsCategory.AT_MUSIC) {
+        if (category == SettingsCategory.SYSTEM) {
             Spacer(modifier = Modifier.height(CcSpace.XS))
             Text(
-                text = category.summary(settings, hasNotificationAccess, atMusicSummary),
+                text = category.summary(settings, hasNotificationAccess),
                 color = colorScheme.onSurfaceVariant,
                 fontSize = CcType.Label.sp,
                 modifier = Modifier.padding(horizontal = CcSpace.S)
@@ -299,10 +301,6 @@ internal fun SettingsCategoryScreen(
                         .resolveWithRule(layoutLibrary, realLayoutPlan, minuteOfDay)
                         .definition.appearance.allowLandscape
                 }
-            )
-            SettingsCategory.AT_MUSIC -> AtMusicCategory(
-                hasNotificationAccess = hasNotificationAccess,
-                onOpenNotificationAccessSettings = onOpenNotificationAccessSettings
             )
             // v2.1.16: 到達不能だった旧共通設定カテゴリ（SCREEN/CLOCK/MUSIC/LYRICS/NEWS/NOTIFICATIONS/CHARGING/AUTOMATION）の
             // 詳細画面分岐は削除した（設定トップの5カテゴリのみを扱う）。

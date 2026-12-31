@@ -885,7 +885,7 @@ internal fun SettingsHomeScreen(
 
         Spacer(modifier = Modifier.height(CcSpace.S))
 
-        // 2) 振動  3) 診断  4) 再生統計（この順番）
+        // 2) 振動  3) 診断  4) at Music（この順番）
         SettingsGroupCard(title = "基本設定") {
             SettingsCategoryRow(
                 category = SettingsCategory.SYSTEM,

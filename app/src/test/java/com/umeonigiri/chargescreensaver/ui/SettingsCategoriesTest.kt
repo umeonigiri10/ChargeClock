@@ -56,7 +56,7 @@ class SettingsCategoriesTest {
         assertEquals("自動化", SettingsCategory.AUTOMATION.title)
         assertEquals("振動", SettingsCategory.SYSTEM.title)
         assertEquals("診断", SettingsCategory.DIAGNOSTICS.title)
-        assertEquals("再生統計", SettingsCategory.AT_MUSIC.title)
+        assertEquals("at Music", SettingsCategory.AT_MUSIC.title)
     }
 
     @Test
@@ -157,7 +157,7 @@ class SettingsCategoriesTest {
     }
 
     @Test
-    fun `再生統計は集計の状態と今月の時間回数を出す`() {
+    fun `at Music は集計の状態と今月の時間回数を出す`() {
         assertEquals(
             "集計 OFF",
             SettingsCategory.AT_MUSIC.summary(defaults, atMusic = AtMusicCategorySummary(enabled = false))

@@ -104,12 +104,24 @@ object AtMusicRepository {
         positionUpdatedAtElapsedMs: Long,
         playbackSpeed: Float,
         nowMs: Long = System.currentTimeMillis(),
-        elapsedMs: Long = SystemClock.elapsedRealtime()
+        elapsedMs: Long = SystemClock.elapsedRealtime(),
+        /** v2.5.27: 広告セッションの除外判定に使う mediaId（無ければ空）。 */
+        mediaId: String = ""
     ) {
         if (title.isBlank() || artist.isBlank()) return
         if (!isEnabled(context)) return
         synchronized(lock) {
             val data = statsLocked(context)
+            // v2.5.27: 広告セッション（Spotify の Advertisement 等）は曲として数えない。
+            //   再生中だった曲のセッションは広告に切り替わった時点で締める。
+            if (AtMusicAdFilter.isAd(title, artist, mediaId)) {
+                val changed = tracker.onSessionLost(data, nowMs, elapsedMs)
+                if (changed) {
+                    bump()
+                    saveLocked(context)
+                }
+                return
+            }
             val changed = tracker.observe(
                 data,
                 AtMusicTracker.Observation(
