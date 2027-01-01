@@ -1,15 +1,13 @@
 package com.umeonigiri.chargescreensaver.ui.widgets
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,19 +32,28 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -63,9 +70,16 @@ import com.umeonigiri.chargescreensaver.data.NewsSettings
 import com.umeonigiri.chargescreensaver.news.NewsArticle
 import com.umeonigiri.chargescreensaver.news.NewsUiState
 import com.umeonigiri.chargescreensaver.news.NewsImageLoader
+import com.umeonigiri.chargescreensaver.news.NewsSwipeDirection
+import com.umeonigiri.chargescreensaver.news.NewsSwipeGesture
+import com.umeonigiri.chargescreensaver.news.NewsThumbPreload
 import com.umeonigiri.chargescreensaver.ui.AppIcons
 import com.umeonigiri.chargescreensaver.ui.motionMillis
+import com.umeonigiri.chargescreensaver.ui.motionStiffness
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -88,6 +102,8 @@ data class NewsWidgetColors(
  *
  * 記事画像・タイトル・配信元・日時をカードで1件ずつ表示する。
  *  - 12秒ごとに次の記事へ自動で切り替わる（前へ／次へボタンでも切り替え可）
+ *  - v2.6.0: カードを左右に横スワイプしても切り替えられる（左で次・右で前・指に追従）。
+ *    通常表示のときだけ有効で、レイアウト編集モードやプレビューのタップ遷移中は無効（[swipeEnabled]）
  *  - 更新ボタンで RSS を再取得
  *  - カードをタップするとブラウザで記事を開く
  * 記事が0件のときは、取得中なら小さな「取得中」枠を出し、それ以外は何も出さない。
@@ -112,7 +128,13 @@ internal fun NewsCardsWidget(
      * スタックの基準高さを測る計測パス（[StackPageFillMode.NATURAL]）だけ 2 を渡し、
      * 見出しが2行になる記事でも枠から切れない高さを確保する（[newsStackMeasurementArticles]）。
      */
-    titleMinLines: Int = 1
+    titleMinLines: Int = 1,
+    /**
+     * v2.6.0: ニュースカードを左右にスワイプして前後の記事へ切り替えられるか。
+     * スクリーンセーバーの通常表示のときだけ true。レイアウト編集モード（ドラッグ・リサイズ）や
+     * プレビューのカードタップ遷移中は false にして、キャンバス操作と干渉させない。
+     */
+    swipeEnabled: Boolean = true
 ) {
     if (articles.isEmpty()) {
         if (isLoading) {
@@ -145,16 +167,156 @@ internal fun NewsCardsWidget(
     val safeIndex = index.coerceIn(0, articles.lastIndex)
     val current = articles[safeIndex]
 
-    // 12秒ごとに次の記事へ（手動で切り替えたらその記事から12秒数え直す）
-    LaunchedEffect(linksKey, safeIndex) {
-        if (articles.size > 1) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    // v2.6.0: 横スワイプで記事を送るための状態。
+    //   offsetPx は今の記事ページの横位置（左スワイプでマイナス）。隣のページは
+    //   「offsetPx < 0 なら次の記事が offsetPx + 幅」「offsetPx > 0 なら前の記事が offsetPx - 幅」に並ぶ。
+    var cardWidthPx by remember(linksKey) { mutableFloatStateOf(0f) }
+    var offsetPx by remember(linksKey) { mutableFloatStateOf(0f) }
+    var dragging by remember(linksKey) { mutableStateOf(false) }
+    var slideJob by remember(linksKey) { mutableStateOf<Job?>(null) }
+    val canSwipe = NewsSwipeGesture.enabled(articles.size, swipeEnabled)
+
+    // 現在の位置から、その向きへ送り切って記事を切り替える。
+    // 前へ／次へボタン・12秒ごとの自動送り・スワイプ確定のすべてがここを通る。
+    fun slideTo(direction: NewsSwipeDirection) {
+        if (articles.size <= 1) return
+        val targetIndex = NewsSwipeGesture.indexFor(index, articles.size, direction)
+        val width = cardWidthPx
+        if (width <= 0f) {
+            index = targetIndex
+            offsetPx = 0f
+            return
+        }
+        slideJob?.cancel()
+        slideJob = scope.launch {
+            val target = NewsSwipeGesture.exitOffsetPx(width, direction)
+            val duration = NewsSwipeGesture.settleDurationMillis(offsetPx, width, direction)
+            animate(
+                initialValue = offsetPx,
+                targetValue = target,
+                animationSpec = tween(duration.motionMillis())
+            ) { value, _ -> offsetPx = value }
+            // 隣のページがちょうど中央に来た位置で、記事の番号を切り替える。
+            // v2.6.1: 番号と位置のリセットは同じスナップショットで同時に確定する
+            //   （別々に反映されると、確定の瞬間に前の記事が1フレーム中央に見える）。
+            Snapshot.withMutableSnapshot {
+                index = targetIndex
+                offsetPx = 0f
+            }
+        }
+    }
+
+    // 閾値に届かず指を離したときは、バネで元の位置へ戻す。
+    fun snapBack() {
+        if (offsetPx == 0f) return
+        slideJob?.cancel()
+        slideJob = scope.launch {
+            animate(
+                initialValue = offsetPx,
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = NewsSwipeGesture.SNAP_BACK_STIFFNESS.motionStiffness()
+                )
+            ) { value, _ -> offsetPx = value }
+            offsetPx = 0f
+        }
+    }
+
+    // 12秒ごとに次の記事へ（手動で切り替えたらその記事から12秒数え直す。ドラッグ中は数えない）
+    LaunchedEffect(linksKey, safeIndex, dragging) {
+        if (articles.size > 1 && !dragging) {
             delay(12_000L)
-            index = (safeIndex + 1) % articles.size
+            slideTo(NewsSwipeDirection.NEXT)
+        }
+    }
+    // v2.6.1: 前後の記事（次の記事・前の記事）のサムネイルを先にメモリキャッシュへ読み込んでおく。
+    //   スワイプを始めた最初のフレームや確定直後に、隣のページがプレースホルダーを挟まず
+    //   画像を出せるようにする（読み込み済みの画像は NewsThumb が同期に取り出す）。
+    val neighborImageUrls = remember(articles, safeIndex) {
+        NewsThumbPreload.imageUrls(articles, safeIndex)
+    }
+    LaunchedEffect(neighborImageUrls) {
+        if (neighborImageUrls.isEmpty()) return@LaunchedEffect
+        coroutineScope {
+            neighborImageUrls.forEach { url ->
+                launch { runCatching { NewsImageLoader.preload(url) } }
+            }
         }
     }
     LaunchedEffect(articles.size) {
         if (index > articles.lastIndex) index = 0
     }
+
+    // v2.6.0: ニュースカードの横スワイプ。左で次の記事、右で前の記事。
+    //   ・記事が2件以上あり、通常表示（swipeEnabled）のときだけ付ける。
+    //   ・横がはっきり優勢なときだけ横スワイプとして受け取り、縦寄りの動きには何も消費せず任せる
+    //     （通知カードの縦スクロール・スタックの上下スワイプと干渉しない）。
+    //   ・スロップを超えるまで消費しないので、記事のタップ（clickable）もそのまま効く。
+    val swipeModifier: Modifier = if (canSwipe) {
+        Modifier.pointerInput(linksKey, density) {
+            val slop = viewConfiguration.touchSlop
+            while (true) {
+                var claimed: Boolean? = null
+                var velocityX = 0f
+                var dragAnchorTotalX = 0f
+                var dragStartOffset = 0f
+                awaitPointerEventScope {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // 指が触れている間は自動送りを止める（離したあとに12秒数え直す）。
+                    dragging = true
+                    // 指が触れたら、進行中のスライド（ボタン・自動送り）は止める。
+                    // 途中の位置は offsetPx に残っているので、そのまま指の操作へ引き継ぐ。
+                    if (slideJob?.isActive == true) {
+                        slideJob?.cancel()
+                        slideJob = null
+                    }
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    var total = Offset.Zero
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        if (!change.pressed || change.changedToUpIgnoreConsumed()) break
+                        val delta = change.positionChange()
+                        total += delta
+                        if (claimed == null && total.getDistance() > slop) {
+                            claimed = NewsSwipeGesture.claimsHorizontal(total.x, total.y)
+                            if (claimed == true) {
+                                dragStartOffset = offsetPx
+                                dragAnchorTotalX = total.x
+                            }
+                        }
+                        if (claimed == false) break
+                        if (claimed == true) {
+                            change.consume()
+                            val limit = cardWidthPx.coerceAtLeast(1f)
+                            offsetPx = (dragStartOffset + (total.x - dragAnchorTotalX)).coerceIn(-limit, limit)
+                        }
+                    }
+                    if (claimed == true) {
+                        velocityX = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
+                    }
+                }
+                // 指が離れた（または縦寄りの動きとして親に任せた）。
+                if (dragging) dragging = false
+                if (claimed == true) {
+                    val direction = NewsSwipeGesture.directionFor(offsetPx, cardWidthPx, velocityX, density)
+                    if (direction != null) {
+                        slideTo(direction)
+                    } else if (offsetPx != 0f) {
+                        snapBack()
+                    }
+                } else if (offsetPx != 0f) {
+                    // 途中で止まっていたスライドを、指を離したら元へ戻す。
+                    snapBack()
+                }
+            }
+        }
+    } else Modifier
 
     Column(modifier = modifier.then(if (stretch) Modifier.fillMaxHeight() else Modifier)) {
         Row(
@@ -191,7 +353,7 @@ internal fun NewsCardsWidget(
                 NewsIconButton(
                     contentDescription = "前の記事",
                     size = buttonSize,
-                    onClick = { index = (safeIndex - 1 + articles.size) % articles.size }
+                    onClick = { slideTo(NewsSwipeDirection.PREVIOUS) }
                 ) {
                     Icon(
                         imageVector = AppIcons.ChevronLeft,
@@ -203,7 +365,7 @@ internal fun NewsCardsWidget(
                 NewsIconButton(
                     contentDescription = "次の記事",
                     size = buttonSize,
-                    onClick = { index = (safeIndex + 1) % articles.size }
+                    onClick = { slideTo(NewsSwipeDirection.NEXT) }
                 ) {
                     Icon(
                         imageVector = AppIcons.ChevronRight,
@@ -232,83 +394,169 @@ internal fun NewsCardsWidget(
                 .fillMaxWidth()
                 .then(if (stretch) Modifier.fillMaxHeight() else Modifier)
         ) {
-            AnimatedContent(
-                targetState = current,
-                contentKey = { it.link },
-                transitionSpec = {
-                    (fadeIn(tween(280.motionMillis())) + slideInHorizontally(tween(280.motionMillis())) { it / 10 }) togetherWith
-                        (fadeOut(tween(180.motionMillis())) + slideOutHorizontally(tween(180.motionMillis())) { -it / 12 })
-                },
-                label = "newsCard",
-                // v2.2.2: スタック内で縦に広がったカードでは、記事の中身を歪めず中央揃え。
-                contentAlignment = if (stretch) Alignment.Center else Alignment.TopStart,
-                modifier = if (stretch) Modifier.fillMaxSize() else Modifier
-            ) { item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClickLabel = "記事を開く"
-                        ) { onOpen(item) }
-                        .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 5.dp else 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (settings.showCardImages) {
-                        NewsThumb(
-                            imageUrl = item.imageUrl,
-                            colors = colors,
-                            sizeDp = if (compact) 46 else 66
-                        )
-                        Spacer(modifier = Modifier.width(if (compact) 8.dp else 10.dp))
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.title,
-                            color = colors.title,
-                            fontSize = if (compact) 12.sp else 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            lineHeight = if (compact) 15.sp else 19.sp,
-                            minLines = titleMinLines.coerceAtLeast(1),
-                            maxLines = maxOf(2, titleMinLines.coerceAtLeast(1)),
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (settings.showCardSourceAndTime) {
-                            Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
-                            Text(
-                                text = formatNewsMeta(item),
-                                color = colors.secondary,
-                                fontSize = if (compact) 9.sp else 10.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+            // v2.6.0: カードの中身を横スワイプのページ送りにした。
+            //   指の座標は動かないこの Box で受け、記事ページだけを graphicsLayer で横にずらす。
+            // v2.6.1: 各ページは記事のリンクで key 付けする。スライドの確定で隣のページ（次の記事）が
+            //   現在のページへ繰り上がるとき、同じ key のコンポジションがそのまま引き継がれ、
+            //   読み込み済みのサムネイル（NewsThumb の状態）も残る。key が無いと位置の枠で
+            //   使い回され、切り替えた瞬間に前の記事の画像が一瞬見えてチカチカした。
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (stretch) Modifier.fillMaxHeight() else Modifier)
+                    .clipToBounds()
+                    .onSizeChanged { if (it.width > 0) cardWidthPx = it.width.toFloat() }
+                    .then(swipeModifier)
+            ) {
+                key(current.link) {
+                    NewsCardPage(
+                        item = current,
+                        itemIndex = safeIndex,
+                        articleCount = articles.size,
+                        settings = settings,
+                        colors = colors,
+                        compact = compact,
+                        stretch = stretch,
+                        titleMinLines = titleMinLines,
+                        translationXPx = offsetPx,
+                        onOpen = onOpen
+                    )
+                }
+                // 隣のページは、指でのドラッグ中・送りのアニメーション中だけ描く。
+                if (offsetPx < 0f) {
+                    val nextIndex = NewsSwipeGesture.nextIndex(safeIndex, articles.size)
+                    if (nextIndex != safeIndex) {
+                        val next = articles[nextIndex]
+                        key(next.link) {
+                            NewsCardPage(
+                                item = next,
+                                itemIndex = nextIndex,
+                                articleCount = articles.size,
+                                settings = settings,
+                                colors = colors,
+                                compact = compact,
+                                stretch = stretch,
+                                titleMinLines = titleMinLines,
+                                translationXPx = offsetPx + cardWidthPx,
+                                onOpen = onOpen
                             )
                         }
-                        if (articles.size > 1) {
-                            Spacer(modifier = Modifier.height(if (compact) 3.dp else 4.dp))
-                            if (articles.size <= 6) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    repeat(articles.size) { i ->
-                                        val active = i == safeIndex
-                                        Box(
-                                            modifier = Modifier
-                                                .size(if (active) (if (compact) 5.dp else 6.dp) else (if (compact) 3.dp else 4.dp))
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (active) colors.accent
-                                                    else colors.secondary.copy(alpha = 0.45f)
-                                                )
+                    }
+                } else if (offsetPx > 0f) {
+                    val prevIndex = NewsSwipeGesture.previousIndex(safeIndex, articles.size)
+                    if (prevIndex != safeIndex) {
+                        val prev = articles[prevIndex]
+                        key(prev.link) {
+                            NewsCardPage(
+                                item = prev,
+                                itemIndex = prevIndex,
+                                articleCount = articles.size,
+                                settings = settings,
+                                colors = colors,
+                                compact = compact,
+                                stretch = stretch,
+                                titleMinLines = titleMinLines,
+                                translationXPx = offsetPx - cardWidthPx,
+                                onOpen = onOpen
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * ニュースカードの1記事分のページ（v2.6.0）。
+ *
+ * 横スワイプで前後の記事を滑らせて切り替えるため、1記事ぶんをカード幅いっぱいの面として描き、
+ * [translationXPx] だけ横へずらして重ねる。中身の並びは従来のカードと同じ。
+ */
+@Composable
+private fun NewsCardPage(
+    item: NewsArticle,
+    itemIndex: Int,
+    articleCount: Int,
+    settings: NewsSettings,
+    colors: NewsWidgetColors,
+    compact: Boolean,
+    stretch: Boolean,
+    titleMinLines: Int,
+    translationXPx: Float,
+    onOpen: (NewsArticle) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (stretch) Modifier.fillMaxSize() else Modifier)
+            .graphicsLayer { translationX = translationXPx },
+        // v2.2.2: スタック内で縦に広がったカードでは、記事の中身を歪めず中央揃え。
+        contentAlignment = if (stretch) Alignment.Center else Alignment.TopStart
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "記事を開く"
+                ) { onOpen(item) }
+                .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 5.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (settings.showCardImages) {
+                NewsThumb(
+                    imageUrl = item.imageUrl,
+                    colors = colors,
+                    sizeDp = if (compact) 46 else 66
+                )
+                Spacer(modifier = Modifier.width(if (compact) 8.dp else 10.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    color = colors.title,
+                    fontSize = if (compact) 12.sp else 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = if (compact) 15.sp else 19.sp,
+                    minLines = titleMinLines.coerceAtLeast(1),
+                    maxLines = maxOf(2, titleMinLines.coerceAtLeast(1)),
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (settings.showCardSourceAndTime) {
+                    Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
+                    Text(
+                        text = formatNewsMeta(item),
+                        color = colors.secondary,
+                        fontSize = if (compact) 9.sp else 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (articleCount > 1) {
+                    Spacer(modifier = Modifier.height(if (compact) 3.dp else 4.dp))
+                    if (articleCount <= 6) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            repeat(articleCount) { i ->
+                                val active = i == itemIndex
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (active) (if (compact) 5.dp else 6.dp) else (if (compact) 3.dp else 4.dp))
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (active) colors.accent
+                                            else colors.secondary.copy(alpha = 0.45f)
                                         )
-                                    }
-                                }
-                            } else {
-                                Text(
-                                    text = "${safeIndex + 1} / ${articles.size}",
-                                    color = colors.secondary,
-                                    fontSize = if (compact) 9.sp else 10.sp
                                 )
                             }
                         }
+                    } else {
+                        Text(
+                            text = "${itemIndex + 1} / $articleCount",
+                            color = colors.secondary,
+                            fontSize = if (compact) 9.sp else 10.sp
+                        )
                     }
                 }
             }
@@ -340,8 +588,17 @@ private fun NewsIconButton(
 
 @Composable
 private fun NewsThumb(imageUrl: String?, colors: NewsWidgetColors, sizeDp: Int) {
-    val image by produceState<ImageBitmap?>(initialValue = null, key1 = imageUrl) {
-        value = NewsImageLoader.load(imageUrl)
+    // v2.6.1: スライド時の画像チカチカ対策。
+    //   - メモリキャッシュにある画像は、コンポジション中に同期で取り出して最初のフレームから描く
+    //     （NewsThumbPreload の先読みで、隣の記事もキャッシュに入っている）。
+    //   - 以前は produceState(initialValue = null, key1 = imageUrl) で、状態が URL ごとに
+    //     作り直されず null のまま始まっていた／URL を変えても前の記事の Bitmap を引きずっていた。
+    //     そのため、隣のページを描き始めた最初のフレームはプレースホルダー（新聞アイコン）に、
+    //     切り替え確定直後は前の記事の画像に一瞬なってから新しい画像へ差し替わっていた。
+    //   - 画像がまだキャッシュに無いときだけ null（プレースホルダー）から始めて非同期で読み込む。
+    var image by remember(imageUrl) { mutableStateOf<ImageBitmap?>(NewsImageLoader.cached(imageUrl)) }
+    LaunchedEffect(imageUrl) {
+        if (image == null) image = NewsImageLoader.load(imageUrl)
     }
     Box(
         modifier = Modifier

@@ -845,7 +845,10 @@ internal fun ScreensaverWidgetCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 compact = compactWidgets,
                                 stretch = fillFrame,
-                                titleMinLines = newsArgs.titleMinLines
+                                titleMinLines = newsArgs.titleMinLines,
+                                // v2.6.0: 横スワイプでの記事送りは通常表示のときだけ。
+                                //   レイアウト編集モード・プレビューのタップ遷移中は止める。
+                                swipeEnabled = !editModeActionsBlocked
                             )
                         }
                     }

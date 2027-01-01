@@ -288,7 +288,9 @@ internal fun LandscapeNewsCardsBlock(
     cfg: WidgetConfig,
     flowCustom: Boolean,
     onOpen: (NewsArticle) -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    /** v2.6.0: 横スワイプでの記事送りを有効にするか（レイアウト編集モード中は false）。 */
+    swipeEnabled: Boolean = true
 ) {
     val caps = WidgetRegistry.capabilities(WidgetId.NEWS_CARDS)
     val widthFraction = if (caps.canAdjustWidth) cfg.widthFraction else 1f
@@ -308,7 +310,8 @@ internal fun LandscapeNewsCardsBlock(
                 onOpen = onOpen,
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxWidth((0.94f * widthFraction).coerceIn(0.14f, 0.98f)),
-                compact = true
+                compact = true,
+                swipeEnabled = swipeEnabled
             )
         }
     }
@@ -846,7 +849,8 @@ internal fun ScreensaverLandscape(
                         cfg = cfg,
                         flowCustom = flowCustom,
                         onOpen = onOpenNewsArticle,
-                        onRefresh = onRefreshNews
+                        onRefresh = onRefreshNews,
+                        swipeEnabled = !layoutEditMode
                     )
                 }
 
@@ -973,7 +977,8 @@ internal fun ScreensaverLandscape(
                         cfg = cfg,
                         flowCustom = flowCustom,
                         onOpen = onOpenNewsArticle,
-                        onRefresh = onRefreshNews
+                        onRefresh = onRefreshNews,
+                        swipeEnabled = !layoutEditMode
                     )
                 }
 
