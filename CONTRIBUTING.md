@@ -21,11 +21,52 @@ ChargeClock への関心をお寄せいただきありがとうございます�
 7. 署名鍵・keystore・`keystore.properties`・連絡先メールアドレス・ローカルパスなどの秘密情報・個人情報をコミットしないでください。
 8. 一般公開用の Release 作成や、配布用の署名済み APK を PR に含めないでください。
 
+## 技術構成
+
+| 項目 | 内容 |
+| --- | --- |
+| 言語・UI | Kotlin / Jetpack Compose / Material 3 Expressive（M3E） |
+| スクリーンセーバー | Android `DreamService` |
+| 対応 Android | Android 8.0（API 26）以降（`minSdk` 26） |
+| Compile / Target SDK | API 37 |
+| アプリ ID | `com.umeonigiri.chargeclock`（`namespace` は `com.umeonigiri.chargescreensaver`） |
+| 依存方針 | 新しい HTTP ライブラリは追加せず、標準の `HttpURLConnection` と独自パーサーを使う |
+
 ## 開発環境と確認
 
-- JDK 17 / Gradle 9.3.1 / Android Gradle Plugin 9.1.1 / Android SDK Platform 37.0 / Build Tools 36.0.0
-- ビルド：`gradle assembleDebug`
-- テスト：`gradle testDebugUnitTest`
+- JDK 17 / Gradle 9.3.1（`gradlew` は同梱していません） / Android Gradle Plugin 9.1.1 / Android SDK Platform 37.0 / Build Tools 36.0.0
+
+### Debug APK
+
+```bash
+gradle assembleDebug
+```
+
+生成先: `app/build/outputs/apk/debug/app-debug.apk`
+
+### Release APK（署名）
+
+署名鍵・パスワードはリポジトリに含めていません。次のどちらかで用意します（`.gitignore` 済み）。
+
+- 環境変数 `KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`
+- リポジトリ直下の `keystore.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`）
+
+```bash
+gradle assembleRelease -PrequireReleaseSigning=true
+```
+
+`-PrequireReleaseSigning=true` を付けると、鍵が無い環境では明確に失敗します。鍵が無い場合の Debug は端末／環境のデバッグ鍵（無ければ署名なし）でビルドされます。
+**配布版と同じ署名鍵でないと上書き更新できない**ため、配布用の鍵はリポジトリ外で安全に管理してください。
+
+### 歌詞連絡先メールアドレス（LRC.RED 用）
+
+LRC.RED の API 利用条件（User-Agent に連絡先メールアドレスを含める）のため、`app/build.gradle.kts` の既定値は `umeonigiri334@gmail.com` です。ビルド時に差し替える場合は環境変数 `LYRICS_CONTACT_EMAIL` または Gradle プロパティ `lyricsContactEmail` を指定します。
+
+### ユニットテスト
+
+```bash
+gradle testDebugUnitTest
+```
 
 変更した箇所に関係するユニットテストが通ることを確認してください。
 

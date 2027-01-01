@@ -2,6 +2,7 @@
 
 - 監査日（確認日）：**2026-12-23**
 - 対象：リポジトリ `umeonigiri10/ChargeClock`（**v2.3.6** 時点の歌詞実装を監査）
+- 最終更新：**2027-01-01**（公開版 v1.0.0 の README 整備に合わせ、監査時点の記述のうち実コードと食い違っていた箇所を更新。歌詞実装は6提供元・キャッシュ v7・帰属表示対応のまま）
 - 関連コード：`app/src/main/java/com/umeonigiri/chargescreensaver/lyrics/*.kt`、`ui/LyricsAttribution.kt`、`ui/LyricProviderSheet.kt`、`ui/LyricsPanel.kt`、`ui/PlayerSongTab.kt`、`ui/PlayerLyricsTab.kt`、`ui/MediaSection.kt`
 
 > **重要：この監査は法的助言ではありません。**
@@ -50,7 +51,7 @@
 
 ### 0-4. キャッシュ・保存（詳細は第 2 章）
 
-- 歌詞本体：`cacheDir/lyrics/<sha256>.json`（形式 v5）。Found は 30 日、NotFound は 3 日、Unavailable（通信失敗）は保存しない。
+- 歌詞本体：`cacheDir/lyrics/<sha256>.json`（形式 v7、v5・v6 も読める）。Found は 30 日、NotFound は 3 日、Unavailable（通信失敗）は保存しない。
 - 提供元の確認状態：`cacheDir/lyrics/provider_availability.json`（AVAILABLE 30 日／NOT_FOUND 3 日／最大 512 件／UNKNOWN は保存しない）。
 - 自分の歌詞ファイル：`filesDir/imported_lyrics`（無期限・利用者が削除するまで）。
 - このリポジトリには **実際の楽曲歌詞・歌詞キャッシュ・LRC/TTML/YRC ファイルを一切含めていない**。テスト内の歌詞サンプルはすべて自作の短いサンプル文字列に置き換え済み。
@@ -118,7 +119,7 @@
    - その他：レート制限あり（ページに数値の明記なし。増枠は api@lrc.red へ問い合わせ）。
    - **現状のコードの状況**：
      - クレジット表示：`LyricsProvider.LRC_RED.attributionRequired = true` で、設定の「提供元を表示」が OFF でも歌詞表示中は必ず `Lyrics by lrc.red` を表示する（`ui/LyricsAttribution.kt` の `isVisibleFor`）。
-     - **リンク義務：未達の可能性が高い。** `LyricsAttribution.urlFor` / `rememberLyricSourceOpener` は残っているが、v2.2.5 以降、クレジットをタップすると提供元のサイトではなく **提供元切り替えシート** が開く（`ScreensaverScreen.kt` の `safeAttributionClick`）。現在の UI から lrc.red へ飛ぶ導線は確認できなかった（コード上の旧関数は未使用）。
+     - **リンク義務：対応済み（v2.2.9）。** クレジット内の `lrc.red` が `https://lrc.red` へのインラインリンクになり（`LyricsAttribution.linksFor`）、提供元シートにも「lrc.red を開く」リンクを追加した。クレジット自体のタップは従来どおり提供元切り替えシートを開く（`ScreensaverScreen.kt` の `safeAttributionClick`）。
      - **UA の連絡先：** v2.3.0 で公開用アドレス `umeonigiri334@gmail.com` を `app/build.gradle.kts` の `LYRICS_CONTACT_EMAIL` 既定値にした（環境変数／Gradle プロパティで差し替え可能）。通常のビルドでは条件 1 を満たす。
 6. **キャッシュ・ローカル保存・再配布**：API ページにキャッシュ・再配布の明示的な記載は確認できず（**未確認**）。アプリは端末内に 30 日（Found）／3 日（NotFound）のキャッシュを保存するが、条件への適合性は未確認。歌詞データの権利・出所（元の権利者）も lrc.red のページ上では明示が確認できず **未確認**。
 7. **商用利用・OSS 公開の制限**：「Free for anyone, on two conditions.」とあり、条件 1・2 を守れば利用可と読める。商用・OSS 公開それぞれの明示的な追記は確認できず（**未確認**）。コードのライセンスもサイト上では未確認。
@@ -126,7 +127,7 @@
 9. **代替案・無効化案**：
    - 修正案：クレジット行または提供元シート内に `lrc.red` へのリンク（`https://lrc.red` または ISRC ベースの URL）を追加し、タップ動作を「提供元切替」と「リンク」で両立させる（例：シート内の提供元名横に外部リンク、または長押し／別アイコン）。公開ビルドでは `LYRICS_CONTACT_EMAIL` を必ず設定する運用にする。
    - 条件を満たせない場合：既定順から外す／既定 OFF にする（`LyricsProvider.DEFAULT_ORDER`・`parseEnabled` の挙動と保存済み設定の互換に注意。既存の設定 OFF を上書きしない）。個別提供元の無効化は設定画面から可能（削除はしない）。
-   - **状態：要修正**
+   - **状態：対応済み（v2.2.9 でリンク、v2.3.0 で連絡先メール）**
 
 ### 1-2. Unison
 
@@ -139,8 +140,8 @@
 3. **データ形式**：`format` は `ttml` / `lrc` / `plain`。`syncType` は `richsync`（単語・音節）／`linesync`／`plain`。アプリは TTML または LRC を同期歌詞として読み、それ以外はプレーン扱い（画面は同期歌詞のみ表示）。
 4. **クレジット情報の取得可否**
    - API レスポンスには **`videoId`・`submitter.displayName`・`submitter.keyId`**（および `id`, `isrc`, `album`, `syncType`, `confidence`, `voteCount` 等）が入る。公式ドキュメント：「Every lyric response carries both.」（`submitter.displayName` と `submitter.keyId`）
-   - 現状の `UnisonResponseParser.UnisonEntry` は `id, song, artist, format, lyrics` のみ読み、**`videoId` と `submitter` を破棄している**。`LyricsSong` にも保持先がない。
-   - `LyricsProvider.UNISON.siteUrl = "https://unison.betterlyrics.org/song/"` は videoId の付かない固定文字列。曲ページ URL・投稿者プロフィール URL は **取得可能だが未保持・未表示**。
+   - （監査時点の記述）当時は `UnisonResponseParser.UnisonEntry` が `videoId` と `submitter` を破棄していたが、**v2.2.9 で `UnisonResponseParser` が `videoId`・`submitter.displayName`・`submitter.keyId` を読み取り、`LyricsMetadata`（`songId` / `providerUrl` / `submitter` / `submitterUrl`）に保持**するよう実装済み。
+   - クレジットは `Lyrics from Unison` → `https://unison.betterlyrics.org/song/<videoId>`、投稿者名 → `https://unison.betterlyrics.org/curator/<submitter.keyId>` のインラインリンクとして表示し、提供元シートからも開ける（`LyricsAttribution.linksFor` / `sheetLinksFor`）。値が無い場合は URL を作らずテキストのみ表示する。`LyricsProvider.UNISON.siteUrl` の固定値は使わない。
 5. **条件**（公式ドキュメント `https://docs.betterlyrics.org/unison`・`https://unison.betterlyrics.org/docs`・`https://github.com/better-lyrics/unison`、確認日 2026-12-23）
    - **帰属表示（必須）**：Unison の歌詞を表示するアプリは、**Unison と投稿者の両方**をクレジットする必要がある。歌詞の末尾に置くか、常時見える場所／フッター／クレジット行で可（設定画面や About だけでは NG）。
    - API 利用時：`Lyrics from Unison` を **`https://unison.betterlyrics.org/song/<videoId>`** へリンク、投稿者の **`submitter.displayName`** を **`https://unison.betterlyrics.org/curator/<submitter.keyId>`** へリンクする。
@@ -162,7 +163,7 @@
    - `https://unison.betterlyrics.org/downloads`（Unison Community License 1.0 の記載）
    - 確認日：2026-12-23（2027-02-07 の期限・Attribution の文言を上記ページで再確認）
 9. **代替案・無効化案**：詳細な修正案は第 3 章（Unison 重点確認）と `docs/LYRICS_METADATA_DESIGN.md`。期限までに対応できない、または公開時のライセンス方針が Unison の条件（OSI 承認・全ソース公開・歌詞無料）に合わない場合は、**Unison を既定順から外し、既定 OFF にする**（`DEFAULT_ORDER`/`parseEnabled` の互換に注意。設定から手動で ON にできる仕組みは残す）。勝手な削除はしない。
-   - **状態：要修正**
+   - **状態：対応済み（v2.2.9 で帰属表示・v2.3.0 で ETag 再検証と GPL-3.0-only 確定）**
 
 ### 1-3. Better Lyrics
 
@@ -194,7 +195,7 @@
    - コード：`LyricsProviderClient.fetchAmll` / `AmllResponseParser.parseSearch`・`parseLyrics` / `TtmlParser.parse`
    - ヘッダー：`Accept: application/json`。UA 連絡先なし。
 3. **データ形式**：JSON。検索 `data.items[]`（`id`, `musicNames[]`, `artistNames[]`, `albumNames[]`, `ncmMusicIds[]`, `qqMusicIds[]`, `appleMusicIds[]`, `spotifyIds[]`, `isrcs[]` 等）。取得 `data.lyrics` に **TTML**（`format: "ttml"`）。`x-translation`（訳詞）・`x-roman`（よみ）はアプリが除外、`ttm:role="x-bg"` の背景ボーカルは保持。
-4. **クレジット情報の取得可否**：API の `SongItem` には **`authorIds`（TTML 投稿者の GitHub ID）・`authorUsernames`（GitHub ユーザー名）** があるが、現状パーサーは未取得。曲固有の「楽曲ページ」という概念はなく、`amll.dev` や DB リポジトリへのリンクが考えられる。DB の README は「使用する際にリポジトリへのリンクや説明、または各歌詞ファイルの作者情報を表示すると嬉しい（強制ではない）」としている。
+4. **クレジット情報の取得可否**：API の `SongItem` には **`authorIds`（TTML 投稿者の GitHub ID）・`authorUsernames`（GitHub ユーザー名）** があり、v2.2.9 で `authorUsernames` を取得して `submitter` / `submitterUrl`（`https://github.com/<username>`）として保持し、`submitted by ...` としてクレジット表示している。曲固有の「楽曲ページ」という概念はなく、`amll.dev` や DB リポジトリへのリンクが考えられる。DB の README は「使用する際にリポジトリへのリンクや説明、または各歌詞ファイルの作者情報を表示すると嬉しい（強制ではない）」としている。
 5. **条件**
    - 認証・API キー不要。CORS 全許可。
    - レート制限：平均 50 リクエスト/秒/IP、超えると 429（デバウンス・スロットリング・指数バックオフ推奨）。
@@ -209,9 +210,11 @@
    - `https://github.com/amll-dev/amll-ttml-api`（MIT/Apache-2.0）
    - `https://github.com/amll-dev/applemusic-like-lyrics`（AGPL-3.0-only）
    - 確認日：2026-12-23
-9. **代替案・無効化案**：API 仕様変更・停止時は設定 OFF／既定順から外す。作者クレジット（`authorUsernames`）表示や DB リンクはメタデータ設計で追加可能（任意）。**状態：問題なし（現状の API 利用範囲）／歌詞本文の権利は未確認**。
+9. **代替案・無効化案**：API 仕様変更・停止時は設定 OFF／既定順から外す。作者クレジット（`authorUsernames`）は v2.2.9 で表示済み。DB へのリンクは未実装（任意）。**状態：問題なし（現状の API 利用範囲）／歌詞本文の権利は未確認**。
 
 ### 1-5. QQ Music（Better Lyrics 経由）
+
+> **v2.2.10 で削除済み**（以下の内容は削除前の監査記録）。
 
 1. **直接 API か別ライブラリ経由か**：**Better Lyrics API 経由**（`api.betterlyrics.org/qq/getLyrics`）。QQ Music 本体の API には直接アクセスしていない。
 2. **リクエスト先と取得コード**
@@ -237,9 +240,11 @@
    - `https://www.tencentmusic.com/zh-cn/protocol.html`（TME 服务协议）
    - `https://docs.betterlyrics.org/`（Better Lyrics API）
    - 確認日：2026-12-23
-9. **代替案・無効化案**：公開版では **既定 OFF または提供元から除外** を検討（現段階では監査結果の提示のみで削除はしない）。代替は権利が比較的明確な LRCLIB・AMLL・自分のファイル等。**状態：利用保留（要確認）**。
+9. **代替案・無効化案**：公開版では **既定 OFF または提供元から除外** を検討（現段階では監査結果の提示のみで削除はしない）。代替は権利が比較的明確な LRCLIB・AMLL・自分のファイル等。**状態：削除済み（v2.2.10 でコードから完全削除）**。
 
 ### 1-6. NetEase Cloud Music
+
+> **v2.2.10 で削除済み**（以下の内容は削除前の監査記録）。
 
 1. **直接 API か別ライブラリ経由か**：**直接 HTTP**（`music.163.com` の非公式 Web API エンドポイント）。公式ドキュメント・公式 SDK は確認できず。
 2. **リクエスト先と取得コード**
@@ -262,9 +267,11 @@
    - `https://y.music.163.com/g/yida/6f6572a0d6cb4254b2d445507158e11f`（音乐服务条款、施行 2023-11-01）
    - `https://music.163.com/`
    - 確認日：2026-12-23
-9. **代替案・無効化案**：公開版では **既定 OFF または提供元から除外** を強く推奨（監査提示の段階では削除しない）。代替：LRCLIB・AMLL・lrcmux（ただし lrcmux も権利面は未確認）・自分のファイル。**状態：利用保留（要確認・リスク高）**。
+9. **代替案・無効化案**：公開版では **既定 OFF または提供元から除外** を強く推奨（監査提示の段階では削除しない）。代替：LRCLIB・AMLL・lrcmux（ただし lrcmux も権利面は未確認）・自分のファイル。**状態：削除済み（v2.2.10 でコードから完全削除）**。
 
 ### 1-7. KuGou
+
+> **v2.2.10 で削除済み**（以下の内容は削除前の監査記録）。
 
 1. **直接 API か別ライブラリ経由か**：**Better Lyrics API 経由**（`api.betterlyrics.org/kugou/getLyrics`）。KuGou 本体への直接アクセスなし。
 2. **リクエスト先と取得コード**
@@ -287,7 +294,7 @@
    - `https://m.kugou.com/html/agreement.html`（酷狗用户服务协议）
    - `https://docs.betterlyrics.org/`（Better Lyrics API）
    - 確認日：2026-12-23
-9. **代替案・無効化案**：公開版では **既定 OFF または提供元から除外** を検討（現段階では提示のみ）。代替：LRCLIB・AMLL・自分のファイル。**状態：利用保留（要確認）**。
+9. **代替案・無効化案**：公開版では **既定 OFF または提供元から除外** を検討（現段階では提示のみ）。代替：LRCLIB・AMLL・自分のファイル。**状態：削除済み（v2.2.10 でコードから完全削除）**。
 
 ### 1-8. LRCLIB
 
@@ -298,11 +305,11 @@
    - コード：`LyricsProviderClient.fetchLrclib` / `LrclibResponseParser.parseTrack`・`parseSongs` / `LrcParser.parse` / `LyricsfileParser.parse`（単語同期 YAML）/ `LyricsLanguageFilter`（邦楽のローマ字のみ歌詞・翻訳併記の外国語行を除外）
    - ヘッダー：`Accept: application/json`。UA は連絡先なしの `ChargeClock/<version> (<PROJECT_URL>)`（アプリ名・版・プロジェクトリンクで API 要件を満たす）。
 3. **データ形式**：JSON。`plainLyrics`（プレーン）、`syncedLyrics`（**LRC** 行同期）、`lyricsfile`（**Lyricsfile YAML Draft 1.0**、`lines[].words` の単語同期があれば優先）、`hasWordSync`、`instrumental`、`duration` など。
-4. **クレジット情報の取得可否**：API は曲レコードの `id` を返すが、現状 `LyricsSong` に保存していない。投稿者名などのフィールドは API に存在しない（誰が投稿したかは返らない）。`siteUrl = https://lrclib.net` の定数のみ。**クレジット表示の義務は確認した文書に記載なし**（アプリは `Lyrics by LRCLIB` を表示）。
+4. **クレジット情報の取得可否**：API は曲レコードの `id` を返し、v2.2.9 から `LyricsMetadata.songId` に保持する。投稿者名などのフィールドは API に存在しない（誰が投稿したかは返らない）。`siteUrl = https://lrclib.net` の定数のみ。**クレジット表示の義務は確認した文書に記載なし**（アプリは `Lyrics by LRCLIB` を表示）。
 5. **条件**（`https://lrclib.net/docs`・`https://lrclib.net/developers/terms` Version 2026-09-30、確認日 2026-12-23）
    - **クライアント識別（必須）**：`User-Agent` にアプリ名・バージョン・ホームページ/プロジェクトへのリンク **または** メールアドレスを入れる（変更できない場合は `X-User-Agent` / `Lrclib-Client`）。→ 現状の UA は要件を満たす。
    - **レート制限**（おおよそ・予告なく変更）：汎用クライアント ~45 回/分/IP、識別クライアント ~90 回/分/IP、登録クライアント ~180 回/分/IP＋アプリ全体 ~6,000 回/分（登録は任意。クライアント側は公開の `Lrclib-App-Id`、サーバー側は秘密の `Lrclib-Api-Key`）。
-   - 429/503 は `Retry-After` を守る（ジッター推奨）。リクエストは順次、200〜500ms の間隔（バッチ時）。→ アプリは最小 250ms 間隔・タイムアウト 5 秒・2MB 上限を実装。**`Retry-After` を読んでの再試行は実装していない**（失敗時は次の提供元へ回す）。
+   - 429/503 は `Retry-After` を守る（ジッター推奨）。リクエストは順次、200〜500ms の間隔（バッチ時）。→ アプリは最小 250ms 間隔・タイムアウト 5 秒・2MB 上限を実装。**v2.2.9 で 429/503 の `Retry-After`（秒数または RFC1123 日時、上限 5 秒）を待って 1 回再試行する処理を実装済み**。
    - API terms v2026-09-30：
      - 1 条：登録開発者は公開 API をアプリ（商用アプリを含む）に組み込める。API アクセスは無料、匿名アクセスも可能。
      - 2 条：UA で識別し、`Retry-After` を守り、同時接続を制限し、適切な場合は結果をキャッシュする。
@@ -327,14 +334,14 @@
    - コード：`LyricsProviderClient.fetchLrcMux` / `LrcMuxResponseParser.parse` / `TtmlParser` 等は使わず JSON の `lines[].words[]` を直接 `LyricLine`/`WordTiming` 化。
    - ヘッダー：`Accept: application/json`。UA は連絡先なしの `ChargeClock/<version> (<PROJECT_URL>)`。
 3. **データ形式**：JSON `track{title, artist, album, cover, isrc, duration}`, `meta{level, instrumental, source{id,name,url}}`, `lines[]{text, start, end, words[]{text,start,end}}`。単語同期・行同期・プレーンに対応。`format` で `lrc` / `lyricsfile` / `srt` / `txt` / `vtt` にも切替可能だが、アプリは JSON のみ使用。
-4. **クレジット情報の取得可否**：レスポンスの **`meta.source{id,name,url}`** に実際の提供元（Deezer / KuGou / YouTube Music 等）の ID・名前・URL が入る。v2.2.9 以降は `sourceName` / `providerUrl` として保持し、v2.3.0 から KuGou と削除済み QQ Music・NetEase 相当の由来は採用しない（`LrcMuxResponseParser.excludedSourceLabel`）。投稿者情報はない。提供元名はコード固定（`Lyrics by lrcmux`）、`siteUrl = https://lrcmux.dev`。
+4. **クレジット情報の取得可否**：レスポンスの **`meta.source{id,name,url}`** に実際の提供元（Deezer / YouTube Music。KuGou 等は v2.3.0 で除外）の ID・名前・URL が入る。v2.2.9 以降は `sourceName` / `providerUrl` として保持し、v2.3.0 から KuGou と削除済み QQ Music・NetEase 相当の由来は採用しない（`LrcMuxResponseParser.excludedSourceLabel`）。投稿者情報はない。提供元名はコード固定（`Lyrics by lrcmux`）、`siteUrl = https://lrcmux.dev`。
 5. **条件**（`https://lrcmux.dev/docs`、確認日 2026-12-23）
    - 公開 API・API キー不要・登録不要。
    - User-Agent：「必須ではないが、アプリ名とリポジトリ（または連絡方法）を入れることを推奨」→ 現状の UA で推奨を満たす。
    - レート制限：最大 60 リクエスト/分（均等補充、最大同時 10）。キャッシュヒットは無料で枠を消費しない。429 は `Retry-After` を守る。
    - 帰属・クレジットの条件は docs に記載なし。**未確認**。
    - 内部で問い合わせる提供元：docs では Deezer / KuGou / YouTube Music（OpenAPI の旧版は Genius / LRCLIB も記載）。各元提供元の規約・権利が関わる。
-6. **キャッシュ・ローカル保存・再配布**：サービス側のキャッシュ（Cache HIT/MISS ヘッダー、X-Source）あり。**クライアントのローカル保存・再配布条件は docs に記載なし（未確認）**。歌詞本文は元提供元（Deezer・KuGou・YouTube Music 等）の権利・規約に従う必要があり、**未確認**。
+6. **キャッシュ・ローカル保存・再配布**：サービス側のキャッシュ（Cache HIT/MISS ヘッダー、X-Source）あり。**クライアントのローカル保存・再配布条件は docs に記載なし（未確認）**。歌詞本文は元提供元（Deezer・YouTube Music。KuGou 等は除外済み）の権利・規約に従う必要があり、**未確認**。
 7. **商用利用・OSS 公開**：lrcmux のドキュメント/API に商用禁止の記載は確認範囲ではなし（**未確認**）。ソフトウェアは MIT（`f1nniboy/lrcmux`）。元プロバイダの権利・規約は未確認。
 8. **URL と確認日**：
    - `https://lrcmux.dev/docs`
@@ -364,12 +371,12 @@
 | 自分の歌詞ファイル | `filesDir/imported_lyrics` | 利用者が削除するまで（無期限） | `ImportedLyricsStore.kt`（`remove()` でファイル削除） |
 
 - キャッシュキーは「正規化した曲名・アーティスト・長さ（秒）＋有効な提供元の並び＋手動選択の提供元」（`LyricsRequest.cacheKey`）。設定で提供元の順序・ON/OFF を変えると別キーになり取り直す。
-- **削除方法**：アプリ内に歌詞キャッシュ専用の削除ボタンは確認できなかった。Android の「設定 → アプリ → ChargeClock → ストレージ → キャッシュを削除」または「アプリデータを消去／アンインストール」で `cacheDir` ごと削除される。`android:allowBackup="false"` のためバックアップにも含まれない。
+- **削除方法**：設定 → **診断 → 歌詞キャッシュ →「歌詞キャッシュを削除」**（v2.2.9。確認ダイアログあり、削除件数を表示、「自分のファイル」は残す）。Android の「設定 → アプリ → ChargeClock → ストレージ → キャッシュを削除」または「アプリデータを消去／アンインストール」でも `cacheDir` ごと削除される。`android:allowBackup="false"` のためバックアップにも含まれない。
 - **キャッシュと提供元条件の整合性**：
   - LRCLIB：API terms が「cache results where appropriate」と推奨 → 30 日キャッシュは問題ない範囲。
   - AMLL：不変な `id` 取得結果は長期キャッシュ推奨 → 30 日キャッシュは問題ない範囲（必要ならさらに長期化も可）。
   - Unison：ETag/`If-None-Match` で更新確認することを推奨。**v2.3.0 で実装済み**（`LyricsMetadata.etag` を保存し、期限切れキャッシュを `If-None-Match` で再検証、`304` なら保存済みの歌詞本文とメタデータを維持して `fetchedAtMs` を更新）。
-  - LRC.RED・Better Lyrics・QQ Music・NetEase・KuGou・lrcmux：**クライアント側キャッシュの許諾条件が明示されていない（未確認）**。特に NetEase / QQ Music / KuGou は規約上、複製・保存に制限的な条項があるため、公開前に確認が必要。
+  - LRC.RED・Better Lyrics・lrcmux：**クライアント側キャッシュの許諾条件が明示されていない（未確認）**。lrcmux の KuGou 等由来の旧キャッシュは v2.3.0 で読み捨てる。QQ Music / NetEase / KuGou は v2.2.10 で削除済み（旧キャッシュも読み捨て）。
 - **リポジトリに実歌詞を含めない対応**：
   - `app/src` のコード・コメント・テストフィクスチャから、実楽曲の歌詞フレーズと実在曲名・アーティスト名のサンプルを除去し、自作の短いサンプル（例：`光のしずく`、`夜明けのテスト曲` など）に置き換えた。
   - テストデータは各テスト内の短い文字列のみ。`.lrc` / `.ttml` / `.yrc` の実ファイルや歌詞キャッシュは含めていない。
@@ -385,11 +392,10 @@
 - `LyricsProviderAvailabilityStore` のファイル読み書きも `runCatching` で失敗を握る。
 - 401/429（Better Lyrics 等）や HTTP 404・5xx、通信エラー・JSON 破損はすべて `NotFound` / `Unavailable` に畳み込まれ、取得ループは次の提供元へ進むか終了する。
 
-**残余リスク（実コード上の穴）**
+**catch-all の対応状況（v2.2.9 で解消済み）**
 
-- `LyricsRepository.lookup` → `fetchAndStore` → `LyricsProviderClient.attempt` の間に **catch-all の `try/catch` がない**。通常の通信失敗・パース失敗は上記の各層で処理されるが、将来の改修でパーサー等から予期しない `RuntimeException`（例：正規表現のバックトラック以外の実行時例外、リソース枯渇）が投げられた場合、`scope.async` 由来の例外が `LyricsController.scope.launch`（`Dispatchers.Main.immediate`）に伝播し、アプリのクラッシュにつながる可能性がある。
-- **推奨修正（公開前に実施が望ましい）**：`LyricsRepository.fetchAndStore`（または `LyricsDiagnosedLookup.resolve`）を `runCatching { fetch(request) }.getOrElse { LyricsLookup.Unavailable }` で包み、例外は必ず `Unavailable` にフォールバックする。これで歌詞取得の失敗が時計・バッテリー・音楽カードへ波及しないことをコード上でも保証できる。
-- `Retry-After` の解釈・再試行は v2.2.9 で実装済み（LRCLIB の 429/503 で `Retry-After` を待って1回再試行、上限5秒）。
+- 監査時点では `LyricsRepository.lookup` → `fetchAndStore` → `LyricsProviderClient.attempt` の間に catch-all の `try/catch` が無かったが、**v2.2.9 で `LyricsRepository.lookup`・`LyricsRepository.fetch`（取得全体）・`LyricsProviderClient.attempt`（提供元1つ）のすべてに `catch (e: Throwable)`（`CancellationException` は再送出）を追加し、想定外の例外は `LyricsLookup.Unavailable` に倒す**ようにした。歌詞取得の失敗が時計・バッテリー・音楽カードへ波及しないことをコード上でも保証している。
+- `Retry-After` の解釈・再試行も v2.2.9 で実装済み（LRCLIB の 429/503 で `Retry-After` を待って1回再試行、上限5秒）。
 
 ---
 
@@ -403,23 +409,25 @@
 - `https://docs.betterlyrics.org/unison`
 - `https://unison.betterlyrics.org/docs`
 - `https://github.com/better-lyrics/unison`
+- `https://github.com/better-lyrics/unison/blob/master/LICENSE-DATA.md`（Unison Community License 1.0 本文。確認日 2027-01-01）
 
-| 要件 | 公式の内容 | 現状のコード |
+| 要件 | 公式の内容 | 現状のコード（v2.2.9 以降） |
 | --- | --- | --- |
-| Unison へのクレジット | 「Any app that shows Unison lyrics must credit Unison and the person who submitted them.」テキストは `Lyrics from Unison` | ラベル `Lyrics from Unison` を表示（`attributionRequired = true`。設定 OFF でも表示）→ **文字は満たす** |
-| 楽曲ページへのリンク | `Lyrics from Unison` を `https://unison.betterlyrics.org/song/<videoId>` へリンク | **未達**：`siteUrl = "https://unison.betterlyrics.org/song/"`（videoId なしの固定文字列）。さらに現在の UI はクレジットのタップで提供元切替シートを開き、サイトへは遷移しない → **リンクとして機能していない** |
-| 投稿者の `displayName` | 投稿者の `submitter.displayName` を表示 | **未達**：`UnisonResponseParser` が `submitter` を読まず破棄。`LyricsSong` に保持先なし。UI にも表示なし |
-| 投稿者プロフィールへのリンク | `submitter.displayName` を `https://unison.betterlyrics.org/curator/<submitter.keyId>` へリンク | **未達**：`submitter.keyId` を取得・保持していない |
-| API レスポンスから投稿者情報を保持し歌詞表示画面まで渡せるか | 「Every lyric response carries both.」`videoId`・`submitter.displayName`・`submitter.keyId` が返る | **未達**：パーサー → `LyricsSong` → キャッシュ（`LyricsCacheCodec` v5 は provider 名のみ）→ `LyricsUiState.Ready` → UI の経路のどこにもメタデータ欄がない |
-| 対応期限 | **2027 年 2 月 7 日**までに帰属表示を追加（公式：「Apps integrating Unison have until 7 February 2027 to add it.」）。期限後、表示しないアプリは API アクセスを失う可能性（"may lose access to the API"） | 2026-12-23 時点で未対応。期限まで約 1 か月半 |
+| Unison へのクレジット | 「Any app that shows Unison lyrics must credit Unison and the person who submitted them.」テキストは `Lyrics from Unison` | **対応済み**：ラベル `Lyrics from Unison` を表示（`attributionRequired = true`。v2.3.17 から全提供元で歌詞表示中のクレジットは必須表示・OFF 不可） |
+| 楽曲ページへのリンク | `Lyrics from Unison` を `https://unison.betterlyrics.org/song/<videoId>` へリンク | **対応済み（v2.2.9）**：`metadata.providerUrl`（`https://unison.betterlyrics.org/song/<videoId>`）へのインラインリンク。値が無いときは URL を作らずテキストのみ |
+| 投稿者の `displayName` | 投稿者の `submitter.displayName` を表示 | **対応済み（v2.2.9）**：`UnisonResponseParser` が `submitter.displayName` を読み `LyricsMetadata.submitter` に保持し、`submitted by <displayName>` として表示 |
+| 投稿者プロフィールへのリンク | `submitter.displayName` を `https://unison.betterlyrics.org/curator/<submitter.keyId>` へリンク | **対応済み（v2.2.9）**：`submitter.keyId` から `https://unison.betterlyrics.org/curator/<keyId>` を作り投稿者名をリンク |
+| API レスポンスから投稿者情報を保持し歌詞表示画面まで渡せるか | 「Every lyric response carries both.」`videoId`・`submitter.displayName`・`submitter.keyId` が返る | **対応済み（v2.2.9、キャッシュは v7・v2.3.0 で ETag 追加）**：パーサー → `LyricsSong.metadata`（`LyricsMetadata`）→ キャッシュ → `LyricsUiState.Ready` → UI の経路で保持。提供元シートからも曲ページ・投稿者プロフィールを開ける |
+| 対応期限 | **2027 年 2 月 7 日**までに帰属表示を追加（公式：「Apps integrating Unison have until 7 February 2027 to add it.」）。期限後、表示しないアプリは API アクセスを失う可能性（"may lose access to the API"） | **対応済み（v2.2.9）**。期限後も帰属表示を続ける |
 
 補足：
 - 公式の NG 例：「Unison credited, but the submitter left out」「"Unison" with no link」「No credit at all」「設定/About ページだけ」「他提供元の名義にすること」。
 - 例として挙げられている形：「Under the last line: **Lyrics from Unison · submitted by boidu**, with both parts linked.」または常時見える場所・フッター・クレジット行。
 - 「Every lyric response carries both.」とあるので、検索応答（`song`+`artist` 指定はフルレコード）にも `videoId` と `submitter` が含まれる想定。ただし **実レスポンスのサンプルに `submitter` の記載があり、全レスポンス種別で保証されているかは実機/API で再確認が必要**（不明な場合は `/lyrics?v=<videoId>` か `/lyrics/<id>` で取得し直す）。
-- 利用者条件：ChargeClock を **公開する場合は OSI 承認ライセンスで全ソース公開＋ Unison 歌詞が全ユーザー無料** が条件。事業者（会社）の利用は不可（無料でも）。個人・非営利は可。
+- 利用者条件：ChargeClock を **公開する場合は OSI 承認ライセンスで全ソース公開＋ Unison 歌詞が全ユーザー無料** が条件。事業者（会社）の利用は不可（無料でも、2026-11-13 から適用）。個人・非営利は可。
+- **ライセンスの期限についての注意**：上記の **2027-02-07 は API 利用アプリの帰属表示対応期限であり、Unison Community License 1.0 自体の有効期限ではない**。ライセンスは 2026-11-13 発効で固定の有効期限はなく、条件は「① Unison のクレジット（必須）・② 無料で提供（販売・ペイウォール化の禁止）・③ データから作った DB は同じライセンスで共有・④ 権利者の削除要請に従う」。違反があると許可が終了するが、初回の違反で通知から 30 日以内に修正すれば許可が戻る（LICENSE-DATA.md 第 7 条）。
 
-### 3-2. 不足点の修正案（実装はまだしていない）
+### 3-2. 不足点の修正案（v2.2.9 で実装済み・当時の記録）
 
 1. **データ構造**
    - `LyricsSong` にメタデータ（`LyricsMetadata`）を追加する（詳細は `docs/LYRICS_METADATA_DESIGN.md`）：
