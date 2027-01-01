@@ -23,7 +23,7 @@ Android 標準の `DreamService` を使うため、充電中に自動で起動�
 
 最新版の APK は **[Releases](https://github.com/umeonigiri10/ChargeClock/releases/latest)** からダウンロードできます。
 
-- Releases の最新の安定版を開き、Assets にある `ChargeClock-vX.Y.Z.apk`（現在の最新版は `ChargeClock-v1.0.0.apk`）をダウンロードします。
+- Releases の最新の安定版を開き、Assets にある `ChargeClock-vX.Y.Z.apk`（現在の最新版は `ChargeClock-v1.0.1.apk`）をダウンロードします。
 - 配布は GitHub Releases のみです（アプリストアでは配布していません）。
 - 古い版や過去のリリースは [Releases 一覧](https://github.com/umeonigiri10/ChargeClock/releases) から確認できます。
 
